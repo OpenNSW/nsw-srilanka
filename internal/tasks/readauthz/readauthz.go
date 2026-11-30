@@ -4,7 +4,7 @@
 // It is the read-side counterpart of the task-step authorization extension, and
 // exists as its own package rather than a task extension because core has no read
 // hook — extensions only fire on CompleteTaskStep. Like the write-side evaluator
-// it is pure: Layer 1 (internal/tasks/authzgate) resolves the caller's identity
+// it is pure: Layer 1 (the authzgate package) resolves the caller's identity
 // and a lazy ownership resolver into a taskauthz.Input, and this package matches
 // that against the catalog and the task's template. It touches no domain
 // service and reads no configuration file.
