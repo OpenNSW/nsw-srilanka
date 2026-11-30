@@ -394,7 +394,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// in TNSW and in an agency alike.
 	workflowAdmin := workflowadmin.NewHandler(
 		workflowadmin.NewService(parentRunner, task.Runner, tm, task.Store),
-		workflowadmin.NewCaseService(db, task.Store, flowService, artifacts),
+		workflowadmin.NewCaseService(sqlDB, task.Store, flowService, artifacts),
 		auditor,
 		cfg.Server.MaxRequestBytes,
 	)
