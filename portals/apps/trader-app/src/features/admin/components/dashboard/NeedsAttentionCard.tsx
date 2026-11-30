@@ -113,10 +113,7 @@ function ItemTable({ items, loading, now }: { items: AttentionItem[]; loading: b
                 </tr>
               ))
             : items.map((item) => (
-                <tr
-                  key={`${item.reason}:${item.itemId}`}
-                  className="border-t border-border"
-                >
+                <tr key={`${item.reason}:${item.itemId}`} className="border-t border-border">
                   <td className={CELL}>
                     <ReasonBadge reason={item.reason} />
                   </td>
