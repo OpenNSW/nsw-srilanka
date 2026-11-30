@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -397,6 +399,13 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		workflowadmin.NewCaseService(db, task.Store, flowService, artifacts),
 		auditor,
 	)
+	// The admin dashboard's figures. In an agency, tasks count as its own when one of its
+	// catalog roles may read them; TNSW counts every task.
+	var dashboardRoles []string
+	if agencyMode {
+		dashboardRoles = slices.Sorted(maps.Keys(globalCatalog.Roles))
+	}
+	dashboard := workflowadmin.NewDashboardHandler(workflowadmin.NewDashboardService(db, agencyMode, dashboardRoles))
 
 	// -------------------------------------------------------------------
 	// Stage 6: Identity Provider (IDP) Authentication Manager
@@ -577,6 +586,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// EngineNodeDTO.TaskWorkflowID). Resolving and force-parking can change workflow data or
 	// force a path the interpreter never chose, so they sit behind ConsignmentAdminWrite,
 	// stricter than the read.
+	mux.Handle("GET /api/v1/admin/dashboard/summary", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(dashboard.HandleGetDashboardSummary))))
 	mux.Handle("GET /api/v1/admin/cases/{id}", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(workflowAdmin.HandleGetCase))))
 	mux.Handle("GET /api/v1/admin/workflows/{id}/engine-status", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(workflowAdmin.HandleGetWorkflowEngineStatus))))
 	mux.Handle("GET /api/v1/admin/task/{id}/engine-status", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(workflowAdmin.HandleGetTaskWorkflowEngineStatus))))
