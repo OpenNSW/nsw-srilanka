@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatAge, startOfLocalDay } from '@/features/admin/components/dashboard/format'
+import { formatAge, shortId, startOfLocalDay } from '@/features/admin/components/dashboard/format'
 
 const NOW = new Date('2026-11-30T10:42:00Z')
 
@@ -39,5 +39,15 @@ describe('startOfLocalDay', () => {
   it("is local midnight of the date's day", () => {
     const start = startOfLocalDay(new Date(2026, 10, 30, 15, 20, 5, 7))
     expect(start).toEqual(new Date(2026, 10, 30, 0, 0, 0, 0))
+  })
+})
+
+describe('shortId', () => {
+  it('cuts a long ID to its first 8 and last 4 characters', () => {
+    expect(shortId('0b6f3c2e-9a41-4c7d-b2e8-5d0c6a1f1f34')).toBe('0b6f3c2e…1f34')
+  })
+
+  it('leaves a short ID whole', () => {
+    expect(shortId('case-123')).toBe('case-123')
   })
 })

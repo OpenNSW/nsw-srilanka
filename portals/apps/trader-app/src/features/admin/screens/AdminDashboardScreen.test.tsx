@@ -3,7 +3,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdminDashboardScreen } from '@/features/admin/screens/AdminDashboardScreen'
-import { getCaseForAdmin, getConsignmentForAdmin, getDashboardSummary } from '@/features/admin/service'
+import {
+  getCaseForAdmin,
+  getConsignmentForAdmin,
+  getDashboardAttention,
+  getDashboardSummary,
+} from '@/features/admin/service'
 import type { AdminConsignmentDetail, DashboardSummary } from '@/features/admin/types'
 
 // config.js sets this in the app; @/constants reads it as it loads.
@@ -19,10 +24,12 @@ vi.mock('@/features/admin/service', () => ({
   forceParkNode: vi.fn(),
   resolveAdminIntervention: vi.fn(),
   getDashboardSummary: vi.fn(),
+  getDashboardAttention: vi.fn(),
 }))
 
 const mockGetConsignment = vi.mocked(getConsignmentForAdmin)
 const mockGetSummary = vi.mocked(getDashboardSummary)
+const mockGetAttention = vi.mocked(getDashboardAttention)
 
 const SUMMARY: DashboardSummary = {
   mode: 'tnsw',
@@ -84,6 +91,7 @@ function tile(name: string) {
 
 beforeEach(() => {
   mockGetSummary.mockResolvedValue(SUMMARY)
+  mockGetAttention.mockResolvedValue({ items: [], total: 0, offset: 0, limit: 10 })
 })
 
 afterEach(() => {
@@ -196,6 +204,53 @@ describe('AdminDashboardScreen', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
       expect(await screen.findByText('43')).toBeTruthy()
       expect(mockGetSummary).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  describe('Needs attention', () => {
+    const ITEM = {
+      reason: 'ON_HOLD' as const,
+      caseId: 'c-1',
+      taskId: 't-1',
+      taskName: 'Export permit',
+      agency: 'CDA',
+      since: new Date().toISOString(),
+    }
+
+    it("asks for the list's first page of 10", async () => {
+      renderScreen()
+      expect(await screen.findByText('Nothing needs attention right now.')).toBeTruthy()
+      expect(mockGetAttention).toHaveBeenCalledWith({ offset: 0, limit: 10 }, expect.any(AbortSignal))
+    })
+
+    it('fails on its own, leaving the KPIs and the quick find on screen', async () => {
+      mockGetAttention.mockRejectedValueOnce(new Error('server down'))
+      renderScreen()
+      const card = screen.getByRole('region', { name: 'Needs attention' })
+      expect((await within(card).findByRole('alert')).textContent).toContain("Couldn't load this section.")
+      expect(await within(tile('Consignments today')).findByText('42')).toBeTruthy()
+      expect(screen.getByLabelText('Find a consignment')).toBeTruthy()
+    })
+
+    it('reloads with the KPIs on Refresh', async () => {
+      renderScreen()
+      expect(await screen.findByText('Nothing needs attention right now.')).toBeTruthy()
+
+      mockGetAttention.mockResolvedValue({ items: [ITEM], total: 1, offset: 0, limit: 10 })
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+      expect(await screen.findByRole('cell', { name: 'Export permit' })).toBeTruthy()
+      expect(mockGetAttention).toHaveBeenCalledTimes(2)
+      expect(mockGetSummary).toHaveBeenCalledTimes(2)
+    })
+
+    it('fetches the next page by offset', async () => {
+      mockGetAttention.mockResolvedValue({ items: [ITEM], total: 25, offset: 0, limit: 10 })
+      renderScreen()
+      fireEvent.click(await screen.findByRole('button', { name: 'View all →' }))
+      fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+      await waitFor(() =>
+        expect(mockGetAttention).toHaveBeenLastCalledWith({ offset: 10, limit: 10 }, expect.any(AbortSignal)),
+      )
     })
   })
 })

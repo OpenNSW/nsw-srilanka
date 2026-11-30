@@ -4,6 +4,7 @@ import type {
   AdminConsignmentDetail,
   AdminResolutionRequest,
   AdminWorkflowKind,
+  DashboardAttentionPage,
   DashboardSummary,
   EngineStatus,
 } from './types'
@@ -116,6 +117,20 @@ export async function getDashboardSummary(since: string, signal?: AbortSignal): 
   const { data } = await http.request<DashboardSummary>({
     url: `${API_BASE_URL}/api/v1/admin/dashboard/summary`,
     params: { since },
+    attachToken: true,
+    signal,
+  })
+  return data
+}
+
+// A page of the admin dashboard's needs-attention list.
+export async function getDashboardAttention(
+  { offset, limit }: { offset: number; limit: number },
+  signal?: AbortSignal,
+): Promise<DashboardAttentionPage> {
+  const { data } = await http.request<DashboardAttentionPage>({
+    url: `${API_BASE_URL}/api/v1/admin/dashboard/attention`,
+    params: { offset, limit },
     attachToken: true,
     signal,
   })
