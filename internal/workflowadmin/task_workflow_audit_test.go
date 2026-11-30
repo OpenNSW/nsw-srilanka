@@ -23,7 +23,7 @@ func TestTaskWorkflowEngineStatus_AuditTarget(t *testing.T) {
 		noStore bool
 		wantID  string
 	}{
-		{"stored case", store.TaskRecord{CaseID: "consignment-1", ParentWorkflowID: "nested-flow"}, nil, false, "consignment-1"},
+		{"stored case", store.TaskRecord{CaseID: "case-1", ParentWorkflowID: "nested-flow"}, nil, false, "case-1"},
 		{"missing record", store.TaskRecord{}, store.ErrTaskNotFound, false, ""},
 		{"failed read", store.TaskRecord{}, errors.New("db down"), false, ""},
 		{"missing case", store.TaskRecord{ParentWorkflowID: "nested-flow"}, nil, false, ""},
@@ -85,7 +85,7 @@ func TestTaskWorkflowActions_AuditTarget(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				const workflowID = "task-wf-review"
 				tasks := new(MockTaskStore)
-				tasks.On("GetTaskByWorkflowID", mock.Anything, workflowID).Return(store.TaskRecord{CaseID: "consignment-1"}, nil).Once()
+				tasks.On("GetTaskByWorkflowID", mock.Anything, workflowID).Return(store.TaskRecord{CaseID: "case-1"}, nil).Once()
 				svc := newTestService(tasks)
 				wm := new(MockWM)
 				require.NoError(t, svc.RegisterTaskWorkflowManager(wm))
@@ -127,7 +127,7 @@ func TestTaskWorkflowActions_AuditTarget(t *testing.T) {
 				require.Equal(t, wantCode, w.Code)
 				records := capture.Records()
 				require.Len(t, records, 1)
-				assert.Equal(t, "consignment-1", records[0].TargetID)
+				assert.Equal(t, "case-1", records[0].TargetID)
 				assert.Equal(t, workflowID, records[0].Metadata["workflowId"])
 				assert.Equal(t, resolveTestStepID, records[0].Metadata["stepId"])
 				assert.Equal(t, wantStatus, records[0].Status)

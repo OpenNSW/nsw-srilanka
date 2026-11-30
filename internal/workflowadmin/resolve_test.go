@@ -25,7 +25,7 @@ const (
 )
 
 // managerSlot registers a mock as one of the service's two workflow managers: the root one, for a
-// consignment's root and child-branch workflows, or the task one, for task workflows.
+// case's flows and their child-branch workflows, or the task one, for task workflows.
 type managerSlot func(svc *Service, m *MockWM) error
 
 var (
@@ -43,7 +43,7 @@ type resolveRoute struct {
 }
 
 var resolveRoutes = []resolveRoute{
-	{"consignment route", rootManager, taskManager, func(r *Handler) http.HandlerFunc { return r.HandleResolveAdminIntervention }},
+	{"flow route", rootManager, taskManager, func(r *Handler) http.HandlerFunc { return r.HandleResolveAdminIntervention }},
 	{"task workflow route", taskManager, rootManager, func(r *Handler) http.HandlerFunc { return r.HandleResolveTaskWorkflowAdminIntervention }},
 }
 

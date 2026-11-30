@@ -52,7 +52,7 @@ type forceParkRoute struct {
 
 var forceParkRoutes = []forceParkRoute{
 	{
-		name: "consignment route", own: rootManager, other: taskManager, cancels: true,
+		name: "flow route", own: rootManager, other: taskManager, cancels: true,
 		park: func(s *Service) func(context.Context, string, string, string) (string, error) {
 			return s.ForceParkTaskNode
 		},
@@ -88,7 +88,7 @@ func expectPark(mockWM *MockWM, calls *[]string, err error) {
 		Return(err)
 }
 
-// The consignment route parks the node first (so it is visibly parked and stops accepting the
+// The flow route parks the node first (so it is visibly parked and stops accepting the
 // task's completion), then closes the node's task. The task workflow route parks the step alone and
 // leaves its task open.
 func TestForcePark_ParksTheStep(t *testing.T) {

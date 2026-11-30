@@ -19,7 +19,7 @@ func TestWorkflowEngineStatus_AuditCaseID(t *testing.T) {
 		variables map[string]any
 		wantID    string
 	}{
-		{"auxiliary flow", map[string]any{workflow.VarCaseID: "consignment-1"}, "consignment-1"},
+		{"auxiliary flow", map[string]any{workflow.VarCaseID: "case-1"}, "case-1"},
 		{"missing case", nil, ""},
 		{"invalid case", map[string]any{workflow.VarCaseID: 42}, ""},
 	} {
@@ -75,7 +75,7 @@ func TestWorkflowActions_AuditCaseID(t *testing.T) {
 				wm := new(MockWM)
 				require.NoError(t, svc.RegisterWorkflowManager(wm))
 				instance := parkedInstance(workflow.NodeTypeTask)
-				instance.WorkflowVariables = map[string]any{workflow.VarCaseID: "consignment-1"}
+				instance.WorkflowVariables = map[string]any{workflow.VarCaseID: "case-1"}
 				if route.forcePark {
 					instance.NodeInfo[resolveTestNodeID].Status = workflow.NodeStatusRunning
 					calls := []string{}
@@ -115,7 +115,7 @@ func TestWorkflowActions_AuditCaseID(t *testing.T) {
 				require.Equal(t, wantCode, w.Code)
 				records := capture.Records()
 				require.Len(t, records, 1)
-				wantID := "consignment-1"
+				wantID := "case-1"
 				if tc.lookupFails {
 					wantID = ""
 					assert.NotEmpty(t, records[0].Metadata["targetResolutionError"])

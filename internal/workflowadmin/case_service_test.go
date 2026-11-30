@@ -62,7 +62,7 @@ func caseRowQuery() string {
 	return `^` + regexp.QuoteMeta(`SELECT `+caseRowColumns+` FROM cases WHERE id = $1`) + `$`
 }
 
-// A case addresses whoever's id it is, whether it's a consignment's or an agency's own —
+// A case addresses whoever's id it is, whatever kind of case it is —
 // every task on it whatever its read roles, and its flows.
 func TestCaseService_GetCaseDetail(t *testing.T) {
 	db, sqlMock := newMockDB(t)
@@ -199,7 +199,7 @@ func adminCaseRequest(p *authn.Principal, id string) *http.Request {
 	return r
 }
 
-var adminUser = &authn.Principal{Kind: authn.KindUser, UserID: "admin-1", OUHandle: "nsw", Roles: []string{"NSW Admin"}}
+var adminUser = &authn.Principal{Kind: authn.KindUser, UserID: "admin-1", OUHandle: "ops", Roles: []string{"Admin"}}
 
 // The admin case route serves whatever CaseService returns, with no ownership check.
 func TestHandler_HandleGetCase(t *testing.T) {
