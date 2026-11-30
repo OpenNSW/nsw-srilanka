@@ -11,11 +11,11 @@ import { ROUTES } from '@/constants'
 import { ConsignmentStateBadge } from '@/features/consignment/components/ConsignmentStateBadge'
 import { TradeFlowBadge } from '@/features/consignment/components/TradeFlowBadge'
 
-// Returns to the admin search the debugger was opened from.
+// Returns to the admin search tab.
 function BackToSearch({ variant }: { variant: 'soft' | 'ghost' }) {
   return (
     <Button variant={variant} color="gray" asChild>
-      <Link to={ROUTES.ADMIN}>
+      <Link to={ROUTES.ADMIN_SEARCH}>
         <ArrowLeftIcon />
         Back to search
       </Link>
@@ -26,8 +26,9 @@ function BackToSearch({ variant }: { variant: 'soft' | 'ghost' }) {
 // Internal ops view of a consignment or case: its flows, each with its raw engine state — the
 // same picture you'd otherwise need the Temporal UI for. Backend gates this behind the
 // ConsignmentAdminRead scope (see internal/workflowadmin.CaseService and
-// HandleGetWorkflowEngineStatus); opened from the admin dashboard's search (/admin), which a
-// back button returns to, and not linked from trader/CHA/officer navigation.
+// HandleGetWorkflowEngineStatus); opened from the admin search tab (/admin/search) or the
+// dashboard's quick find, with a back button to the search tab, and not linked from
+// trader/CHA/officer navigation.
 //
 // The flow on screen is ?flow=<workflowId> (so a link can point at one), else the first flow,
 // which in TNSW is the export flow.

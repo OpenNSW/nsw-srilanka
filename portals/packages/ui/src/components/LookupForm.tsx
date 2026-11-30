@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useId, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { Button, Callout, Text, TextField } from '@radix-ui/themes'
 import { ExclamationTriangleIcon, MagnifyingGlassIcon } from '@radix-ui/react-icons'
 import { useUiLabels } from '../labels'
@@ -26,11 +26,21 @@ interface LookupFormProps {
   onRetry?: () => void
   // Called when the value is edited, so the caller can clear a not-found message.
   onChange?: () => void
+  // Shown at the foot of the card, such as the dashboard's link to the search tab.
+  footer?: ReactNode
 }
 
 // A single exact-match lookup: one value in, and a not-found or error message
 // when the caller reports one.
-export function LookupForm({ copy, onSearch, pending = false, status = 'idle', onRetry, onChange }: LookupFormProps) {
+export function LookupForm({
+  copy,
+  onSearch,
+  pending = false,
+  status = 'idle',
+  onRetry,
+  onChange,
+  footer,
+}: LookupFormProps) {
   const labels = useUiLabels()
   const [value, setValue] = useState('')
   const inputId = useId()
@@ -112,6 +122,8 @@ export function LookupForm({ copy, onSearch, pending = false, status = 'idle', o
           </div>
         </Callout.Root>
       )}
+
+      {footer}
     </Surface>
   )
 }
