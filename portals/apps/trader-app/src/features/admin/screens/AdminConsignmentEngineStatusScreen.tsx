@@ -1,8 +1,9 @@
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { Button, Text } from '@radix-ui/themes'
 import { ArrowLeftIcon } from '@radix-ui/react-icons'
 import { PageState } from '@portals/ui'
 import { useAdminConsignment } from '@/features/admin/hooks'
+import { debuggerBack } from '@/features/admin/debuggerBack'
 import { formatDateTime } from '@/features/consignment/utils'
 import { isAgencyMode } from '@/features/case/mode'
 import { EngineStatusView } from '@/features/admin/components/engine/EngineStatusView'
@@ -14,17 +15,20 @@ import { TradeFlowBadge } from '@/features/consignment/components/TradeFlowBadge
 // Internal ops view of a consignment or case: its flows, each with its raw engine state — the
 // same picture you'd otherwise need the Temporal UI for. Backend gates this behind the
 // ConsignmentAdminRead scope (see internal/workflowadmin.CaseService and
-// HandleGetWorkflowEngineStatus); opened from the admin dashboard's search (/admin), which a
-// back button returns to, and not linked from trader/CHA/officer navigation.
+// HandleGetWorkflowEngineStatus); opened from the admin search (/admin/search) or the dashboard
+// (/admin), which a back button returns to (see debuggerBack), and not linked from
+// trader/CHA/officer navigation.
 //
 // The flow on screen is ?flow=<workflowId> (so a link can point at one), else the first flow,
 // which in TNSW is the export flow.
-const BACK_LABEL = 'Back to search'
 
 export function AdminConsignmentEngineStatusScreen() {
   const { consignmentId } = useParams<{ consignmentId: string }>()
   const { consignment, error, loading, refetch } = useAdminConsignment(consignmentId)
   const [searchParams, setSearchParams] = useSearchParams()
+  // Who opened the debugger (see debuggerBack); kept when a flow is picked.
+  const openedWith: unknown = useLocation().state
+  const back = debuggerBack(openedWith)
 
   if (!consignmentId) {
     return (
@@ -59,9 +63,9 @@ export function AdminConsignmentEngineStatusScreen() {
             }
             actions={
               <Button variant="soft" color="gray" asChild>
-                <Link to={ROUTES.ADMIN_SEARCH}>
+                <Link to={back.to}>
                   <ArrowLeftIcon />
-                  {BACK_LABEL}
+                  {back.label}
                 </Link>
               </Button>
             }
@@ -82,9 +86,9 @@ export function AdminConsignmentEngineStatusScreen() {
     <div className="p-4 md:p-6">
       <div className="mb-4">
         <Button variant="ghost" color="gray" asChild>
-          <Link to={ROUTES.ADMIN_SEARCH}>
+          <Link to={back.to}>
             <ArrowLeftIcon />
-            {BACK_LABEL}
+            {back.label}
           </Link>
         </Button>
       </div>
@@ -121,7 +125,7 @@ export function AdminConsignmentEngineStatusScreen() {
       <FlowList
         flows={consignment.flows}
         selectedId={selectedId}
-        onSelect={(workflowId) => setSearchParams({ flow: workflowId })}
+        onSelect={(workflowId) => setSearchParams({ flow: workflowId }, { state: openedWith })}
       />
 
       {selectedId ? (

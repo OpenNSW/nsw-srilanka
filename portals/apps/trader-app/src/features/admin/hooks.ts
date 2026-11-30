@@ -11,12 +11,19 @@ import {
   forceParkNode,
   getCaseForAdmin,
   getConsignmentForAdmin,
+  getDashboardAttention,
   getDashboardSummary,
   getTaskWorkflowEngineStatus,
   getWorkflowEngineStatus,
   resolveAdminIntervention,
 } from '@/features/admin/service'
-import type { AdminConsignmentDetail, AdminWorkflowKind, DashboardSummary, EngineStatus } from '@/features/admin/types'
+import type {
+  AdminConsignmentDetail,
+  AdminWorkflowKind,
+  DashboardAttentionPage,
+  DashboardSummary,
+  EngineStatus,
+} from '@/features/admin/types'
 
 // getConsignmentForAdmin in TNSW, getCaseForAdmin in an agency: the same AdminConsignmentDetail
 // shape either way (see getCaseForAdmin), minus the trade-only fields.
@@ -207,6 +214,37 @@ export function useDashboardSummary(): UseDashboardSummaryResult {
     error: query.status === 'error',
     isFetching: query.isFetching,
     fetchedAt: query.data?.fetchedAt ?? null,
+    refetch: () => void query.refetch(),
+  }
+}
+
+// How many needs-attention items the dashboard shows at a time.
+export const ATTENTION_PAGE_SIZE = 10
+
+export interface UseDashboardAttentionResult {
+  // The page on screen: while the next page loads, still the previous one.
+  page: DashboardAttentionPage | null
+  // No result yet: the first load, or a retry after a failure.
+  loading: boolean
+  error: boolean
+  isFetching: boolean
+  refetch: () => void
+}
+
+// A page of the dashboard's needs-attention list, page counting from 0.
+export function useDashboardAttention(page: number): UseDashboardAttentionResult {
+  const offset = page * ATTENTION_PAGE_SIZE
+  const query = useQuery(
+    ['admin-dashboard-attention', offset],
+    (signal) => getDashboardAttention({ offset, limit: ATTENTION_PAGE_SIZE }, signal),
+    { keepPreviousData: true },
+  )
+
+  return {
+    page: query.data ?? null,
+    loading: query.status === 'pending',
+    error: query.status === 'error',
+    isFetching: query.isFetching,
     refetch: () => void query.refetch(),
   }
 }

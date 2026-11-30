@@ -29,3 +29,9 @@ export function formatAge(iso: string, now: Date): string {
 export function formatClock(date: Date): string {
   return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 }
+
+// A long ID cut to its first 8 and last 4 characters ("0b6f3c2e…1f34"), for a narrow column. The
+// full ID belongs in the element's title.
+export function shortId(id: string): string {
+  return id.length > 16 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id
+}
