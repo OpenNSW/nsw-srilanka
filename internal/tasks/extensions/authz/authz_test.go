@@ -265,7 +265,7 @@ func TestExtension_MayAct(t *testing.T) {
 		{"user without an ownership resolver", "PENDING_USER", taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Applicant"}}, mustProps(t, props), false},
 		{"client the catalog maps", "PENDING_REVIEW", reviewer, mustProps(t, props), true},
 		{"client in a state it has no rule in", "PENDING_USER", reviewer, mustProps(t, props), false},
-		{"another client", "PENDING_REVIEW", taskauthz.Input{Kind: taskauthz.KindClient, ClientID: "CDA_TO_NSW"}, mustProps(t, props), false},
+		{"another client", "PENDING_REVIEW", taskauthz.Input{Kind: taskauthz.KindClient, ClientID: "OTHER_CLIENT"}, mustProps(t, props), false},
 		{"a state with no commands", "COMPLETED", applicant(map[string]bool{"applicant": true}, nil), mustProps(t, props), false},
 		{"a state with no rules", "ADVANCING", applicant(map[string]bool{"applicant": true}, nil), mustProps(t, props), false},
 		{"no rules at all", "PENDING_USER", applicant(map[string]bool{"applicant": true}, nil), nil, false},

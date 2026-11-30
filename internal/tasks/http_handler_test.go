@@ -18,7 +18,7 @@ import (
 	"github.com/OpenNSW/core/artifact"
 	"github.com/OpenNSW/core/artifact/testutil"
 	"github.com/OpenNSW/core/httputil"
-	nswaudit "github.com/OpenNSW/core/platform/audit"
+	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/core/platform/payloadschema"
 	"github.com/OpenNSW/core/platform/storage/fileaccess"
@@ -132,7 +132,7 @@ func TestDecodeEnvelope(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			client, capture := nswaudit.NewWithCapture()
+			client, capture := audit.NewWithCapture()
 			handler := &HTTPHandler{MaxRequestBytes: limit, Audit: client}
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/123/steps/step-1", strings.NewReader(tt.body))
 			rec := httptest.NewRecorder()
@@ -189,7 +189,7 @@ func TestHandleCompleteTaskStep_RequiresStepID(t *testing.T) {
 // A callback whose token is not one core produced is rejected before it reaches the task
 // manager (nil here, so reaching it would panic).
 func TestHandleCompleteTaskStepByToken_RejectsMalformedToken(t *testing.T) {
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	handler := &HTTPHandler{MaxRequestBytes: 1024, Audit: client}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/callbacks/not-a-token", strings.NewReader(`{"command":"approve","payload":{}}`))
 	req.SetPathValue("token", "not-a-token")
@@ -205,7 +205,7 @@ func TestHandleCompleteTaskStepByToken_RejectsMalformedToken(t *testing.T) {
 	}
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
+	assert.Equal(t, audit.StatusFailure, recs[0].Status)
 	assert.Equal(t, "invalid_callback_token", recs[0].Metadata["error"])
 }
 
@@ -227,7 +227,7 @@ func TestHandleCompleteTaskStepByToken_RequiresCommand(t *testing.T) {
 }
 
 func TestHandleCompleteTaskStep_AuditParseFailure(t *testing.T) {
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	handler := NewHTTPHandler(nil, pendingFileTask(), nil, taskauthz.Catalog{}, nil, mayAct, nil, client, 1024)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/"+testTaskID+"/steps/step-1", strings.NewReader(`{invalid`))
@@ -241,8 +241,8 @@ func TestHandleCompleteTaskStep_AuditParseFailure(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.EventTask, recs[0].EventType)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
+	assert.Equal(t, audit.EventTask, recs[0].EventType)
+	assert.Equal(t, audit.StatusFailure, recs[0].Status)
 	assert.Equal(t, testTaskID, recs[0].TargetID)
 	assert.Equal(t, http.StatusBadRequest, recs[0].Metadata["status"])
 	assert.Equal(t, "step-1", recs[0].Metadata["stepId"])
@@ -253,12 +253,12 @@ func TestWriteCompletion_DraftAndRejectedPayloadAreAudited(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPut, "/", nil)
 
 	t.Run("draft", func(t *testing.T) {
-		client, capture := nswaudit.NewWithCapture()
+		client, capture := audit.NewWithCapture()
 		h := &HTTPHandler{Audit: client}
 		h.writeCompletion(httptest.NewRecorder(), req, nil, nil, "taskId", "t1", "stepId", "s1", "draft", true)
 		recs := capture.Records()
 		require.Len(t, recs, 1)
-		assert.Equal(t, nswaudit.StatusSuccess, recs[0].Status)
+		assert.Equal(t, audit.StatusSuccess, recs[0].Status)
 		assert.Equal(t, "t1", recs[0].TargetID)
 		assert.Equal(t, "s1", recs[0].Metadata["stepId"])
 		assert.Equal(t, true, recs[0].Metadata["draft"])
@@ -267,19 +267,19 @@ func TestWriteCompletion_DraftAndRejectedPayloadAreAudited(t *testing.T) {
 	})
 
 	t.Run("invalid payload", func(t *testing.T) {
-		client, capture := nswaudit.NewWithCapture()
+		client, capture := audit.NewWithCapture()
 		h := &HTTPHandler{Audit: client}
 		h.writeCompletion(httptest.NewRecorder(), req, payloadschema.ErrInvalidPayload, nil, "taskId", "t1", "stepId", "s1", "command", "submit")
 		recs := capture.Records()
 		require.Len(t, recs, 1)
-		assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
+		assert.Equal(t, audit.StatusFailure, recs[0].Status)
 		assert.Equal(t, "invalid_payload", recs[0].Metadata["error"])
 		assert.Equal(t, "s1", recs[0].Metadata["stepId"])
 		assert.Equal(t, "submit", recs[0].Metadata["command"])
 	})
 
 	t.Run("draft not enabled", func(t *testing.T) {
-		client, capture := nswaudit.NewWithCapture()
+		client, capture := audit.NewWithCapture()
 		h := &HTTPHandler{Audit: client}
 		h.writeCompletion(httptest.NewRecorder(), req, orchestrator.ErrDraftNotEnabled, nil, "taskId", "t1", "stepId", "s1", "draft", true)
 		recs := capture.Records()
@@ -546,7 +546,7 @@ func TestHandleGetTask_ClientPrincipalDenied(t *testing.T) {
 func TestHandleGetTask_DeniedAudited(t *testing.T) {
 	templates := &stubTemplates{}
 	handler := getTaskHandler(t, pendingAgentTask(), templates)
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	handler.Audit = client
 
 	in := taskauthz.Input{
@@ -576,11 +576,11 @@ func TestHandleGetTask_DeniedAudited(t *testing.T) {
 
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.ActionRead, recs[0].Action)
-	assert.Equal(t, nswaudit.TargetTask, recs[0].TargetType)
-	assert.Equal(t, nswaudit.EventTask, recs[0].EventType)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
-	assert.Equal(t, nswaudit.ActorMember, recs[0].ActorType)
+	assert.Equal(t, audit.ActionRead, recs[0].Action)
+	assert.Equal(t, audit.TargetTask, recs[0].TargetType)
+	assert.Equal(t, audit.EventTask, recs[0].EventType)
+	assert.Equal(t, audit.StatusFailure, recs[0].Status)
+	assert.Equal(t, audit.ActorMember, recs[0].ActorType)
 	assert.Equal(t, "user-applicant-1", recs[0].ActorID)
 	assert.NotEmpty(t, recs[0].Timestamp)
 	assert.Equal(t, testTaskID, recs[0].TargetID)
@@ -590,7 +590,7 @@ func TestHandleGetTask_DeniedAudited(t *testing.T) {
 // A successful task read must emit a success audit event (counterpart to DeniedAudited).
 func TestHandleGetTask_SuccessAudited(t *testing.T) {
 	handler := getTaskHandler(t, pendingAgentTask(), &stubTemplates{})
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	handler.Audit = client
 
 	in := ownerInput("Applicant", "applicant")
@@ -609,10 +609,10 @@ func TestHandleGetTask_SuccessAudited(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code)
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.EventTask, recs[0].EventType)
-	assert.Equal(t, nswaudit.ActionRead, recs[0].Action)
-	assert.Equal(t, nswaudit.TargetTask, recs[0].TargetType)
-	assert.Equal(t, nswaudit.StatusSuccess, recs[0].Status)
+	assert.Equal(t, audit.EventTask, recs[0].EventType)
+	assert.Equal(t, audit.ActionRead, recs[0].Action)
+	assert.Equal(t, audit.TargetTask, recs[0].TargetType)
+	assert.Equal(t, audit.StatusSuccess, recs[0].Status)
 	assert.Equal(t, testTaskID, recs[0].TargetID)
 	assert.Equal(t, "user-applicant-1", recs[0].ActorID)
 }
@@ -1022,7 +1022,7 @@ func TestHandleCompleteTaskStep_AuditsFileDenial(t *testing.T) {
 	refs := newFakeFileRefs()
 	alicesRef, err := refs.Issue(userPrincipal("alice"), "k", readSubmit...)
 	require.NoError(t, err)
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	var calls int
 	h := &HTTPHandler{
 		Store:           pendingFileTask(),
@@ -1042,7 +1042,7 @@ func TestHandleCompleteTaskStep_AuditsFileDenial(t *testing.T) {
 
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
+	assert.Equal(t, audit.StatusFailure, recs[0].Status)
 	assert.Equal(t, testTaskID, recs[0].TargetID)
 	assert.Equal(t, "step-1", recs[0].Metadata["stepId"])
 	assert.Equal(t, "file_not_yours", recs[0].Metadata["error"])
@@ -1052,7 +1052,7 @@ func TestHandleCompleteTaskStep_AuditsFileDenial(t *testing.T) {
 }
 
 func TestHandleCompleteTaskStep_AuditsFileResolveFailure(t *testing.T) {
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	var calls int
 	h := &HTTPHandler{
 		Store:           pendingFileTask(),
@@ -1074,7 +1074,7 @@ func TestHandleCompleteTaskStep_AuditsFileResolveFailure(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
+	assert.Equal(t, audit.StatusFailure, recs[0].Status)
 	assert.Equal(t, "file_resolve_failed", recs[0].Metadata["error"])
 	assert.Equal(t, http.StatusInternalServerError, recs[0].Metadata["status"])
 }
@@ -1082,7 +1082,7 @@ func TestHandleCompleteTaskStep_AuditsFileResolveFailure(t *testing.T) {
 // A submission for a step the task has left is refused before its body is read, so its
 // audit record names the step but neither the command nor the body's size and hash.
 func TestHandleCompleteTaskStep_AuditsStaleStepBeforeReadingTheBody(t *testing.T) {
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	var calls int
 	h := &HTTPHandler{
 		Store:           pendingFileTask(),
@@ -1104,7 +1104,7 @@ func TestHandleCompleteTaskStep_AuditsStaleStepBeforeReadingTheBody(t *testing.T
 	assert.Zero(t, body.n, "body bytes read")
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
+	assert.Equal(t, audit.StatusFailure, recs[0].Status)
 	assert.Equal(t, "stale_step", recs[0].Metadata["error"])
 	assert.Equal(t, "step-0", recs[0].Metadata["stepId"])
 	_, hasCommand := recs[0].Metadata["command"]
@@ -1115,7 +1115,7 @@ func TestHandleCompleteTaskStep_AuditsStaleStepBeforeReadingTheBody(t *testing.T
 // A draft for a step the task has left is refused before its body is read, so its audit
 // record has no size and hash.
 func TestHandleSaveDraft_AuditsStaleStepAsDraft(t *testing.T) {
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	var calls int
 	h := &HTTPHandler{
 		Store:           pendingFileTask(),
@@ -1135,7 +1135,7 @@ func TestHandleSaveDraft_AuditsStaleStepAsDraft(t *testing.T) {
 	require.Equal(t, http.StatusConflict, rec.Code)
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
+	assert.Equal(t, audit.StatusFailure, recs[0].Status)
 	assert.Equal(t, "stale_step", recs[0].Metadata["error"])
 	assert.Equal(t, "step-0", recs[0].Metadata["stepId"])
 	assert.Equal(t, true, recs[0].Metadata["draft"])
@@ -1146,7 +1146,7 @@ func TestHandleSaveDraft_AuditsStaleStepAsDraft(t *testing.T) {
 
 func TestEnvelopeDigest_HashesLiteralEncoding(t *testing.T) {
 	const raw = `{"command":"submit","payload":{"note":"hi"}}`
-	client, _ := nswaudit.NewWithCapture()
+	client, _ := audit.NewWithCapture()
 	h := &HTTPHandler{Audit: client}
 	var req completeTaskStepRequest
 	require.NoError(t, json.Unmarshal([]byte(raw), &req))
@@ -1164,14 +1164,14 @@ func TestEnvelopeDigest_SkippedWhenAuditNil(t *testing.T) {
 }
 
 func TestEnvelopeDigest_MarshalFailure(t *testing.T) {
-	client, _ := nswaudit.NewWithCapture()
+	client, _ := audit.NewWithCapture()
 	h := &HTTPHandler{Audit: client}
 	got := h.envelopeDigest(map[string]any{"bad": make(chan int)})
 	assert.Equal(t, map[string]any{"error": "payload not recorded"}, got)
 }
 
 func TestHandleSaveDraft_AuditsWhenCommandPresent(t *testing.T) {
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	h := &HTTPHandler{MaxRequestBytes: 1024, Audit: client, Store: pendingFileTask(), CanAct: mayAct}
 	const body = `{"command":"submit","payload":{"note":"x"}}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/tasks/"+testTaskID+"/steps/step-1/draft", strings.NewReader(body))
@@ -1194,7 +1194,7 @@ func TestHandleSaveDraft_AuditsWhenCommandPresent(t *testing.T) {
 }
 
 func TestHandleCompleteTaskStep_AuditsSuccessDigest(t *testing.T) {
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	h, _, _ := draftValidationFixture(t)
 	h.Audit = client
 	const secret = "pii-should-not-reach-system-logs"
@@ -1210,7 +1210,7 @@ func TestHandleCompleteTaskStep_AuditsSuccessDigest(t *testing.T) {
 
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.StatusSuccess, recs[0].Status)
+	assert.Equal(t, audit.StatusSuccess, recs[0].Status)
 	assert.Equal(t, "submit", recs[0].Metadata["command"])
 	assertAuditDigest(t, recs[0].Message, encodedEnvelope("submit", map[string]any{
 		"reference": "R-1", "name": "Alice", "note": secret,
@@ -1220,7 +1220,7 @@ func TestHandleCompleteTaskStep_AuditsSuccessDigest(t *testing.T) {
 }
 
 func TestHandleSaveDraft_AuditsSuccessDigest(t *testing.T) {
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	h, _, _ := draftValidationFixture(t)
 	h.Audit = client
 	body := `{"payload":{"reference":"R-1","note":"half done"}}`
@@ -1230,7 +1230,7 @@ func TestHandleSaveDraft_AuditsSuccessDigest(t *testing.T) {
 
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.StatusSuccess, recs[0].Status)
+	assert.Equal(t, audit.StatusSuccess, recs[0].Status)
 	assert.Equal(t, true, recs[0].Metadata["draft"])
 	assertAuditDigest(t, recs[0].Message, encodedEnvelope("", map[string]any{
 		"reference": "R-1", "note": "half done",
@@ -1238,7 +1238,7 @@ func TestHandleSaveDraft_AuditsSuccessDigest(t *testing.T) {
 }
 
 func TestHandleCompleteTaskStepByToken_AuditsSuccessDigest(t *testing.T) {
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	h, db, _ := draftValidationFixture(t)
 	h.Audit = client
 	const taskID = "6aad0417-9a6d-4407-9509-2e51d8fcae99"
@@ -1258,7 +1258,7 @@ func TestHandleCompleteTaskStepByToken_AuditsSuccessDigest(t *testing.T) {
 
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.StatusSuccess, recs[0].Status)
+	assert.Equal(t, audit.StatusSuccess, recs[0].Status)
 	assert.Equal(t, taskID, recs[0].TargetID)
 	assertAuditDigest(t, recs[0].Message, encodedEnvelope("submit", map[string]any{
 		"reference": "R-1", "name": "Alice",
@@ -1267,7 +1267,7 @@ func TestHandleCompleteTaskStepByToken_AuditsSuccessDigest(t *testing.T) {
 
 func TestHandleCompleteTaskStep_AuditsParseFailures(t *testing.T) {
 	t.Run("trailing data digests the first value", func(t *testing.T) {
-		client, capture := nswaudit.NewWithCapture()
+		client, capture := audit.NewWithCapture()
 		h := &HTTPHandler{MaxRequestBytes: 1024, Audit: client, Store: pendingFileTask(), CanAct: mayAct}
 		const first = `{"command":"submit","payload":{"note":"x"}}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/"+testTaskID+"/steps/step-1",
@@ -1284,7 +1284,7 @@ func TestHandleCompleteTaskStep_AuditsParseFailures(t *testing.T) {
 	})
 
 	t.Run("a draft parse failure is marked as a draft", func(t *testing.T) {
-		client, capture := nswaudit.NewWithCapture()
+		client, capture := audit.NewWithCapture()
 		h := &HTTPHandler{MaxRequestBytes: 1024, Audit: client, Store: pendingFileTask(), CanAct: mayAct}
 		req := httptest.NewRequest(http.MethodPut, "/api/v1/tasks/"+testTaskID+"/steps/step-1/draft",
 			strings.NewReader(`{"payload":{}}{"extra":true}`))
@@ -1300,7 +1300,7 @@ func TestHandleCompleteTaskStep_AuditsParseFailures(t *testing.T) {
 	})
 
 	t.Run("reserved command key stays in the digest", func(t *testing.T) {
-		client, capture := nswaudit.NewWithCapture()
+		client, capture := audit.NewWithCapture()
 		h := &HTTPHandler{MaxRequestBytes: 1024, Audit: client, Store: pendingFileTask(), CanAct: mayAct}
 		const body = `{"command":"submit","payload":{"__command":"x","note":"y"}}`
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/"+testTaskID+"/steps/step-1",
@@ -1320,7 +1320,7 @@ func TestHandleCompleteTaskStep_AuditsParseFailures(t *testing.T) {
 	})
 
 	t.Run("a payload that is not an object has no digest", func(t *testing.T) {
-		client, capture := nswaudit.NewWithCapture()
+		client, capture := audit.NewWithCapture()
 		h := &HTTPHandler{MaxRequestBytes: 1024, Audit: client, Store: pendingFileTask(), CanAct: mayAct}
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/"+testTaskID+"/steps/step-1",
 			strings.NewReader(`{"command":"submit","payload":"x"}`))
@@ -1414,7 +1414,7 @@ func TestWriteCompletion_DraftNotEnabledIsABadRequest(t *testing.T) {
 
 // A step whose template names no one who may act is closed to everyone.
 func TestWriteCompletion_StepNotGuardedIsForbidden(t *testing.T) {
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 
@@ -1424,7 +1424,7 @@ func TestWriteCompletion_StepNotGuardedIsForbidden(t *testing.T) {
 	assert.Contains(t, recorder.Body.String(), errForbiddenTaskAction)
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
+	assert.Equal(t, audit.StatusFailure, recs[0].Status)
 	assert.Equal(t, "step_not_guarded", recs[0].Metadata["error"])
 	assert.Equal(t, "s1", recs[0].Metadata["stepId"])
 }
@@ -1587,7 +1587,7 @@ func TestWriteRoutes_RefuseBeforeReadingTheBody(t *testing.T) {
 	for _, route := range writeRoutes {
 		for _, tt := range tests {
 			t.Run(route.name+"/"+tt.name, func(t *testing.T) {
-				client, capture := nswaudit.NewWithCapture()
+				client, capture := audit.NewWithCapture()
 				h := &HTTPHandler{Store: tt.fetcher, CanAct: tt.canAct, MaxRequestBytes: 1024, Audit: client}
 				body := &countingReader{r: strings.NewReader(`{"command":"submit","payload":{}}`)}
 				req := route.request(t, admitTaskID, tt.stepID, body)
@@ -1602,7 +1602,7 @@ func TestWriteRoutes_RefuseBeforeReadingTheBody(t *testing.T) {
 				assert.Zero(t, body.n, "body bytes read")
 				recs := capture.Records()
 				require.Len(t, recs, 1)
-				assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
+				assert.Equal(t, audit.StatusFailure, recs[0].Status)
 				assert.Equal(t, admitTaskID, recs[0].TargetID)
 				assert.Equal(t, tt.wantError, recs[0].Metadata["error"])
 				assert.Equal(t, tt.wantStatus, recs[0].Metadata["status"])
@@ -1639,7 +1639,7 @@ func TestWriteRoutes_RefuseAnOversizedBodyOnceAdmitted(t *testing.T) {
 	body := `{"payload":{"x":"` + strings.Repeat("a", 2048) + `"}}`
 	for _, route := range writeRoutes {
 		t.Run(route.name, func(t *testing.T) {
-			client, capture := nswaudit.NewWithCapture()
+			client, capture := audit.NewWithCapture()
 			h := &HTTPHandler{Store: admitTask(), CanAct: mayAct, MaxRequestBytes: 1024, Audit: client}
 			req := asCaller(route.request(t, admitTaskID, admitStepID, strings.NewReader(body)), userPrincipal("bob"))
 			rec := httptest.NewRecorder()
