@@ -49,18 +49,22 @@ type DashboardInProgress struct {
 // In TNSW it reports on every consignment. In agency mode, a deployment's database holds only
 // that agency's cases, and tasks are further limited to those readable by one of ownRoles (the
 // agency catalog's roles). ASYCUDA, which only TNSW talks to, is left out there. artifacts
-// names the tasks on the needs-attention list.
+// names the tasks on the needs-attention list, and taskWorkflows tells its failed tasks apart
+// from those still parked (nil: every on-hold task is listed as on hold).
 type DashboardService struct {
-	db        *gorm.DB
-	artifacts *artifact.Set
-	agency    bool
-	ownRoles  []string
+	db            *gorm.DB
+	artifacts     *artifact.Set
+	taskWorkflows TaskWorkflowReader
+	agency        bool
+	ownRoles      []string
 }
 
 // NewDashboardService creates a DashboardService. ownRoles is used only when agency is true,
 // and must not be empty then, or no task would count as the agency's own.
-func NewDashboardService(db *gorm.DB, artifacts *artifact.Set, agency bool, ownRoles []string) *DashboardService {
-	return &DashboardService{db: db, artifacts: artifacts, agency: agency, ownRoles: ownRoles}
+func NewDashboardService(
+	db *gorm.DB, artifacts *artifact.Set, taskWorkflows TaskWorkflowReader, agency bool, ownRoles []string,
+) *DashboardService {
+	return &DashboardService{db: db, artifacts: artifacts, taskWorkflows: taskWorkflows, agency: agency, ownRoles: ownRoles}
 }
 
 // Summary builds the dashboard as of now, with "today" starting at since (the caller's local
