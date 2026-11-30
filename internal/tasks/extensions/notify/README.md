@@ -1,15 +1,15 @@
 # Notifications
 
-Send an **email or SMS** when a workflow step completes — e.g. "trader selects
-a customs house agent → confirmation email is sent".
+Send an **email or SMS** when a workflow step completes — e.g. "applicant submits
+an application → confirmation email is sent".
 
 Two things to configure: **where to send** (gateway credentials) and **when to
 send** (an `extensions` block on a step).
 
-## 1. Gateway credentials — `notification.providers` in `config.yaml`
+## 1. Gateway credentials — `notification.providers` in the server config
 
-Set them under `notification.providers` in the server's `config.yaml` (see
-`configs/config.example.yaml`). Restart the server after changing it.
+Set them under `notification.providers` in the server config. Restart the server
+after changing it.
 
 Every provider is optional. The dev configs leave the section commented out,
 so a local stack needs no gateway credentials: the extension still runs and
@@ -34,7 +34,7 @@ notification:
       password: "{{env:NOTIFICATION_SMTP_PASSWORD}}"
       sender: no-reply@example.com
     sms:
-      baseURL: https://smsservice.lk
+      baseURL: https://sms.example.com
       userName: "..."
       password: "{{env:NOTIFICATION_SMS_PASSWORD}}"
       sidCode: "..."
@@ -85,20 +85,20 @@ the workflow continues (logged at `Info` as a skip, not an error).
 ## Personalised messages — `template_id`
 
 Instead of static `subject`/`body`, point `template_id` at a template document
-to weave in data the trader entered. The document is JSON with up to three
+to weave in data the applicant entered. The document is JSON with up to three
 [Go template](https://pkg.go.dev/text/template) fields:
 
 ```json
 {
-  "subject":   "Application received — {{.userform.exporter_name}}",
-  "body":      "Dear {{.userform.exporter_name}}, your application is under review.",
-  "html_body": "<p>Dear {{.userform.exporter_name}}, your application is under review.</p>"
+  "subject":   "Application received — {{.userform.applicant_name}}",
+  "body":      "Dear {{.userform.applicant_name}}, your application is under review.",
+  "html_body": "<p>Dear {{.userform.applicant_name}}, your application is under review.</p>"
 }
 ```
 
 - **Data** = accumulated workflow state, namespaced by each step's
   `output_namespace`. With `"output_namespace": "userform"`,
-  `{{.userform.exporter_name}}` is the applicant's name.
+  `{{.userform.applicant_name}}` is the applicant's name.
 - **Per field, template wins over the inline fallback.** No `template_id` → the
   inline fields are used directly.
 - **A missing variable errors** (`{{.userform.typo}}` fails rather than rendering
@@ -106,16 +106,14 @@ to weave in data the trader entered. The document is JSON with up to three
 - **`html_body` is auto-escaped**; `subject` and `body` are plain text.
 
 **Register the document** in the artifacts `manifest.json` as a `generic_template`
-whose `id` matches `template_id`, then restart the server. The manifest and
-templates live in [OpenNSW/one-trade-artifacts](https://github.com/OpenNSW/one-trade-artifacts)
-under `tnsw/` (fetched at startup by the artifact loader — see `ARTIFACT_*` env in
-[`.env.example`](../../../../.env.example)), not in this repo:
+whose `id` matches `template_id`, then restart the server. The artifact loader
+fetches the manifest and templates at startup:
 
 ```json
 {
-  "id": "trade-cha-selection--notification",
+  "id": "application-received--notification",
   "kind": "generic_template",
   "loader": "local",
-  "path": "trade/1-cha_selection/notification_email.json"
+  "path": "application/notification_email.json"
 }
 ```

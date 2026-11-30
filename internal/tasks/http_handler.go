@@ -1,5 +1,4 @@
-// Package tasks hosts the HTTP surface for the core-based task orchestrator
-// (the core/taskflow port of the old internal/taskv2 HTTP handler).
+// Package tasks hosts the HTTP surface of the core/taskflow task orchestrator.
 package tasks
 
 import (
@@ -66,8 +65,8 @@ type HTTPHandler struct {
 	Claims    TaskClaimer
 	Store     TaskFetcher
 	Assembler *zoneview.ZoneViewAssembler
-	// AuthzCatalog names the logical roles a reader may own the task's
-	// consignment in. HandleGetTask authorizes against it.
+	// AuthzCatalog names the logical roles a reader may own the task's case
+	// in. HandleGetTask authorizes against it.
 	AuthzCatalog taskauthz.Catalog
 	// Users names a task's claim holder in the task view. When nil, the holder has
 	// no name.
@@ -114,7 +113,7 @@ func NewHTTPHandler(
 }
 
 // HandleGetTask returns the ZoneView payload for a single task, scoped to the
-// caller: they must own the task's consignment in a role the task's template
+// caller: they must own the task's case in a role the task's template
 // admits, and the claims resolved for them decide which sections of the
 // view they see. Where the task can be claimed, the response also says who
 // holds its claim.
@@ -151,9 +150,8 @@ func (h *HTTPHandler) HandleGetTask(w http.ResponseWriter, r *http.Request) {
 		httputil.InternalServerError(w, r, "tasks: failed to resolve read access", err, "taskId", taskID)
 		return
 	}
-	// The case ID is the consignment id, so this decides the caller's access
-	// from their role-tied ownership of the task's consignment, and returns the
-	// claims that shape their view of it.
+	// This decides the caller's access from their role-tied ownership of the
+	// task's case, and returns the claims that shape their view of it.
 	claims, err := h.resolveRead(ctx, in, record, taskTemplate)
 	if err != nil {
 		if !errors.Is(err, readauthz.ErrDenied) {
@@ -162,7 +160,7 @@ func (h *HTTPHandler) HandleGetTask(w http.ResponseWriter, r *http.Request) {
 		}
 		// Answer with the not-found status and text, so a denied read is
 		// indistinguishable from a task that does not exist and cannot be used to
-		// probe which task ids are real. Mirrors GET /api/v1/consignments/{id}.
+		// probe which task ids are real.
 		slog.WarnContext(ctx, "tasks: read authorization denied", "taskId", taskID)
 		h.auditEvent(ctx, nswaudit.TaskEvent(nswaudit.ActionRead, taskID, true, map[string]any{"error": "task read access denied"}))
 		httputil.Error(w, r, http.StatusNotFound, errTaskNotFound)

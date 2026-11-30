@@ -1,4 +1,4 @@
-// Package authz provides nsw-srilanka's task-step authorization extension: a
+// Package authz provides the task-step authorization extension: a
 // PRE_RESUME policy gate that decides whether the caller may run a command on a
 // task at its current state.
 //

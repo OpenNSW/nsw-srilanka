@@ -11,9 +11,9 @@ with core's `WithRequiredPreResumeExtensions("authz")`, so a step whose template
 rather than open to anyone. Nothing turns that off.
 
 It is a **pure evaluator**: the API layer (a task-write middleware) resolves the
-caller's identity and their ownership of the task's consignment and attaches an
+caller's identity and their ownership of the task's case and attaches an
 `Input` to the request context. This extension only matches that `Input` against
-the per-task policy and the global catalog — it never touches the consignment or
+the per-task policy and the global catalog — it never touches the case or
 company services.
 
 ## Per-task config
@@ -28,8 +28,8 @@ with no rule is rejected):
     "id": "authz",
     "phase": "PRE_RESUME",
     "properties": {
-      "PENDING_USER":      { "submit": ["cha"] },
-      "QUEUED_EXTERNALLY": { "approve": ["fcau"], "reject": ["fcau"] }
+      "PENDING_USER":      { "submit": ["agent"] },
+      "QUEUED_EXTERNALLY": { "approve": ["reviewer"], "reject": ["reviewer"] }
     }
   }
 ]
@@ -38,17 +38,17 @@ with no rule is rejected):
 ## Catalog
 
 The logical names resolve through the global catalog, the `catalog` section of
-`config.yaml`: `roles` maps a name to an IdP token role, `clients` maps a name to an
+the server config: `roles` maps a name to an IdP token role, `clients` maps a name to an
 OAuth2 client id.
 
 ```yaml
 catalog:
   roles:
-    trader: Trader
-    cha: CHA
+    applicant: Applicant
+    agent: Agent
   clients:
-    fcau: FCAU_TO_NSW
-    npqs: NPQS_TO_NSW
+    reviewer: REVIEWER_CLIENT
+    lab: LAB_CLIENT
 ```
 
 The composition root decodes it with the rest of the config (`core/platform/catalog`) and
@@ -61,9 +61,9 @@ catalog that defines it as a role or a client.
 ## System
 
 Some steps are completed by this service itself, on the authority of an event it was
-told about rather than a request: the payment service settling a payment, and the
-customs and SLPA webhook handlers resuming the step a callback answers. They reach
-the task manager through `internal/tasks/systemcaller`, which attaches the **system**
+told about rather than a request: the payment service settling a payment, and webhook
+handlers resuming the step an external system's callback answers. They reach the
+task manager through the `systemcaller` package, which attaches the **system**
 principal (`taskauthz.WithSystem`). A rule names them as `system`, under the command
 each one sends:
 
@@ -79,7 +79,7 @@ a client, and the catalog can't define `system`, so neither can match it.
 ## Decision
 
 - **User** — allowed iff, for some allowed name, the caller holds that role **and**
-  their company owns the consignment in that role (ownership resolved by the API
+  their company owns the case in that role (ownership resolved by the API
   layer, tied to the required role — holding the role is not enough).
 - **Client (M2M)** — allowed iff an allowed name maps to the caller's client id.
 - **System** — allowed iff `system` is an allowed name.
