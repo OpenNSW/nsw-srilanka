@@ -106,8 +106,7 @@ func (r *Repository) RolesOf(ctx context.Context, caseID string, parties ...Ref)
 		match = append(match, fmt.Sprintf("(party_type = $%d AND party_id = $%d)", len(args)+1, len(args)+2))
 		args = append(args, p.Type, p.ID)
 	}
-	// The query text joins only numbered placeholders; every value is bound.
-	q := `SELECT role FROM case_parties WHERE case_id = $1 AND (` + strings.Join(match, " OR ") + `)` //nolint:gosec // G202: see above.
+	q := `SELECT role FROM case_parties WHERE case_id = $1 AND (` + strings.Join(match, " OR ") + `)` // #nosec G202 -- the query joins only numbered placeholders; every value is bound.
 	rows, err := r.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("caseparty: roles on case %s: %w", caseID, err)

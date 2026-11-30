@@ -69,12 +69,12 @@ func (r *repository) ListCases(ctx context.Context, owner Owner, offset, limit i
 	}
 	cond, args := owned(1, owner)
 	var total int64
-	countQuery := `SELECT count(*) FROM cases WHERE ` + cond //nolint:gosec // G202: owned's text holds only placeholders.
+	countQuery := `SELECT count(*) FROM cases WHERE ` + cond // #nosec G202 -- owned's text holds only numbered placeholders; every value is bound.
 	if err := r.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	page := fmt.Sprintf("OFFSET $%d LIMIT $%d", len(args)+1, len(args)+2)
-	//nolint:gosec // G202: owned's and page's texts hold only placeholders.
+	// #nosec G202 -- owned's and page's texts hold only numbered placeholders; every value is bound.
 	q := `
 		SELECT id, name, state, created_at, updated_at
 		FROM cases
@@ -106,7 +106,7 @@ func (r *repository) GetCase(ctx context.Context, owner Owner, id string) (*Case
 		return nil, ErrCaseNotFound
 	}
 	cond, args := owned(2, owner)
-	q := `SELECT id, name, state, created_at, updated_at FROM cases WHERE id = $1 AND ` + cond //nolint:gosec // G202: owned's text holds only placeholders.
+	q := `SELECT id, name, state, created_at, updated_at FROM cases WHERE id = $1 AND ` + cond // #nosec G202 -- owned's text holds only numbered placeholders; every value is bound.
 	var c Case
 	err := r.db.QueryRowContext(ctx, q, append([]any{id}, args...)...).
 		Scan(&c.ID, &c.Name, &c.State, &c.CreatedAt, &c.UpdatedAt)
