@@ -1,6 +1,12 @@
 import { http, HttpError } from '@/services/http'
 import { API_BASE_URL } from '@/constants'
-import type { AdminConsignmentDetail, AdminResolutionRequest, AdminWorkflowKind, EngineStatus } from './types'
+import type {
+  AdminConsignmentDetail,
+  AdminResolutionRequest,
+  AdminWorkflowKind,
+  DashboardSummary,
+  EngineStatus,
+} from './types'
 
 // Ids are interpolated into URL paths through encodeURIComponent throughout this file. Workflow ids
 // are often "<name>:<uuid>" composites and node ids are workflow-definition ids, so both come from
@@ -102,4 +108,16 @@ export function getConsignmentForAdmin(
 // the debugger hides in agency mode.
 export function getCaseForAdmin(caseId: string, signal?: AbortSignal): Promise<AdminConsignmentDetail | null> {
   return fetchOrNull(`${API_BASE_URL}/api/v1/admin/cases/${encodeURIComponent(caseId)}`, signal)
+}
+
+// The admin dashboard's KPI tiles. since is the start of "today" in the admin's time zone (RFC
+// 3339), so the server needs no time zone of its own.
+export async function getDashboardSummary(since: string, signal?: AbortSignal): Promise<DashboardSummary> {
+  const { data } = await http.request<DashboardSummary>({
+    url: `${API_BASE_URL}/api/v1/admin/dashboard/summary`,
+    params: { since },
+    attachToken: true,
+    signal,
+  })
+  return data
 }

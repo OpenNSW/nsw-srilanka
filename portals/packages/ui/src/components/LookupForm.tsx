@@ -70,7 +70,7 @@ export function LookupForm({
   }
 
   return (
-    <Surface className="p-5">
+    <Surface className="border border-border p-5">
       <form onSubmit={handleSubmit} noValidate>
         <label htmlFor={inputId} className="mb-2 block text-sm font-medium text-foreground">
           {copy.label}
