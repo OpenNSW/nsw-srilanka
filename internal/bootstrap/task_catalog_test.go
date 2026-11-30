@@ -10,7 +10,7 @@ import (
 	"github.com/OpenNSW/core/platform/taskauthz"
 	"gopkg.in/yaml.v3"
 
-	"github.com/OpenNSW/nsw-srilanka/internal/tasks/readauthz"
+	"github.com/OpenNSW/core/platform/tasks/readauthz"
 )
 
 // TestClaimKeysMatchCatalog pins the claim keys task reads produce to the

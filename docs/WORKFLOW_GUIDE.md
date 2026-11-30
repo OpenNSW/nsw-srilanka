@@ -251,7 +251,7 @@ In the same `PENDING_USER` state the CHA gets the form and its submit button, wh
 > Claim names are matched **exactly and case-sensitively**, and a `requireClaim` naming a claim the backend does not produce fails the whole request with a `500` rather than silently hiding the section. Only use names of the form `role:<key>` where `<key>` is a role in the catalog (`catalog.roles` in `config.yaml`).
 
 > [!IMPORTANT]
-> This is presentation-layer scoping and the read gate — it does not authorize _writes_. Who may run a command is a separate, deny-by-default rule in the subtask template's `authz` extension (see [`internal/tasks/extensions/authz/README.md`](../internal/tasks/extensions/authz/README.md)). A section hidden here still needs its command denied there.
+> This is presentation-layer scoping and the read gate — it does not authorize _writes_. Who may run a command is a separate, deny-by-default rule in the subtask template's `authz` extension (see [`core/platform/tasks/extensions/authz/README.md`](https://github.com/OpenNSW/core/blob/main/platform/tasks/extensions/authz/README.md)). A section hidden here still needs its command denied there.
 
 ### Claiming a task
 

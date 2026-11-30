@@ -252,7 +252,7 @@ and lets it open the task. The agency's artifacts declare, for every task:
 A step without an `authz` block is refused on writes, so every step must declare one. The
 case detail lists a task only when its `read.roles` name a role the officer holds. For the
 syntax see [`WORKFLOW_GUIDE.md`](WORKFLOW_GUIDE.md) (read authorization) and the
-[authz extension](../internal/tasks/extensions/authz/README.md).
+[authz extension](https://github.com/OpenNSW/core/blob/main/platform/tasks/extensions/authz/README.md).
 
 A flow keeps the templates of the manifest version it started on, and its case the roles
 recorded then. A change to a task's `read.roles` or `authz` therefore applies to flows

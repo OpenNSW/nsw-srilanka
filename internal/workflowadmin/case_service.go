@@ -11,7 +11,7 @@ import (
 	"github.com/OpenNSW/core/taskflow/store"
 
 	"github.com/OpenNSW/core/platform/caseflow"
-	"github.com/OpenNSW/nsw-srilanka/internal/tasks"
+	"github.com/OpenNSW/core/platform/tasks"
 )
 
 // ErrCaseNotFound is returned when no cases row exists for an id.
