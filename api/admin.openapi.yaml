@@ -187,6 +187,66 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/admin/dashboard/attention:
+    get:
+      summary: "[Admin] Dashboard needs-attention list"
+      description: |
+        What an admin should look at, on-hold tasks first, then oldest
+        first: tasks parked ON_HOLD and, in TNSW only, in-progress cases
+        whose latest CusDec or dispatch note for a workflow ASYCUDA
+        rejected (FAILED). A resubmission clears a rejection. In agency
+        mode it lists the agency's own tasks only, with no `agency`.
+
+        Returns IDs and task names only, so no per-consignment audit event
+        is recorded. Served in both modes. Requires scope
+        `consignment:adminread`.
+      operationId: adminGetDashboardAttention
+      parameters:
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardAttentionPage'
+        '400':
+          description: Invalid pagination parameters.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized. Missing or invalid bearer token, or not a user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden. The bearer token lacks scope `consignment:adminread`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/v1/admin/workflows/{id}/engine-status:
     get:
       summary: "[Admin] Get a workflow's raw engine state"
@@ -788,6 +848,52 @@ components:
             awaitingUser:
               type: integer
               format: int64
+
+    DashboardAttentionPage:
+      type: object
+      required: [items, total, offset, limit]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardAttentionItem'
+        total:
+          type: integer
+          format: int64
+          description: The size of the whole list.
+        offset:
+          type: integer
+        limit:
+          type: integer
+
+    DashboardAttentionItem:
+      type: object
+      required: [reason, caseId, taskName, since]
+      properties:
+        reason:
+          type: string
+          enum: [ON_HOLD, ASYCUDA_REJECTED]
+        caseId:
+          type: string
+        taskId:
+          type: string
+          description: The task on hold; absent for an ASYCUDA rejection.
+        taskName:
+          type: string
+          description: >-
+            The task's title, or the rejected document ("CusDec submission",
+            "Cargo dispatch note").
+          example: Phytosanitary certificate review
+        agency:
+          type: string
+          description: >-
+            The agency the task belongs to, from its template id's prefix;
+            "Customs" for an ASYCUDA rejection. Absent in agency mode.
+          example: NPQS
+        since:
+          type: string
+          format: date-time
+          description: When the task was parked or the document rejected.
 
     Flow:
       type: string

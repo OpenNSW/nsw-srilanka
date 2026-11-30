@@ -406,7 +406,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	if agencyMode {
 		dashboardRoles = slices.Sorted(maps.Keys(globalCatalog.Roles))
 	}
-	dashboard := workflowadmin.NewDashboardHandler(workflowadmin.NewDashboardService(db, agencyMode, dashboardRoles))
+	dashboard := workflowadmin.NewDashboardHandler(workflowadmin.NewDashboardService(db, artifacts, agencyMode, dashboardRoles))
 
 	// -------------------------------------------------------------------
 	// Stage 6: Identity Provider (IDP) Authentication Manager
@@ -587,6 +587,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// force a path the interpreter never chose, so they sit behind ConsignmentAdminWrite,
 	// stricter than the read.
 	mux.Handle("GET /api/v1/admin/dashboard/summary", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(dashboard.HandleGetDashboardSummary))))
+	mux.Handle("GET /api/v1/admin/dashboard/attention", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(dashboard.HandleGetDashboardAttention))))
 	mux.Handle("GET /api/v1/admin/cases/{id}", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(workflowAdmin.HandleGetCase))))
 	mux.Handle("GET /api/v1/admin/workflows/{id}/engine-status", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(workflowAdmin.HandleGetWorkflowEngineStatus))))
 	mux.Handle("GET /api/v1/admin/task/{id}/engine-status", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(workflowAdmin.HandleGetTaskWorkflowEngineStatus))))

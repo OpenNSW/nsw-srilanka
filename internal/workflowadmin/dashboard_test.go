@@ -42,7 +42,7 @@ func newRecordingMockDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock, *[]string) {
 
 func TestDashboardService_Summary_TNSW(t *testing.T) {
 	db, mock, ran := newRecordingMockDB(t)
-	svc := NewDashboardService(db, false, nil)
+	svc := NewDashboardService(db, emptyArtifactSet(t), false, nil)
 
 	mock.ExpectQuery(`SELECT flow, count\(\*\) AS n FROM consignments WHERE created_at >= \$1 GROUP BY flow`).
 		WithArgs(dashboardSince).
@@ -69,7 +69,7 @@ func TestDashboardService_Summary_TNSW(t *testing.T) {
 func TestDashboardService_Summary_Agency(t *testing.T) {
 	db, mock, ran := newRecordingMockDB(t)
 	roles := []string{"nppo_officer", "officer"}
-	svc := NewDashboardService(db, true, roles)
+	svc := NewDashboardService(db, emptyArtifactSet(t), true, roles)
 
 	ownFilter := `AND EXISTS \(SELECT 1 FROM taskflow_task_roles r WHERE r.task_id = t.task_id AND r.role IN \(\$\d+,\$\d+\)\)`
 	mock.ExpectQuery(`AS awaiting_user FROM taskflow_tasks t WHERE TRUE `+ownFilter).
@@ -93,7 +93,7 @@ func TestDashboardService_Summary_Agency(t *testing.T) {
 
 func TestDashboardService_Summary_QueryError(t *testing.T) {
 	db, mock, _ := newRecordingMockDB(t)
-	svc := NewDashboardService(db, false, nil)
+	svc := NewDashboardService(db, emptyArtifactSet(t), false, nil)
 	mock.ExpectQuery(`FROM consignments`).WillReturnError(errors.New("connection reset"))
 
 	_, err := svc.Summary(context.Background(), dashboardSince)
@@ -111,7 +111,7 @@ func dashboardRequest(p *authn.Principal, query string) *http.Request {
 func TestDashboardHandler_GetSummary(t *testing.T) {
 	t.Run("unauthenticated", func(t *testing.T) {
 		db, _, _ := newRecordingMockDB(t)
-		h := NewDashboardHandler(NewDashboardService(db, false, nil))
+		h := NewDashboardHandler(NewDashboardService(db, emptyArtifactSet(t), false, nil))
 		rec := httptest.NewRecorder()
 		h.HandleGetDashboardSummary(rec, dashboardRequest(nil, "?since=2026-11-27T00:00:00Z"))
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
@@ -124,7 +124,7 @@ func TestDashboardHandler_GetSummary(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			db, _, ran := newRecordingMockDB(t)
-			h := NewDashboardHandler(NewDashboardService(db, false, nil))
+			h := NewDashboardHandler(NewDashboardService(db, emptyArtifactSet(t), false, nil))
 			rec := httptest.NewRecorder()
 			h.HandleGetDashboardSummary(rec, dashboardRequest(adminUser, query))
 			assert.Equal(t, http.StatusBadRequest, rec.Code)
@@ -135,7 +135,7 @@ func TestDashboardHandler_GetSummary(t *testing.T) {
 	t.Run("database error", func(t *testing.T) {
 		db, mock, _ := newRecordingMockDB(t)
 		mock.ExpectQuery(`FROM consignments`).WillReturnError(errors.New("connection reset"))
-		h := NewDashboardHandler(NewDashboardService(db, false, nil))
+		h := NewDashboardHandler(NewDashboardService(db, emptyArtifactSet(t), false, nil))
 		rec := httptest.NewRecorder()
 		h.HandleGetDashboardSummary(rec, dashboardRequest(adminUser, "?since=2026-11-27T00:00:00Z"))
 		assert.Equal(t, http.StatusInternalServerError, rec.Code)
@@ -150,7 +150,7 @@ func TestDashboardHandler_GetSummary(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"flow", "n"}).AddRow("EXPORT", 42))
 		mock.ExpectQuery(`FROM cases c JOIN consignments co`).WithArgs(sinceArg).
 			WillReturnRows(sqlmock.NewRows([]string{"in_progress", "finished_today"}).AddRow(318, 25))
-		h := NewDashboardHandler(NewDashboardService(db, false, nil))
+		h := NewDashboardHandler(NewDashboardService(db, emptyArtifactSet(t), false, nil))
 		rec := httptest.NewRecorder()
 		h.HandleGetDashboardSummary(rec, dashboardRequest(adminUser, "?since="+strings.ReplaceAll(since, "+", "%2B")))
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
