@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
+	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 )
 

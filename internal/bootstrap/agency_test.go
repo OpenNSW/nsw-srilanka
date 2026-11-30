@@ -11,9 +11,9 @@ import (
 	"github.com/OpenNSW/core/artifact"
 	"github.com/OpenNSW/core/artifact/testutil"
 	"github.com/OpenNSW/core/platform/authn"
+	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/catalog"
 	workflow "github.com/OpenNSW/core/workflow"
-	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
 )
 
 // A client flow started on the agency's route gets its variables under the names released
