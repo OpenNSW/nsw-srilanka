@@ -65,18 +65,19 @@ describe('NAV_STRUCTURE', () => {
     expect(firstPermittedPath(NAV_STRUCTURE, granting('consignment.view'))).toBe('/consignments')
   })
 
-  it('lists the consignment search for an admin, and lands them there', () => {
-    expect(navPaths(granting('admin.view'))).toEqual(['/admin'])
+  it('lists the dashboard and consignment search for an admin, and lands them on the dashboard', () => {
+    expect(navPaths(granting('admin.view'))).toEqual(['/admin', '/admin/search'])
     expect(firstPermittedPath(NAV_STRUCTURE, granting('admin.view'))).toBe('/admin')
   })
 
-  it('lists both for a user with both roles, and lands them on the consignments', () => {
-    expect(navPaths(granting('consignment.view', 'admin.view'))).toEqual(['/consignments', '/admin'])
+  it('lists all three for a user with both roles, and lands them on the consignments', () => {
+    expect(navPaths(granting('consignment.view', 'admin.view'))).toEqual(['/consignments', '/admin', '/admin/search'])
     expect(firstPermittedPath(NAV_STRUCTURE, granting('consignment.view', 'admin.view'))).toBe('/consignments')
   })
 
-  it('labels the search entry for consignments', () => {
-    const search = permittedNav(NAV_STRUCTURE, granting('admin.view'))[0] as NavItem
+  it('labels the admin entries', () => {
+    const [dashboard, search] = permittedNav(NAV_STRUCTURE, granting('admin.view')) as NavItem[]
+    expect(dashboard.labelKey).toBe('nav.dashboard')
     expect(search.labelKey).toBe('nav.consignmentSearch')
   })
 

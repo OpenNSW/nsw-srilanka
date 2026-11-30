@@ -6,6 +6,10 @@ import { DropdownMenu } from '@radix-ui/themes'
 import { useAbilities } from '@/hooks/useCan'
 import { NAV_STRUCTURE, isNavGroup, permittedNav, type NavItem } from '@/navigation/navItems'
 
+// Up to this many destinations (and no groups), the top bar shows them as tabs instead of a
+// dropdown menu. More than this falls back to the dropdown so the bar doesn't overflow.
+const INLINE_MAX = 3
+
 function NavLinkRow({ item, active, onNavigate }: { item: NavItem; active: boolean; onNavigate?: () => void }) {
   const { t } = useTranslation()
   return (
@@ -31,13 +35,15 @@ function NavLinkRow({ item, active, onNavigate }: { item: NavItem; active: boole
 // layout 'dropdown' is a menu button with flyout submenus for groups. 'list'
 // lays every destination out as a link, a group as a labelled run of them, for
 // a menu that is already open (the TopBar's small-screen menu), where a nested
-// dropdown with flyouts is awkward to use by touch.
+// dropdown with flyouts is awkward to use by touch. 'inline' lays the
+// destinations out side by side, as tabs; 'dropdown' falls back to it while
+// there are only a few destinations and no groups (see INLINE_MAX).
 export function NavMenu({
   onNavigate,
   layout = 'dropdown',
 }: {
   onNavigate?: () => void
-  layout?: 'dropdown' | 'list'
+  layout?: 'dropdown' | 'list' | 'inline'
 }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -47,7 +53,7 @@ export function NavMenu({
   const navStructure = useMemo(() => permittedNav(NAV_STRUCTURE, can), [can])
 
   const isItemActive = (item: NavItem) =>
-    location.pathname === item.route.path || location.pathname.startsWith(`${item.route.path}/`)
+    location.pathname === item.route.path || (!item.exact && location.pathname.startsWith(`${item.route.path}/`))
 
   const currentLabel = useMemo(() => {
     for (const item of navStructure) {
@@ -74,6 +80,21 @@ export function NavMenu({
     const target = isNavGroup(only) ? only.items[0] : only
     if (!target) return null
     return <NavLinkRow item={target} active={isItemActive(target)} onNavigate={onNavigate} />
+  }
+
+  // A menu that opens to show two or three destinations hides a choice that fits in
+  // the bar, so show them as tabs instead.
+  const hasGroups = navStructure.some(isNavGroup)
+  if (layout === 'inline' || (layout === 'dropdown' && !hasGroups && destinationCount <= INLINE_MAX)) {
+    return (
+      <nav aria-label={t('nav.menu')} className="flex items-center gap-1">
+        {navStructure
+          .flatMap((item) => (isNavGroup(item) ? item.items : [item]))
+          .map((item) => (
+            <NavLinkRow key={item.route.path} item={item} active={isItemActive(item)} onNavigate={onNavigate} />
+          ))}
+      </nav>
+    )
   }
 
   if (layout === 'list') {
