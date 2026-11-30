@@ -38,8 +38,8 @@ github.com/OpenNSW/core/shared v0.4.0 h1:jk+nuMkp6EVk/mKPwpNZJZyMcbT8wzxhi4leQHl
 github.com/OpenNSW/core/shared v0.4.0/go.mod h1:Lgh13h6agGl6WFR9i1W0iaUUky7wC0uLJrVc+FRRtMU=
 github.com/OpenNSW/core/staticdata v0.0.0-20261119094345-8e4e7a003f80 h1:2wX3W0EeyGW61KJ5OTs74ivhci/lZyZ3FIJ3/1kxrNM=
 github.com/OpenNSW/core/staticdata v0.0.0-20261119094345-8e4e7a003f80/go.mod h1:ZmaFYrwbkGVW+Sw9T24Id41quRDxxF1bRwYVZ2UI0C4=
-github.com/OpenNSW/core/storage v0.5.0 h1:dLFztXW8jKBnqt+4jUSCdFltW/GBCzNX4RPRl2vpCaU=
-github.com/OpenNSW/core/storage v0.5.0/go.mod h1:ZBWInmdTpu6E5Hgdu4r0UO0lq8r9CI4c59NtiT94wls=
+github.com/OpenNSW/core/storage v0.5.1-0.20261130052739-ee48c574c0bf h1:4kCt9khSa3NRzkPnXP4lSMG3NB7/wBoH9T8lG7qgTrk=
+github.com/OpenNSW/core/storage v0.5.1-0.20261130052739-ee48c574c0bf/go.mod h1:2EW7mHXLunUaH9yksocWHcx8AeCN6C2UimlL2iHnW9A=
 github.com/OpenNSW/core/temporal v0.1.0 h1:/wFL05TyuZpnz0rOsg30eY3viXixMrfh+zDXA+DtvXA=
 github.com/OpenNSW/core/temporal v0.1.0/go.mod h1:ikXldXu6p4ugoxdNVqIa1iHxk7a9WYH6S+OZIttD8Ak=
 github.com/OpenNSW/core/trace v0.2.0 h1:C0ngf3m03oySzYvdpQNG+D+dsGs9+n5zWugoyMmWnlg=

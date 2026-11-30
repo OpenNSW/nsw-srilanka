@@ -260,7 +260,9 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		_ = database.Close(db)
 		return nil, fmt.Errorf("failed to initialize storage: %w", err)
 	}
-	if !attachAuditor(storageStack.Service, coreAuditor) {
+	// In proxy mode the storage service is the proxy; agency traffic is
+	// audited on the owning service's handler, so a miss here is expected.
+	if !attachAuditor(storageStack.Service, coreAuditor) && !cfg.Storage.IsProxy() {
 		unwiredAudit = append(unwiredAudit, "storage")
 	}
 	// The file tokens callers hold in place of stored file values.
@@ -1057,9 +1059,10 @@ func registerFlowPlugins(reg *plugins.Registry, db *gorm.DB, companyService comp
 }
 
 // attachAuditor calls WithAuditor when the service has it. Released payment
-// and storage do not. The call sits next to construction, before the task
-// stack starts workers that would race a later assignment. The caller logs a
-// miss after logging is configured, so the warning reaches stdout and OTLP.
+// does not. A core/storage Service does. The call sits next to construction,
+// before the task stack starts workers that would race a later assignment.
+// The caller logs a miss after logging is configured, so the warning reaches
+// stdout and OTLP.
 func attachAuditor(svc any, auditor sharedaudit.Auditor) bool {
 	setter, ok := svc.(interface {
 		WithAuditor(a sharedaudit.Auditor)
