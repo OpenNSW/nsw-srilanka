@@ -47,8 +47,8 @@ func OU(handle string) Ref {
 	return Ref{Type: TypeOU, ID: handle}
 }
 
-// Execer runs a statement: a *sql.DB, a *sql.Tx, or the connection of a gorm
-// transaction (its Statement.ConnPool).
+// Execer runs a statement: a *sql.DB, or a *sql.Tx so the assignment commits with the
+// write that caused it.
 type Execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
