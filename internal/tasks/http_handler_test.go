@@ -293,34 +293,35 @@ func TestWriteCompletion_DraftAndRejectedPayloadAreAudited(t *testing.T) {
 // --- HandleGetTask ---------------------------------------------------------
 
 const (
-	testConsignmentID = "consignment-1"
-	testTaskID        = "task-1"
+	testCaseID = "case-1"
+	testTaskID = "task-1"
 )
 
-// hsCodeTaskRenderConfig mirrors the shipped trade/2-hscode_selection render config:
-// the same PENDING_USER state offers the CHA an interactive workspace and the
-// trader a read-only notice, each gated on that role's ownership claim. Its task
-// template reads hsCodeTaskReadRoles.
-const hsCodeTaskRenderConfig = `{
-  "id": "trade-hscode-selection-flow:render",
+// agentTaskRenderConfig is a render config where an agent acts for the applicant:
+// the same PENDING_USER state offers the agent an interactive workspace and the
+// applicant a read-only notice, each gated on that role's ownership claim. Its task
+// template reads agentTaskReadRoles.
+const agentTaskRenderConfig = `{
+  "id": "agent-task-flow:render",
   "sections": {
     "status_message": {
       "templateId": "waiting",
       "projector": "MARKDOWN",
-      "visibleWhen": { "states": ["PENDING_USER"], "requireClaim": "role:trader" }
+      "visibleWhen": { "states": ["PENDING_USER"], "requireClaim": "role:applicant" }
     },
     "workspace": {
       "templateId": "form",
       "projector": "MARKDOWN",
-      "visibleWhen": { "states": ["PENDING_USER"], "requireClaim": "role:cha" },
+      "visibleWhen": { "states": ["PENDING_USER"], "requireClaim": "role:agent" },
       "handles": [{ "command": "submit", "label": "Complete Selection", "element": "primary_action" }]
     }
   },
   "states": { "PENDING_USER": { "actions": [{ "command": "submit" }] } }
 }`
 
-// hsCodeTaskReadRoles is the shipped trade/2-hscode_selection task template's read.roles.
-const hsCodeTaskReadRoles = `["cha", "trader"]`
+// agentTaskReadRoles is the agent task template's read.roles: the agent first, as the
+// one who acts.
+const agentTaskReadRoles = `["agent", "applicant"]`
 
 type fakeTaskFetcher struct {
 	record store.TaskRecord
@@ -396,32 +397,32 @@ func getTaskHandler(t *testing.T, fetcher *fakeTaskFetcher, templates *stubTempl
 	return &HTTPHandler{
 		Store:          fetcher,
 		Assembler:      zoneview.NewZoneViewAssembler(zoneview.NewTaskRenderer(asm), set),
-		AuthzCatalog:   taskauthz.Catalog{Roles: map[string]string{"trader": "Trader", "cha": "CHA"}},
+		AuthzCatalog:   taskauthz.Catalog{Roles: map[string]string{"applicant": "Applicant", "agent": "Agent"}},
 		Files:          NewFileBinding(newFakeFileRefs(), nil, renderConfigOf),
 		TaskTemplateOf: TaskTemplates(set),
 		RenderConfigOf: renderConfigOf,
 	}
 }
 
-func pendingHSCodeTask() *fakeTaskFetcher {
+func pendingAgentTask() *fakeTaskFetcher {
 	return &fakeTaskFetcher{
 		found: true,
 		record: store.TaskRecord{
 			TaskID:   testTaskID,
 			TaskType: "APPLICATION",
 			State:    "PENDING_USER",
-			CaseID:   testConsignmentID,
+			CaseID:   testCaseID,
 			// The task template's render config is the fetcher's renderConfig.
 			TaskTemplateID:  testTaskTemplateID,
 			ManifestVersion: 1,
 		},
-		renderConfig: hsCodeTaskRenderConfig,
-		readRoles:    hsCodeTaskReadRoles,
+		renderConfig: agentTaskRenderConfig,
+		readRoles:    agentTaskReadRoles,
 	}
 }
 
 // ownerInput builds the Input the authz gate attaches for a user holding
-// tokenRole whose company owns the consignment in ownedRole.
+// tokenRole whose company owns the case in ownedRole.
 func ownerInput(tokenRole, ownedRole string) taskauthz.Input {
 	return taskauthz.Input{
 		Kind:  taskauthz.KindUser,
@@ -474,7 +475,7 @@ func decodeSlots(t *testing.T, zv zoneview.ZoneView) map[string]zoneview.Enriche
 // Without the gate's Input there is no principal to authorize, so nothing about
 // the task may be revealed — not even whether it exists.
 func TestHandleGetTask_UnauthenticatedBeforeAnyLookup(t *testing.T) {
-	fetcher := pendingHSCodeTask()
+	fetcher := pendingAgentTask()
 	recorder := getTask(t, getTaskHandler(t, fetcher, &stubTemplates{}), nil)
 
 	if recorder.Code != http.StatusUnauthorized {
@@ -486,7 +487,7 @@ func TestHandleGetTask_UnauthenticatedBeforeAnyLookup(t *testing.T) {
 }
 
 func TestHandleGetTask_MissingTask(t *testing.T) {
-	in := ownerInput("Trader", "trader")
+	in := ownerInput("Applicant", "applicant")
 	recorder := getTask(t, getTaskHandler(t, &fakeTaskFetcher{}, &stubTemplates{}), &in)
 
 	if recorder.Code != http.StatusNotFound {
@@ -496,7 +497,7 @@ func TestHandleGetTask_MissingTask(t *testing.T) {
 
 // A task that could not be read is a server error, so the client retries, not a 404.
 func TestHandleGetTask_FailedReadIsNotMissing(t *testing.T) {
-	in := ownerInput("Trader", "trader")
+	in := ownerInput("Applicant", "applicant")
 	recorder := getTask(t, getTaskHandler(t, &fakeTaskFetcher{err: errors.New("db down")}, &stubTemplates{}), &in)
 
 	if recorder.Code != http.StatusInternalServerError {
@@ -508,13 +509,13 @@ func TestHandleGetTask_FailedReadIsNotMissing(t *testing.T) {
 // the view is never assembled — no template fetch, no rendered payload.
 func TestHandleGetTask_DeniedLooksIdenticalToMissing(t *testing.T) {
 	templates := &stubTemplates{}
-	handler := getTaskHandler(t, pendingHSCodeTask(), templates)
+	handler := getTaskHandler(t, pendingAgentTask(), templates)
 
 	in := taskauthz.Input{
 		Kind:  taskauthz.KindUser,
-		Roles: []string{"Trader"},
+		Roles: []string{"Applicant"},
 		OwnedRoles: func(context.Context, string) (map[string]bool, error) {
-			return map[string]bool{"trader": false, "cha": false}, nil
+			return map[string]bool{"applicant": false, "agent": false}, nil
 		},
 	}
 	recorder := getTask(t, handler, &in)
@@ -530,29 +531,29 @@ func TestHandleGetTask_DeniedLooksIdenticalToMissing(t *testing.T) {
 	}
 }
 
-// An M2M client owns no consignment, so it cannot read a task even holding the
+// An M2M client owns no case, so it cannot read a task even holding the
 // read scope.
 func TestHandleGetTask_ClientPrincipalDenied(t *testing.T) {
-	in := taskauthz.Input{Kind: taskauthz.KindClient, ClientID: "FCAU_TO_NSW"}
-	recorder := getTask(t, getTaskHandler(t, pendingHSCodeTask(), &stubTemplates{}), &in)
+	in := taskauthz.Input{Kind: taskauthz.KindClient, ClientID: "REVIEWER_CLIENT"}
+	recorder := getTask(t, getTaskHandler(t, pendingAgentTask(), &stubTemplates{}), &in)
 
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("got %d, want 404", recorder.Code)
 	}
 }
 
-// A denied task read must emit a failure audit event matching the consignment read denial pattern.
+// A denied task read must emit a failure audit event.
 func TestHandleGetTask_DeniedAudited(t *testing.T) {
 	templates := &stubTemplates{}
-	handler := getTaskHandler(t, pendingHSCodeTask(), templates)
+	handler := getTaskHandler(t, pendingAgentTask(), templates)
 	client, capture := nswaudit.NewWithCapture()
 	handler.Audit = client
 
 	in := taskauthz.Input{
 		Kind:  taskauthz.KindUser,
-		Roles: []string{"Trader"},
+		Roles: []string{"Applicant"},
 		OwnedRoles: func(context.Context, string) (map[string]bool, error) {
-			return map[string]bool{"trader": false, "cha": false}, nil
+			return map[string]bool{"applicant": false, "agent": false}, nil
 		},
 	}
 
@@ -561,8 +562,8 @@ func TestHandleGetTask_DeniedAudited(t *testing.T) {
 	ctx := taskauthz.WithInput(req.Context(), in)
 	ctx = authn.ContextWithPrincipal(ctx, &authn.Principal{
 		Kind:   authn.KindUser,
-		UserID: "user-trader-1",
-		Email:  "trader@example.com",
+		UserID: "user-applicant-1",
+		Email:  "applicant@example.com",
 	})
 	req = req.WithContext(ctx)
 
@@ -580,7 +581,7 @@ func TestHandleGetTask_DeniedAudited(t *testing.T) {
 	assert.Equal(t, nswaudit.EventTask, recs[0].EventType)
 	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
 	assert.Equal(t, nswaudit.ActorMember, recs[0].ActorType)
-	assert.Equal(t, "user-trader-1", recs[0].ActorID)
+	assert.Equal(t, "user-applicant-1", recs[0].ActorID)
 	assert.NotEmpty(t, recs[0].Timestamp)
 	assert.Equal(t, testTaskID, recs[0].TargetID)
 	assert.Equal(t, "task read access denied", recs[0].Metadata["error"])
@@ -588,17 +589,17 @@ func TestHandleGetTask_DeniedAudited(t *testing.T) {
 
 // A successful task read must emit a success audit event (counterpart to DeniedAudited).
 func TestHandleGetTask_SuccessAudited(t *testing.T) {
-	handler := getTaskHandler(t, pendingHSCodeTask(), &stubTemplates{})
+	handler := getTaskHandler(t, pendingAgentTask(), &stubTemplates{})
 	client, capture := nswaudit.NewWithCapture()
 	handler.Audit = client
 
-	in := ownerInput("Trader", "trader")
+	in := ownerInput("Applicant", "applicant")
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/tasks/"+testTaskID, nil)
 	req.SetPathValue("id", testTaskID)
 	ctx := taskauthz.WithInput(req.Context(), in)
 	ctx = authn.ContextWithPrincipal(ctx, &authn.Principal{
 		Kind:   authn.KindUser,
-		UserID: "user-trader-1",
+		UserID: "user-applicant-1",
 	})
 	req = req.WithContext(ctx)
 
@@ -613,14 +614,14 @@ func TestHandleGetTask_SuccessAudited(t *testing.T) {
 	assert.Equal(t, nswaudit.TargetTask, recs[0].TargetType)
 	assert.Equal(t, nswaudit.StatusSuccess, recs[0].Status)
 	assert.Equal(t, testTaskID, recs[0].TargetID)
-	assert.Equal(t, "user-trader-1", recs[0].ActorID)
+	assert.Equal(t, "user-applicant-1", recs[0].ActorID)
 }
 
 // The view reports the manifest version the task resolves its templates through, which
 // its forms load their static data at.
 func TestHandleGetTask_ReportsManifestVersion(t *testing.T) {
-	handler := getTaskHandler(t, pendingHSCodeTask(), &stubTemplates{})
-	in := ownerInput("Trader", "trader")
+	handler := getTaskHandler(t, pendingAgentTask(), &stubTemplates{})
+	in := ownerInput("Applicant", "applicant")
 
 	recorder := getTask(t, handler, &in)
 
@@ -636,14 +637,14 @@ func TestHandleGetTask_ReportsManifestVersion(t *testing.T) {
 // When handler.Audit is nil, a denied task read must not panic and still return 404.
 func TestHandleGetTask_DeniedNilAuditDoesNotPanic(t *testing.T) {
 	templates := &stubTemplates{}
-	handler := getTaskHandler(t, pendingHSCodeTask(), templates)
+	handler := getTaskHandler(t, pendingAgentTask(), templates)
 	handler.Audit = nil
 
 	in := taskauthz.Input{
 		Kind:  taskauthz.KindUser,
-		Roles: []string{"Trader"},
+		Roles: []string{"Applicant"},
 		OwnedRoles: func(context.Context, string) (map[string]bool, error) {
-			return map[string]bool{"trader": false, "cha": false}, nil
+			return map[string]bool{"applicant": false, "agent": false}, nil
 		},
 	}
 	recorder := getTask(t, handler, &in)
@@ -658,9 +659,9 @@ func TestHandleGetTask_DeniedNilAuditDoesNotPanic(t *testing.T) {
 
 // The read.roles allowlist narrows access even for a genuine owner.
 func TestHandleGetTask_OwnedRoleNotAdmittedByReadPolicy(t *testing.T) {
-	fetcher := pendingHSCodeTask()
-	fetcher.readRoles = `["cha"]`
-	in := ownerInput("Trader", "trader")
+	fetcher := pendingAgentTask()
+	fetcher.readRoles = `["agent"]`
+	in := ownerInput("Applicant", "applicant")
 
 	recorder := getTask(t, getTaskHandler(t, fetcher, &stubTemplates{}), &in)
 	if recorder.Code != http.StatusNotFound {
@@ -671,9 +672,9 @@ func TestHandleGetTask_OwnedRoleNotAdmittedByReadPolicy(t *testing.T) {
 // A task template that does not load is a real failure, not a denial: a 500 says
 // "fix the template", a 404 would quietly hide the task instead.
 func TestHandleGetTask_MalformedTaskTemplateIsNotADenial(t *testing.T) {
-	fetcher := pendingHSCodeTask()
-	fetcher.readRoles = `"trader"` // a string, where read.roles is a list
-	in := ownerInput("Trader", "trader")
+	fetcher := pendingAgentTask()
+	fetcher.readRoles = `"applicant"` // a string, where read.roles is a list
+	in := ownerInput("Applicant", "applicant")
 
 	recorder := getTask(t, getTaskHandler(t, fetcher, &stubTemplates{}), &in)
 	if recorder.Code != http.StatusInternalServerError {
@@ -687,13 +688,13 @@ func TestHandleGetTask_Title(t *testing.T) {
 		renderConfig string
 		want         string
 	}{
-		"render config title":         {`{"id":"x:render","title":"Select HS codes","sections":{}}`, "Select HS codes"},
+		"render config title":         {`{"id":"x:render","title":"Select the goods","sections":{}}`, "Select the goods"},
 		"no title, the task template": {`{"id":"x:render","sections":{}}`, testTaskTemplateID},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fetcher := pendingHSCodeTask()
+			fetcher := pendingAgentTask()
 			fetcher.renderConfig = tc.renderConfig
-			in := ownerInput("Trader", "trader")
+			in := ownerInput("Applicant", "applicant")
 
 			recorder := getTask(t, getTaskHandler(t, fetcher, &stubTemplates{}), &in)
 			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
@@ -718,17 +719,17 @@ func TestHandleGetTask_ClaimsShapeTheViewPerRole(t *testing.T) {
 		wantHandles int
 	}{
 		{
-			name:        "cha gets the interactive workspace",
-			tokenRole:   "CHA",
-			ownedRole:   "cha",
+			name:        "agent gets the interactive workspace",
+			tokenRole:   "Agent",
+			ownedRole:   "agent",
 			wantSlot:    "workspace",
 			wantAbsent:  "status_message",
 			wantHandles: 1,
 		},
 		{
-			name:        "trader gets the waiting notice and no affordance",
-			tokenRole:   "Trader",
-			ownedRole:   "trader",
+			name:        "applicant gets the waiting notice and no affordance",
+			tokenRole:   "Applicant",
+			ownedRole:   "applicant",
 			wantSlot:    "status_message",
 			wantAbsent:  "workspace",
 			wantHandles: 0,
@@ -738,7 +739,7 @@ func TestHandleGetTask_ClaimsShapeTheViewPerRole(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			in := ownerInput(tt.tokenRole, tt.ownedRole)
-			recorder := getTask(t, getTaskHandler(t, pendingHSCodeTask(), &stubTemplates{}), &in)
+			recorder := getTask(t, getTaskHandler(t, pendingAgentTask(), &stubTemplates{}), &in)
 
 			if recorder.Code != http.StatusOK {
 				t.Fatalf("got %d, want 200: %s", recorder.Code, recorder.Body.String())
@@ -765,41 +766,41 @@ func TestHandleGetTask_ClaimsShapeTheViewPerRole(t *testing.T) {
 	}
 }
 
-// A company that is both trader and CHA on one consignment still sees only the
+// A company that is both applicant and agent on one case still sees only the
 // view for the role its token carries.
 func TestHandleGetTask_SameCompanyBothSlotsFollowsTheTokenRole(t *testing.T) {
 	in := taskauthz.Input{
 		Kind:  taskauthz.KindUser,
-		Roles: []string{"CHA"},
+		Roles: []string{"Agent"},
 		OwnedRoles: func(context.Context, string) (map[string]bool, error) {
-			return map[string]bool{"trader": true, "cha": true}, nil
+			return map[string]bool{"applicant": true, "agent": true}, nil
 		},
 	}
-	recorder := getTask(t, getTaskHandler(t, pendingHSCodeTask(), &stubTemplates{}), &in)
+	recorder := getTask(t, getTaskHandler(t, pendingAgentTask(), &stubTemplates{}), &in)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("got %d, want 200: %s", recorder.Code, recorder.Body.String())
 	}
 	view := decodeSlots(t, decodeZoneView(t, recorder.Body.String()))
 	if _, ok := view["workspace"]; !ok {
-		t.Errorf("want the workspace for a CHA token, got %v", view)
+		t.Errorf("want the workspace for an Agent token, got %v", view)
 	}
 	if _, ok := view["status_message"]; ok {
-		t.Error("the trader notice must not be visible to a CHA token")
+		t.Error("the applicant notice must not be visible to an Agent token")
 	}
 }
 
-// A self-clearing operator — one user holding both roles at a company filling
-// both slots — is genuinely eligible for both. Without precedence they were
-// served the CHA form and the "waiting for your CHA" notice on the same screen.
+// An applicant acting as its own agent — one user holding both roles at a company
+// filling both slots — is genuinely eligible for both. Without precedence they would
+// be served the agent form and the "waiting for your agent" notice on the same screen.
 // read.roles order must resolve that to exactly one section.
 func TestHandleGetTask_DualRoleUserGetsOneViewNotBoth(t *testing.T) {
 	bothRoles := func() taskauthz.Input {
 		return taskauthz.Input{
 			Kind:  taskauthz.KindUser,
-			Roles: []string{"Trader", "CHA"},
+			Roles: []string{"Applicant", "Agent"},
 			OwnedRoles: func(context.Context, string) (map[string]bool, error) {
-				return map[string]bool{"trader": true, "cha": true}, nil
+				return map[string]bool{"applicant": true, "agent": true}, nil
 			},
 		}
 	}
@@ -811,15 +812,15 @@ func TestHandleGetTask_DualRoleUserGetsOneViewNotBoth(t *testing.T) {
 		wantAbsent string
 	}{
 		{
-			// The shipped HS-code config: the CHA is the actor, so they get the form.
-			name:       "cha first yields the workspace",
-			readRoles:  `["cha", "trader"]`,
+			// agentTaskReadRoles: the agent is the actor, so they get the form.
+			name:       "agent first yields the workspace",
+			readRoles:  `["agent", "applicant"]`,
 			wantSlot:   "workspace",
 			wantAbsent: "status_message",
 		},
 		{
-			name:       "trader first yields the notice",
-			readRoles:  `["trader", "cha"]`,
+			name:       "applicant first yields the notice",
+			readRoles:  `["applicant", "agent"]`,
 			wantSlot:   "status_message",
 			wantAbsent: "workspace",
 		},
@@ -827,7 +828,7 @@ func TestHandleGetTask_DualRoleUserGetsOneViewNotBoth(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fetcher := pendingHSCodeTask()
+			fetcher := pendingAgentTask()
 			fetcher.readRoles = tt.readRoles
 			in := bothRoles()
 
@@ -852,8 +853,8 @@ func TestHandleGetTask_DualRoleUserGetsOneViewNotBoth(t *testing.T) {
 // A render config naming a claim the app cannot produce is a configuration bug.
 // It must surface as a 500, not quietly hide the section.
 func TestHandleGetTask_UnknownClaimInConfigIsAnError(t *testing.T) {
-	fetcher := pendingHSCodeTask()
-	fetcher.readRoles = `["trader"]`
+	fetcher := pendingAgentTask()
+	fetcher.readRoles = `["applicant"]`
 	fetcher.renderConfig = `{
 	  "sections": {
 	    "workspace": {
@@ -863,7 +864,7 @@ func TestHandleGetTask_UnknownClaimInConfigIsAnError(t *testing.T) {
 	    }
 	  }
 	}`
-	in := ownerInput("Trader", "trader")
+	in := ownerInput("Applicant", "applicant")
 
 	recorder := getTask(t, getTaskHandler(t, fetcher, &stubTemplates{}), &in)
 	if recorder.Code != http.StatusInternalServerError {
@@ -889,7 +890,7 @@ func pendingFileTask() *fakeTaskFetcher {
 			TaskID:               testTaskID,
 			TaskType:             "APPLICATION",
 			State:                "PENDING_USER",
-			CaseID:               testConsignmentID,
+			CaseID:               testCaseID,
 			TaskTemplateID:       testTaskTemplateID,
 			ManifestVersion:      1,
 			ActiveTaskTemplateID: "form-step",
@@ -934,7 +935,7 @@ func TestHandleGetTask_GivesFileReferences(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/tasks/"+testTaskID, nil)
 			req.SetPathValue("id", testTaskID)
-			in := ownerInput("Trader", "trader")
+			in := ownerInput("Applicant", "applicant")
 			ctx := taskauthz.WithInput(req.Context(), in)
 			req = req.WithContext(authn.ContextWithPrincipal(ctx, userPrincipal("alice")))
 			recorder := httptest.NewRecorder()
@@ -958,7 +959,7 @@ func TestHandleGetTask_GivesFileReferences(t *testing.T) {
 func TestHandleGetTask_BadFileDeclarationIsAnError(t *testing.T) {
 	fetcher := pendingFileTask()
 	fetcher.renderConfig = `{"id":"x:render","files":["form.invoice[0]"],"sections":{}}`
-	in := ownerInput("Trader", "trader")
+	in := ownerInput("Applicant", "applicant")
 	recorder := getTask(t, getTaskHandler(t, fetcher, &stubTemplates{}), &in)
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
@@ -1622,12 +1623,12 @@ func TestWriteRoutes_AskCanActForTheCaller(t *testing.T) {
 			}
 			h := &HTTPHandler{Store: admitTask(), CanAct: canAct, MaxRequestBytes: 1024}
 			req := route.request(t, admitTaskID, admitStepID, strings.NewReader(`{}`))
-			req = req.WithContext(taskauthz.WithInput(req.Context(), taskauthz.Input{Kind: taskauthz.KindClient, ClientID: "FCAU_TO_NSW"}))
+			req = req.WithContext(taskauthz.WithInput(req.Context(), taskauthz.Input{Kind: taskauthz.KindClient, ClientID: "REVIEWER_CLIENT"}))
 
 			route.serve(h)(httptest.NewRecorder(), req)
 
 			assert.Equal(t, taskauthz.KindClient, got.Kind)
-			assert.Equal(t, "FCAU_TO_NSW", got.ClientID)
+			assert.Equal(t, "REVIEWER_CLIENT", got.ClientID)
 			assert.Equal(t, admitTaskID, gotTask)
 		})
 	}

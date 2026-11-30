@@ -35,14 +35,14 @@ func (f *fakeOwnership) RolesOf(_ context.Context, _ string, parties ...casepart
 	return roles, nil
 }
 
-// owns builds a fakeOwnership where trader holds "trader" and cha holds "cha".
-func owns(trader, cha string) *fakeOwnership {
+// owns builds a fakeOwnership where applicant holds "applicant" and agent holds "agent".
+func owns(applicant, agent string) *fakeOwnership {
 	holders := map[string][]string{}
-	if trader != "" {
-		holders[trader] = append(holders[trader], "trader")
+	if applicant != "" {
+		holders[applicant] = append(holders[applicant], "applicant")
 	}
-	if cha != "" {
-		holders[cha] = append(holders[cha], "cha")
+	if agent != "" {
+		holders[agent] = append(holders[agent], "agent")
 	}
 	return &fakeOwnership{holders: holders}
 }
@@ -76,9 +76,9 @@ func attachedInput(mw *Middleware, p *authn.Principal) (taskauthz.Input, bool) {
 
 func TestMiddleware_Client(t *testing.T) {
 	own := &fakeOwnership{}
-	in, ok := attachedInput(mustNewMiddleware(t, own), &authn.Principal{Kind: authn.KindClient, ClientID: "FCAU_TO_NSW"})
+	in, ok := attachedInput(mustNewMiddleware(t, own), &authn.Principal{Kind: authn.KindClient, ClientID: "REVIEWER_CLIENT"})
 
-	if !ok || in.Kind != taskauthz.KindClient || in.ClientID != "FCAU_TO_NSW" {
+	if !ok || in.Kind != taskauthz.KindClient || in.ClientID != "REVIEWER_CLIENT" {
 		t.Fatalf("got %+v ok=%v", in, ok)
 	}
 	if in.OwnedRoles != nil {
@@ -96,8 +96,8 @@ func TestMiddleware_Unauthenticated(t *testing.T) {
 }
 
 func TestMiddleware_UserResolverIsLazy(t *testing.T) {
-	own := owns("adam-pvt-ltd", "edward-pvt-ltd")
-	in, ok := attachedInput(mustNewMiddleware(t, own), userCtx("adam-pvt-ltd", "Trader"))
+	own := owns("applicant-co", "agent-co")
+	in, ok := attachedInput(mustNewMiddleware(t, own), userCtx("applicant-co", "Applicant"))
 
 	if !ok || in.Kind != taskauthz.KindUser || in.OwnedRoles == nil {
 		t.Fatalf("got %+v ok=%v", in, ok)
@@ -114,13 +114,13 @@ func TestMiddleware_UserResolverIsLazy(t *testing.T) {
 	if own.calls != 1 {
 		t.Errorf("expected one lookup, got %d", own.calls)
 	}
-	if !owned["trader"] || owned["cha"] {
-		t.Errorf("owned = %v, want trader only", owned)
+	if !owned["applicant"] || owned["agent"] {
+		t.Errorf("owned = %v, want applicant only", owned)
 	}
 }
 
 func TestMiddleware_UserResolverCases(t *testing.T) {
-	const traderOU, chaOU = "adam-pvt-ltd", "edward-pvt-ltd"
+	const applicantOU, agentOU = "applicant-co", "agent-co"
 
 	tests := []struct {
 		name      string
@@ -129,16 +129,16 @@ func TestMiddleware_UserResolverCases(t *testing.T) {
 		wantOwned map[string]bool
 		wantErr   bool
 	}{
-		{"owns as cha", owns(traderOU, chaOU), chaOU, map[string]bool{"cha": true}, false},
-		{"owns as both", owns(traderOU, traderOU), traderOU, map[string]bool{"trader": true, "cha": true}, false},
-		{"owns nothing", owns(traderOU, chaOU), "other-ou", map[string]bool{}, false},
-		// An agency's officers own a case in the role the agency's OU holds on it.
-		{"agency OU", &fakeOwnership{holders: map[string][]string{"cda": {"officer"}}}, "cda", map[string]bool{"officer": true}, false},
-		{"ownership error", &fakeOwnership{err: context.DeadlineExceeded}, traderOU, nil, true},
+		{"owns as agent", owns(applicantOU, agentOU), agentOU, map[string]bool{"agent": true}, false},
+		{"owns as both", owns(applicantOU, applicantOU), applicantOU, map[string]bool{"applicant": true, "agent": true}, false},
+		{"owns nothing", owns(applicantOU, agentOU), "other-ou", map[string]bool{}, false},
+		// A reviewing organization's officers own a case in the role its OU holds on it.
+		{"reviewer OU", &fakeOwnership{holders: map[string][]string{"reviewer-org": {"officer"}}}, "reviewer-org", map[string]bool{"officer": true}, false},
+		{"ownership error", &fakeOwnership{err: context.DeadlineExceeded}, applicantOU, nil, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			in, _ := attachedInput(mustNewMiddleware(t, tc.ownership), userCtx(tc.ouHandle, "CHA"))
+			in, _ := attachedInput(mustNewMiddleware(t, tc.ownership), userCtx(tc.ouHandle, "Agent"))
 			owned, err := in.OwnedRoles(context.Background(), "c1")
 			if tc.wantErr {
 				if err == nil {
@@ -163,8 +163,8 @@ func TestMiddleware_UserResolverCases(t *testing.T) {
 
 func TestMiddleware_UserResolverShortCircuits(t *testing.T) {
 	t.Run("empty ou handle skips the lookup", func(t *testing.T) {
-		own := owns("adam-pvt-ltd", "")
-		in, _ := attachedInput(mustNewMiddleware(t, own), userCtx("", "Trader"))
+		own := owns("applicant-co", "")
+		in, _ := attachedInput(mustNewMiddleware(t, own), userCtx("", "Applicant"))
 		owned, err := in.OwnedRoles(context.Background(), "c1")
 		if err != nil || len(owned) != 0 {
 			t.Fatalf("owned=%v err=%v, want empty/nil", owned, err)
@@ -175,8 +175,8 @@ func TestMiddleware_UserResolverShortCircuits(t *testing.T) {
 	})
 
 	t.Run("empty case id skips the lookup", func(t *testing.T) {
-		own := owns("adam-pvt-ltd", "")
-		in, _ := attachedInput(mustNewMiddleware(t, own), userCtx("adam-pvt-ltd", "Trader"))
+		own := owns("applicant-co", "")
+		in, _ := attachedInput(mustNewMiddleware(t, own), userCtx("applicant-co", "Applicant"))
 		owned, err := in.OwnedRoles(context.Background(), "")
 		if err != nil || len(owned) != 0 {
 			t.Fatalf("owned=%v err=%v, want empty/nil", owned, err)
@@ -194,15 +194,15 @@ func TestNewMiddleware_RequiresDependencies(t *testing.T) {
 	}
 }
 
-// The resolver asks for the roles of the caller's OU, the party a trader, a CHA or an
-// agency owns a case as.
+// The resolver asks for the roles of the caller's OU, the party an applicant, an agent or
+// a reviewing organization owns a case as.
 func TestMiddleware_AsksForCallerOU(t *testing.T) {
-	own := owns("adam-pvt-ltd", "")
-	in, _ := attachedInput(mustNewMiddleware(t, own), userCtx("adam-pvt-ltd", "Trader"))
+	own := owns("applicant-co", "")
+	in, _ := attachedInput(mustNewMiddleware(t, own), userCtx("applicant-co", "Applicant"))
 	if _, err := in.OwnedRoles(context.Background(), "c1"); err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	want := []caseparty.Ref{caseparty.OU("adam-pvt-ltd")}
+	want := []caseparty.Ref{caseparty.OU("applicant-co")}
 	if len(own.parties) != 1 || own.parties[0] != want[0] {
 		t.Errorf("parties = %v, want %v", own.parties, want)
 	}
@@ -216,13 +216,13 @@ func userCtx(ouHandle string, roles ...string) *authn.Principal {
 // client has none.
 func TestMiddleware_UserCarriesUserID(t *testing.T) {
 	mw := mustNewMiddleware(t, &fakeOwnership{})
-	p := userCtx("adam-pvt-ltd", "Trader")
+	p := userCtx("applicant-co", "Applicant")
 	p.UserID = "user-1"
 	in, ok := attachedInput(mw, p)
 	if !ok || in.UserID != "user-1" {
 		t.Errorf("user input = %+v, ok = %v; want UserID user-1", in, ok)
 	}
-	client, _ := attachedInput(mw, &authn.Principal{Kind: authn.KindClient, ClientID: "FCAU_TO_NSW"})
+	client, _ := attachedInput(mw, &authn.Principal{Kind: authn.KindClient, ClientID: "REVIEWER_CLIENT"})
 	if client.UserID != "" {
 		t.Errorf("client input = %+v, want no user id", client)
 	}

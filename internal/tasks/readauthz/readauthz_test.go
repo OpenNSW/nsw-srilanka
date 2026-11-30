@@ -17,8 +17,8 @@ import (
 var noPolicy []string
 
 var testCatalog = taskauthz.Catalog{
-	Roles:   map[string]string{"trader": "Trader", "cha": "CHA"},
-	Clients: map[string]string{"fcau": "FCAU_TO_NSW"},
+	Roles:   map[string]string{"applicant": "Applicant", "agent": "Agent"},
+	Clients: map[string]string{"reviewer": "REVIEWER_CLIENT"},
 }
 
 // ownedBy returns a resolver reporting the given ownership, counting calls so
@@ -56,9 +56,9 @@ func assertClaims(t *testing.T, got, want map[string]bool) {
 // but the fail-closed direction is worth pinning.
 func TestResolve_EmptyCatalogDenies(t *testing.T) {
 	calls := 0
-	in := userInput([]string{"Trader"}, map[string]bool{"trader": true}, &calls)
+	in := userInput([]string{"Applicant"}, map[string]bool{"applicant": true}, &calls)
 
-	_, err := Resolve(context.Background(), taskauthz.Catalog{Clients: testCatalog.Clients}, in, noPolicy, "consignment-1")
+	_, err := Resolve(context.Background(), taskauthz.Catalog{Clients: testCatalog.Clients}, in, noPolicy, "case-1")
 	if !errors.Is(err, ErrDenied) {
 		t.Fatalf("got %v, want ErrDenied", err)
 	}
@@ -76,47 +76,47 @@ func TestResolve_RoleTiedOwnership(t *testing.T) {
 		wantResolves int
 	}{
 		{
-			name:         "trader at the trader company is eligible as trader only",
-			heldRoles:    []string{"Trader"},
-			owned:        map[string]bool{"trader": true, "cha": false},
-			wantClaims:   map[string]bool{"role:trader": true, "role:cha": false},
+			name:         "applicant at the applicant company is eligible as applicant only",
+			heldRoles:    []string{"Applicant"},
+			owned:        map[string]bool{"applicant": true, "agent": false},
+			wantClaims:   map[string]bool{"role:applicant": true, "role:agent": false},
 			wantResolves: 1,
 		},
 		{
-			name:         "cha at the cha company is eligible as cha only",
-			heldRoles:    []string{"CHA"},
-			owned:        map[string]bool{"trader": false, "cha": true},
-			wantClaims:   map[string]bool{"role:trader": false, "role:cha": true},
+			name:         "agent at the agent company is eligible as agent only",
+			heldRoles:    []string{"Agent"},
+			owned:        map[string]bool{"applicant": false, "agent": true},
+			wantClaims:   map[string]bool{"role:applicant": false, "role:agent": true},
 			wantResolves: 1,
 		},
 		{
-			// The company sits in the CHA slot but the caller holds no CHA role, so
-			// they own nothing here. This is the cross-slot hole issue #272 describes.
-			name:         "trader-only token at the cha company is eligible for nothing",
-			heldRoles:    []string{"Trader"},
-			owned:        map[string]bool{"trader": false, "cha": true},
+			// The company sits in the agent slot but the caller holds no Agent role, so
+			// they own nothing here.
+			name:         "applicant-only token at the agent company is eligible for nothing",
+			heldRoles:    []string{"Applicant"},
+			owned:        map[string]bool{"applicant": false, "agent": true},
 			wantDenied:   true,
 			wantResolves: 1,
 		},
 		{
-			// A self-clearing company fills both slots; only the role it holds counts.
+			// A company acting as its own agent fills both slots; only the role it holds counts.
 			name:         "company in both slots gets only the role it holds",
-			heldRoles:    []string{"CHA"},
-			owned:        map[string]bool{"trader": true, "cha": true},
-			wantClaims:   map[string]bool{"role:trader": false, "role:cha": true},
+			heldRoles:    []string{"Agent"},
+			owned:        map[string]bool{"applicant": true, "agent": true},
+			wantClaims:   map[string]bool{"role:applicant": false, "role:agent": true},
 			wantResolves: 1,
 		},
 		{
 			name:         "both roles held and both slots owned is eligible for both",
-			heldRoles:    []string{"Trader", "CHA"},
-			owned:        map[string]bool{"trader": true, "cha": true},
-			wantClaims:   map[string]bool{"role:trader": true, "role:cha": true},
+			heldRoles:    []string{"Applicant", "Agent"},
+			owned:        map[string]bool{"applicant": true, "agent": true},
+			wantClaims:   map[string]bool{"role:applicant": true, "role:agent": true},
 			wantResolves: 1,
 		},
 		{
-			name:         "cha token before a cha is assigned is eligible for nothing",
-			heldRoles:    []string{"CHA"},
-			owned:        map[string]bool{"trader": false, "cha": false},
+			name:         "agent token before a agent is assigned is eligible for nothing",
+			heldRoles:    []string{"Agent"},
+			owned:        map[string]bool{"applicant": false, "agent": false},
 			wantDenied:   true,
 			wantResolves: 1,
 		},
@@ -125,7 +125,7 @@ func TestResolve_RoleTiedOwnership(t *testing.T) {
 			// lookup rather than paying for a foregone conclusion.
 			name:         "caller holding no catalog role never resolves ownership",
 			heldRoles:    []string{"SomeOtherRole"},
-			owned:        map[string]bool{"trader": true, "cha": true},
+			owned:        map[string]bool{"applicant": true, "agent": true},
 			wantDenied:   true,
 			wantResolves: 0,
 		},
@@ -136,7 +136,7 @@ func TestResolve_RoleTiedOwnership(t *testing.T) {
 			calls := 0
 			in := userInput(tt.heldRoles, tt.owned, &calls)
 
-			got, err := Resolve(context.Background(), testCatalog, in, noPolicy, "consignment-1")
+			got, err := Resolve(context.Background(), testCatalog, in, noPolicy, "case-1")
 			if tt.wantDenied {
 				if !errors.Is(err, ErrDenied) {
 					t.Fatalf("got (%v, %v), want ErrDenied", got, err)
@@ -161,14 +161,14 @@ func TestResolve_NonUserPrincipalsDenyWithoutLookup(t *testing.T) {
 	for name, in := range map[string]taskauthz.Input{
 		"client principal": {
 			Kind:       taskauthz.KindClient,
-			ClientID:   "FCAU_TO_NSW",
-			OwnedRoles: ownedBy(map[string]bool{"trader": true, "cha": true}, &calls),
+			ClientID:   "REVIEWER_CLIENT",
+			OwnedRoles: ownedBy(map[string]bool{"applicant": true, "agent": true}, &calls),
 		},
-		"no ownership func": {Kind: taskauthz.KindUser, Roles: []string{"Trader"}},
+		"no ownership func": {Kind: taskauthz.KindUser, Roles: []string{"Applicant"}},
 		"unknown kind":      {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := Resolve(context.Background(), testCatalog, in, noPolicy, "consignment-1")
+			_, err := Resolve(context.Background(), testCatalog, in, noPolicy, "case-1")
 			if !errors.Is(err, ErrDenied) {
 				t.Fatalf("got %v, want ErrDenied", err)
 			}
@@ -183,13 +183,13 @@ func TestResolve_OwnershipErrorIsNotADenial(t *testing.T) {
 	sentinel := errors.New("boom")
 	in := taskauthz.Input{
 		Kind:  taskauthz.KindUser,
-		Roles: []string{"Trader"},
+		Roles: []string{"Applicant"},
 		OwnedRoles: func(context.Context, string) (map[string]bool, error) {
 			return nil, sentinel
 		},
 	}
 
-	_, err := Resolve(context.Background(), testCatalog, in, noPolicy, "consignment-1")
+	_, err := Resolve(context.Background(), testCatalog, in, noPolicy, "case-1")
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("got %v, want the resolver's error wrapped", err)
 	}
@@ -198,7 +198,7 @@ func TestResolve_OwnershipErrorIsNotADenial(t *testing.T) {
 	}
 }
 
-// The dual-role case: a user holding Trader and CHA at a company filling both
+// The dual-role case: a user holding Applicant and Agent at a company filling both
 // slots is eligible for both, and would otherwise render two contradictory
 // sections at once. read.roles order picks exactly one.
 func TestResolve_ReadRolesOrderIsPrecedence(t *testing.T) {
@@ -210,43 +210,43 @@ func TestResolve_ReadRolesOrderIsPrecedence(t *testing.T) {
 		wantClaims map[string]bool
 	}{
 		{
-			name:       "dual-role user acts as trader when trader is listed first",
-			roles:      []string{"trader", "cha"},
-			heldRoles:  []string{"Trader", "CHA"},
-			owned:      map[string]bool{"trader": true, "cha": true},
-			wantClaims: map[string]bool{"role:trader": true, "role:cha": false},
+			name:       "dual-role user acts as applicant when applicant is listed first",
+			roles:      []string{"applicant", "agent"},
+			heldRoles:  []string{"Applicant", "Agent"},
+			owned:      map[string]bool{"applicant": true, "agent": true},
+			wantClaims: map[string]bool{"role:applicant": true, "role:agent": false},
 		},
 		{
-			name:       "the same user acts as cha when cha is listed first",
-			roles:      []string{"cha", "trader"},
-			heldRoles:  []string{"Trader", "CHA"},
-			owned:      map[string]bool{"trader": true, "cha": true},
-			wantClaims: map[string]bool{"role:trader": false, "role:cha": true},
+			name:       "the same user acts as agent when agent is listed first",
+			roles:      []string{"agent", "applicant"},
+			heldRoles:  []string{"Applicant", "Agent"},
+			owned:      map[string]bool{"applicant": true, "agent": true},
+			wantClaims: map[string]bool{"role:applicant": false, "role:agent": true},
 		},
 		{
 			// Precedence only chooses among roles the caller is actually eligible
 			// for; it never grants the higher-precedence one.
 			name:       "precedence skips a listed role the caller is not eligible for",
-			roles:      []string{"trader", "cha"},
-			heldRoles:  []string{"CHA"},
-			owned:      map[string]bool{"trader": true, "cha": true},
-			wantClaims: map[string]bool{"role:trader": false, "role:cha": true},
+			roles:      []string{"applicant", "agent"},
+			heldRoles:  []string{"Agent"},
+			owned:      map[string]bool{"applicant": true, "agent": true},
+			wantClaims: map[string]bool{"role:applicant": false, "role:agent": true},
 		},
 		{
 			name:       "a single-role user is unaffected by the order",
-			roles:      []string{"cha", "trader"},
-			heldRoles:  []string{"Trader"},
-			owned:      map[string]bool{"trader": true, "cha": false},
-			wantClaims: map[string]bool{"role:trader": true, "role:cha": false},
+			roles:      []string{"agent", "applicant"},
+			heldRoles:  []string{"Applicant"},
+			owned:      map[string]bool{"applicant": true, "agent": false},
+			wantClaims: map[string]bool{"role:applicant": true, "role:agent": false},
 		},
 		{
 			// An undefined name cannot be owned by anyone, so it drops out of the
 			// order without shadowing the real entry behind it.
 			name:       "unknown names drop out of the precedence order",
-			roles:      []string{"chaa", "trader"},
-			heldRoles:  []string{"Trader", "CHA"},
-			owned:      map[string]bool{"trader": true, "cha": true},
-			wantClaims: map[string]bool{"role:trader": true, "role:cha": false},
+			roles:      []string{"agnt", "applicant"},
+			heldRoles:  []string{"Applicant", "Agent"},
+			owned:      map[string]bool{"applicant": true, "agent": true},
+			wantClaims: map[string]bool{"role:applicant": true, "role:agent": false},
 		},
 	}
 
@@ -255,7 +255,7 @@ func TestResolve_ReadRolesOrderIsPrecedence(t *testing.T) {
 			calls := 0
 			in := userInput(tt.heldRoles, tt.owned, &calls)
 
-			got, err := Resolve(context.Background(), testCatalog, in, tt.roles, "consignment-1")
+			got, err := Resolve(context.Background(), testCatalog, in, tt.roles, "case-1")
 			if err != nil {
 				t.Fatalf("Resolve: %v", err)
 			}
@@ -284,34 +284,34 @@ func TestResolve_ReadRolesGatesAccess(t *testing.T) {
 	}{
 		{
 			name:      "listed role is eligible",
-			roles:     []string{"trader", "cha"},
-			heldRoles: []string{"Trader"},
-			owned:     map[string]bool{"trader": true},
+			roles:     []string{"applicant", "agent"},
+			heldRoles: []string{"Applicant"},
+			owned:     map[string]bool{"applicant": true},
 		},
 		{
 			name:       "eligible role is not listed",
-			roles:      []string{"cha"},
-			heldRoles:  []string{"Trader"},
-			owned:      map[string]bool{"trader": true},
+			roles:      []string{"agent"},
+			heldRoles:  []string{"Applicant"},
+			owned:      map[string]bool{"applicant": true},
 			wantDenied: true,
 		},
 		{
 			name:      "empty roles list falls back to any eligible role",
 			roles:     []string{},
-			heldRoles: []string{"Trader"},
-			owned:     map[string]bool{"trader": true},
+			heldRoles: []string{"Applicant"},
+			owned:     map[string]bool{"applicant": true},
 		},
 		{
 			name:      "no read.roles admits any eligible role",
 			roles:     nil,
-			heldRoles: []string{"Trader"},
-			owned:     map[string]bool{"trader": true},
+			heldRoles: []string{"Applicant"},
+			owned:     map[string]bool{"applicant": true},
 		},
 		{
 			name:       "a policy of only unknown names admits nobody",
-			roles:      []string{"chaa"},
-			heldRoles:  []string{"Trader", "CHA"},
-			owned:      map[string]bool{"trader": true, "cha": true},
+			roles:      []string{"agnt"},
+			heldRoles:  []string{"Applicant", "Agent"},
+			owned:      map[string]bool{"applicant": true, "agent": true},
 			wantDenied: true,
 		},
 	}
@@ -321,7 +321,7 @@ func TestResolve_ReadRolesGatesAccess(t *testing.T) {
 			calls := 0
 			in := userInput(tt.heldRoles, tt.owned, &calls)
 
-			_, err := Resolve(context.Background(), testCatalog, in, tt.roles, "consignment-1")
+			_, err := Resolve(context.Background(), testCatalog, in, tt.roles, "case-1")
 			if tt.wantDenied {
 				if !errors.Is(err, ErrDenied) {
 					t.Fatalf("got %v, want ErrDenied", err)
@@ -343,11 +343,11 @@ func TestResolve_PopulatesEveryCatalogRole(t *testing.T) {
 
 	for name, roles := range map[string][]string{
 		"no read policy":  noPolicy,
-		"with precedence": {"cha", "trader"},
+		"with precedence": {"agent", "applicant"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			in := userInput([]string{"CHA"}, map[string]bool{"cha": true}, &calls)
-			got, err := Resolve(context.Background(), testCatalog, in, roles, "consignment-1")
+			in := userInput([]string{"Agent"}, map[string]bool{"agent": true}, &calls)
+			got, err := Resolve(context.Background(), testCatalog, in, roles, "case-1")
 			if err != nil {
 				t.Fatalf("Resolve: %v", err)
 			}
