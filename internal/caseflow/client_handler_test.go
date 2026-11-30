@@ -12,18 +12,18 @@ import (
 	"github.com/OpenNSW/core/platform/authn"
 )
 
-// clientFlows lists notice for tnsw, in CDA's OU. Its task reads reviewer, then officer.
-var clientFlows = ClientFlows{Enabled: true, OUHandle: "cda", Workflows: []ClientFlow{{ID: "notice", Clients: []string{"tnsw"}}}}
+// clientFlows lists notice for intake, in the office OU. Its task reads reviewer, then officer.
+var clientFlows = ClientFlows{Enabled: true, OUHandle: "office", Workflows: []ClientFlow{{ID: "notice", Clients: []string{"intake"}}}}
 
-// noticeOwners are the case_parties rows a notice flow on C1 records: CDA's OU in each
+// noticeOwners are the case_parties rows a notice flow on C1 records: the office OU in each
 // role its task reads.
-var noticeOwners = []string{"C1/reviewer/cda", "C1/officer/cda"}
+var noticeOwners = []string{"C1/reviewer/office", "C1/officer/office"}
 
 // testMaxRequestBytes is the start body limit the tests' handlers are built with.
 const testMaxRequestBytes = 1 << 20
 
-// catalogClients is the catalog's Clients map: tnsw calls as NSW_TO_CDA.
-var catalogClients = map[string]string{"tnsw": "NSW_TO_CDA", "fcau": "FCAU_TO_NSW"}
+// catalogClients is the catalog's Clients map: intake calls as INTAKE_CLIENT.
+var catalogClients = map[string]string{"intake": "INTAKE_CLIENT", "lab": "LAB_CLIENT"}
 
 func newClientHandler(t *testing.T, list ClientFlows) (*ClientHandler, *memRepo, *startCapture) {
 	t.Helper()
@@ -43,13 +43,13 @@ func post(h *ClientHandler, p *authn.Principal, body string) *httptest.ResponseR
 	return rec
 }
 
-var tnsw = &authn.Principal{Kind: authn.KindClient, ClientID: "NSW_TO_CDA"}
+var intake = &authn.Principal{Kind: authn.KindClient, ClientID: "INTAKE_CLIENT"}
 
 const startBody = `{"workflowId":"notice","flowId":"task-1","input":{"hs":"0801"},"callbackToken":"tok-1"}`
 
 func TestClientHandlerStartsTheFlow(t *testing.T) {
 	h, repo, wm := newClientHandler(t, clientFlows)
-	rec := post(h, tnsw, startBody)
+	rec := post(h, intake, startBody)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
@@ -63,7 +63,7 @@ func TestClientHandlerStartsTheFlow(t *testing.T) {
 	if len(wm.starts) != 1 || wm.starts[0].id != "task-1" {
 		t.Fatalf("starts = %+v", wm.starts)
 	}
-	// The agencies' workflows map these names.
+	// Client flows' workflows map these names.
 	vars := wm.starts[0].vars
 	for name, want := range map[string]any{"taskId": "task-1", "taskCode": "notice", "consignmentId": "C1", "callbackToken": "tok-1"} {
 		if vars[name] != want {
@@ -82,26 +82,26 @@ func TestClientHandlerStartsTheFlow(t *testing.T) {
 // name from them.
 func TestClientHandlerRecordsTheCaseAttributes(t *testing.T) {
 	list := clientFlows
-	list.CaseColumns = map[string]string{CaseColumnName: "/traderCompany/name"}
+	list.CaseColumns = map[string]string{CaseColumnName: "/applicant/name"}
 	// cases.name holds 255 characters, which a multibyte name passes at twice the bytes.
 	atLimit, tooLong := strings.Repeat("é", maxCaseNameLength), strings.Repeat("a", maxCaseNameLength+1)
 	for name, tc := range map[string]struct {
 		attributes string
 		wantName   string
 	}{
-		"name mapped":     {`{"traderCompany":{"name":" Adam PVT LTD "}}`, "Adam PVT LTD"},
+		"name mapped":     {`{"applicant":{"name":" Acme Ltd "}}`, "Acme Ltd"},
 		"no such value":   {`{"flow":"EXPORT"}`, ""},
-		"not a string":    {`{"traderCompany":{"name":7}}`, ""},
-		"not an object":   {`{"traderCompany":"Adam PVT LTD"}`, ""},
-		"blank":           {`{"traderCompany":{"name":"  "}}`, ""},
-		"unmapped stored": {`{"traderCompany":{"name":"Adam PVT LTD"},"destination":"MY"}`, "Adam PVT LTD"},
-		"at the limit":    {`{"traderCompany":{"name":"` + atLimit + `"}}`, atLimit},
-		"too long":        {`{"traderCompany":{"name":"` + tooLong + `"}}`, ""},
+		"not a string":    {`{"applicant":{"name":7}}`, ""},
+		"not an object":   {`{"applicant":"Acme Ltd"}`, ""},
+		"blank":           {`{"applicant":{"name":"  "}}`, ""},
+		"unmapped stored": {`{"applicant":{"name":"Acme Ltd"},"destination":"MY"}`, "Acme Ltd"},
+		"at the limit":    {`{"applicant":{"name":"` + atLimit + `"}}`, atLimit},
+		"too long":        {`{"applicant":{"name":"` + tooLong + `"}}`, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, repo, _ := newClientHandler(t, list)
 			body := `{"workflowId":"notice","flowId":"task-1","attributes":` + tc.attributes + `}`
-			if rec := post(h, tnsw, body); rec.Code != http.StatusOK {
+			if rec := post(h, intake, body); rec.Code != http.StatusOK {
 				t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 			}
 			if len(repo.cases) != 1 {
@@ -122,7 +122,7 @@ func TestClientHandlerRecordsTheCaseAttributes(t *testing.T) {
 // attributes nothing is written to the case.
 func TestClientHandlerCaseAttributesUnmapped(t *testing.T) {
 	h, repo, _ := newClientHandler(t, clientFlows)
-	if rec := post(h, tnsw, `{"workflowId":"notice","flowId":"task-1","attributes":{"traderCompany":{"name":"Adam PVT LTD"}}}`); rec.Code != http.StatusOK {
+	if rec := post(h, intake, `{"workflowId":"notice","flowId":"task-1","attributes":{"applicant":{"name":"Acme Ltd"}}}`); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
 	if len(repo.cases) != 1 || repo.cases[0].Name != "" || repo.cases[0].Attributes == nil {
@@ -130,7 +130,7 @@ func TestClientHandlerCaseAttributesUnmapped(t *testing.T) {
 	}
 
 	h, repo, _ = newClientHandler(t, clientFlows)
-	if rec := post(h, tnsw, startBody); rec.Code != http.StatusOK {
+	if rec := post(h, intake, startBody); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
 	if len(repo.cases) != 0 {
@@ -141,7 +141,7 @@ func TestClientHandlerCaseAttributesUnmapped(t *testing.T) {
 // No callback token, no variable: a workflow that calls back by it fails at the start.
 func TestClientHandlerWithoutCallbackToken(t *testing.T) {
 	h, _, wm := newClientHandler(t, clientFlows)
-	if rec := post(h, tnsw, `{"workflowId":"notice","flowId":"task-1"}`); rec.Code != http.StatusOK {
+	if rec := post(h, intake, `{"workflowId":"notice","flowId":"task-1"}`); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
 	if _, ok := wm.starts[0].vars["callbackToken"]; ok {
@@ -153,7 +153,7 @@ func TestClientHandlerWithoutCallbackToken(t *testing.T) {
 func TestClientHandlerRepeat(t *testing.T) {
 	h, repo, wm := newClientHandler(t, clientFlows)
 	for range 2 {
-		if rec := post(h, tnsw, startBody); rec.Code != http.StatusOK {
+		if rec := post(h, intake, startBody); rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 		}
 	}
@@ -174,11 +174,11 @@ func TestClientHandlerRefuses(t *testing.T) {
 		p    *authn.Principal
 		body string
 	}{
-		"list off":        {off, tnsw, startBody},
-		"not listed":      {clientFlows, tnsw, `{"workflowId":"export","flowId":"task-1"}`},
-		"another client":  {clientFlows, &authn.Principal{Kind: authn.KindClient, ClientID: "FCAU_TO_NSW"}, startBody},
+		"list off":        {off, intake, startBody},
+		"not listed":      {clientFlows, intake, `{"workflowId":"export","flowId":"task-1"}`},
+		"another client":  {clientFlows, &authn.Principal{Kind: authn.KindClient, ClientID: "LAB_CLIENT"}, startBody},
 		"unknown client":  {clientFlows, &authn.Principal{Kind: authn.KindClient, ClientID: "SOMEONE"}, startBody},
-		"a user":          {clientFlows, &authn.Principal{Kind: authn.KindUser, OUHandle: "cda", Roles: []string{"Officer"}}, startBody},
+		"a user":          {clientFlows, &authn.Principal{Kind: authn.KindUser, OUHandle: "office", Roles: []string{"Officer"}}, startBody},
 		"unauthenticated": {clientFlows, nil, startBody},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -199,12 +199,12 @@ func TestClientHandlerBadRequests(t *testing.T) {
 		"no workflowId":   `{"flowId":"task-1"}`,
 		"no flowId":       `{"workflowId":"notice"}`,
 		"slash in flowId": `{"workflowId":"notice","flowId":"a/b"}`,
-		"bad attributes":  `{"workflowId":"notice","flowId":"task-1","attributes":["Adam PVT LTD"]}`,
+		"bad attributes":  `{"workflowId":"notice","flowId":"task-1","attributes":["Acme Ltd"]}`,
 		"empty":           ``,
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, _, wm := newClientHandler(t, clientFlows)
-			if rec := post(h, tnsw, body); rec.Code != http.StatusBadRequest {
+			if rec := post(h, intake, body); rec.Code != http.StatusBadRequest {
 				t.Errorf("status = %d, want 400", rec.Code)
 			}
 			if len(wm.starts) != 0 {
@@ -223,7 +223,7 @@ func TestClientHandlerIgnoresUnknownFieldsAndTrailingData(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, _, wm := newClientHandler(t, clientFlows)
-			if rec := post(h, tnsw, body); rec.Code != http.StatusOK {
+			if rec := post(h, intake, body); rec.Code != http.StatusOK {
 				t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 			}
 			if len(wm.starts) != 1 {
@@ -239,7 +239,7 @@ func TestClientHandlerLimitsBody(t *testing.T) {
 	t.Run("over the limit", func(t *testing.T) {
 		repo, wm := newMemRepo(), &startCapture{}
 		h := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, int64(len(startBody))-1)
-		rec := post(h, tnsw, startBody)
+		rec := post(h, intake, startBody)
 		if rec.Code != http.StatusRequestEntityTooLarge {
 			t.Fatalf("status = %d, want 413", rec.Code)
 		}
@@ -250,7 +250,7 @@ func TestClientHandlerLimitsBody(t *testing.T) {
 	t.Run("at the limit", func(t *testing.T) {
 		repo, wm := newMemRepo(), &startCapture{}
 		h := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, int64(len(startBody)))
-		if rec := post(h, tnsw, startBody); rec.Code != http.StatusOK {
+		if rec := post(h, intake, startBody); rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 		}
 	})
@@ -260,7 +260,7 @@ func TestClientHandlerLimitsBody(t *testing.T) {
 func TestClientHandlerConflict(t *testing.T) {
 	repo, wm := newMemRepo(Flow{WorkflowID: "task-1", CaseID: "C2", TemplateID: "notice", Status: StatusStarted, ManifestVersion: 2}), &startCapture{}
 	h := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes)
-	if rec := post(h, tnsw, startBody); rec.Code != http.StatusConflict {
+	if rec := post(h, intake, startBody); rec.Code != http.StatusConflict {
 		t.Errorf("status = %d, want 409", rec.Code)
 	}
 	if len(repo.owners) != 0 {
@@ -274,11 +274,11 @@ func TestClientHandlerFailures(t *testing.T) {
 	t.Run("start fails", func(t *testing.T) {
 		repo, wm := newMemRepo(), &startCapture{err: errors.New("temporal down")}
 		h := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes)
-		if rec := post(h, tnsw, startBody); rec.Code != http.StatusInternalServerError {
+		if rec := post(h, intake, startBody); rec.Code != http.StatusInternalServerError {
 			t.Errorf("status = %d, want 500", rec.Code)
 		}
 		wm.err = nil
-		if rec := post(h, tnsw, startBody); rec.Code != http.StatusOK {
+		if rec := post(h, intake, startBody); rec.Code != http.StatusOK {
 			t.Fatalf("retry status = %d, body %s", rec.Code, rec.Body)
 		}
 		if repo.flows["task-1"].Status != StatusStarted || !reflect.DeepEqual(repo.owners, noticeOwners) {
@@ -289,7 +289,7 @@ func TestClientHandlerFailures(t *testing.T) {
 		repo, wm := newMemRepo(), &startCapture{}
 		repo.recordErr = errors.New("db down")
 		h := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes)
-		if rec := post(h, tnsw, startBody); rec.Code != http.StatusInternalServerError {
+		if rec := post(h, intake, startBody); rec.Code != http.StatusInternalServerError {
 			t.Errorf("status = %d, want 500", rec.Code)
 		}
 		if len(wm.starts) != 0 || len(repo.owners) != 0 {

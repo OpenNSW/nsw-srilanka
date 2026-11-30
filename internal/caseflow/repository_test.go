@@ -63,14 +63,14 @@ func TestRecord(t *testing.T) {
 		mock.ExpectExec(`INSERT INTO case_flows`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`UPDATE cases SET state`).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(`INSERT INTO case_parties .* ON CONFLICT \(case_id, role\) DO UPDATE`).
-			WithArgs("C1", "reviewer", "ou", "cda").
+			WithArgs("C1", "reviewer", "ou", "office").
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`INSERT INTO case_parties .* ON CONFLICT \(case_id, role\) DO UPDATE`).
-			WithArgs("C1", "officer", "ou", "cda").
+			WithArgs("C1", "officer", "ou", "office").
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 
-		if err := repo.Record(context.Background(), f, &Owner{OUHandle: "cda", Roles: []string{"reviewer", "officer"}}, nil); err != nil {
+		if err := repo.Record(context.Background(), f, &Owner{OUHandle: "office", Roles: []string{"reviewer", "officer"}}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -85,11 +85,11 @@ func TestRecord(t *testing.T) {
 		mock.ExpectExec(`INSERT INTO cases`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`INSERT INTO case_flows`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`UPDATE cases SET state`).WillReturnResult(sqlmock.NewResult(0, 0))
-		mock.ExpectExec(`INSERT INTO case_parties`).WithArgs("C1", "reviewer", "ou", "cda").WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectExec(`INSERT INTO case_parties`).WithArgs("C1", "officer", "ou", "cda").WillReturnError(sql.ErrConnDone)
+		mock.ExpectExec(`INSERT INTO case_parties`).WithArgs("C1", "reviewer", "ou", "office").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectExec(`INSERT INTO case_parties`).WithArgs("C1", "officer", "ou", "office").WillReturnError(sql.ErrConnDone)
 		mock.ExpectRollback()
 
-		if err := repo.Record(context.Background(), f, &Owner{OUHandle: "cda", Roles: []string{"reviewer", "officer"}}, nil); err == nil {
+		if err := repo.Record(context.Background(), f, &Owner{OUHandle: "office", Roles: []string{"reviewer", "officer"}}, nil); err == nil {
 			t.Fatal("want the insert's error")
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -139,7 +139,7 @@ func TestRecord(t *testing.T) {
 		mock.ExpectExec(`INSERT INTO case_flows`).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectCommit()
 
-		if err := repo.Record(context.Background(), f, &Owner{OUHandle: "cda", Roles: []string{"officer"}}, &CaseInfo{Name: "Adam PVT LTD"}); err != nil {
+		if err := repo.Record(context.Background(), f, &Owner{OUHandle: "office", Roles: []string{"officer"}}, &CaseInfo{Name: "Acme Ltd"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -173,13 +173,13 @@ func TestRecordCaseInfo(t *testing.T) {
 		mock.ExpectExec(`INSERT INTO case_flows`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`UPDATE cases SET state`).WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectExec(`UPDATE cases\s+SET attributes = attributes \|\| \$1::jsonb, name = COALESCE\(NULLIF\(\$2, ''\), name\)`).
-			WithArgs([]byte(`{"traderCompany":{"name":"Adam PVT LTD"}}`), "Adam PVT LTD", "C1").
+			WithArgs([]byte(`{"applicant":{"name":"Acme Ltd"}}`), "Acme Ltd", "C1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`INSERT INTO case_parties`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 
-		info := &CaseInfo{Attributes: map[string]any{"traderCompany": map[string]any{"name": "Adam PVT LTD"}}, Name: "Adam PVT LTD"}
-		if err := repo.Record(context.Background(), f, &Owner{OUHandle: "cda", Roles: []string{"officer"}}, info); err != nil {
+		info := &CaseInfo{Attributes: map[string]any{"applicant": map[string]any{"name": "Acme Ltd"}}, Name: "Acme Ltd"}
+		if err := repo.Record(context.Background(), f, &Owner{OUHandle: "office", Roles: []string{"officer"}}, info); err != nil {
 			t.Fatal(err)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -194,11 +194,11 @@ func TestRecordCaseInfo(t *testing.T) {
 		mock.ExpectExec(`INSERT INTO cases`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`INSERT INTO case_flows`).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectExec(`UPDATE cases SET state`).WillReturnResult(sqlmock.NewResult(0, 0))
-		mock.ExpectExec(`SET attributes`).WithArgs([]byte(`{}`), "Adam PVT LTD", "C1").
+		mock.ExpectExec(`SET attributes`).WithArgs([]byte(`{}`), "Acme Ltd", "C1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 
-		if err := repo.Record(context.Background(), f, nil, &CaseInfo{Name: "Adam PVT LTD"}); err != nil {
+		if err := repo.Record(context.Background(), f, nil, &CaseInfo{Name: "Acme Ltd"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -215,7 +215,7 @@ func TestRecordCaseInfo(t *testing.T) {
 		mock.ExpectExec(`SET attributes`).WillReturnError(sql.ErrConnDone)
 		mock.ExpectRollback()
 
-		if err := repo.Record(context.Background(), f, nil, &CaseInfo{Name: "Adam PVT LTD"}); err == nil {
+		if err := repo.Record(context.Background(), f, nil, &CaseInfo{Name: "Acme Ltd"}); err == nil {
 			t.Fatal("want the write's error")
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -230,13 +230,13 @@ func TestCaseAttributes(t *testing.T) {
 	t.Run("a case's attributes", func(t *testing.T) {
 		repo, mock := newMockRepo(t)
 		mock.ExpectQuery(q).WithArgs("C1").
-			WillReturnRows(sqlmock.NewRows([]string{"attributes"}).AddRow([]byte(`{"traderCompany":{"name":"Adam PVT LTD"}}`)))
+			WillReturnRows(sqlmock.NewRows([]string{"attributes"}).AddRow([]byte(`{"applicant":{"name":"Acme Ltd"}}`)))
 
 		attrs, err := repo.CaseAttributes(context.Background(), "C1")
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]any{"traderCompany": map[string]any{"name": "Adam PVT LTD"}}
+		want := map[string]any{"applicant": map[string]any{"name": "Acme Ltd"}}
 		if !reflect.DeepEqual(attrs, want) {
 			t.Fatalf("attributes = %v, want %v", attrs, want)
 		}
@@ -265,18 +265,18 @@ func TestCaseAttributes(t *testing.T) {
 // SharedAttributes returns only the listed keys, so a key nobody listed never leaves.
 func TestSharedAttributes(t *testing.T) {
 	const q = `SELECT attributes FROM cases WHERE id = \$1`
-	keys := []string{"traderCompany"}
+	keys := []string{"applicant"}
 
 	t.Run("only the listed keys", func(t *testing.T) {
 		repo, mock := newMockRepo(t)
 		mock.ExpectQuery(q).WithArgs("C1").
-			WillReturnRows(sqlmock.NewRows([]string{"attributes"}).AddRow([]byte(`{"traderCompany":{"name":"Adam PVT LTD"},"cmsKey":"secret"}`)))
+			WillReturnRows(sqlmock.NewRows([]string{"attributes"}).AddRow([]byte(`{"applicant":{"name":"Acme Ltd"},"cmsKey":"secret"}`)))
 
 		attrs, err := SharedAttributes{Repo: repo, Keys: keys}.CaseAttributes(context.Background(), "C1")
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]any{"traderCompany": map[string]any{"name": "Adam PVT LTD"}}
+		want := map[string]any{"applicant": map[string]any{"name": "Acme Ltd"}}
 		if !reflect.DeepEqual(attrs, want) {
 			t.Fatalf("attributes = %v, want %v", attrs, want)
 		}

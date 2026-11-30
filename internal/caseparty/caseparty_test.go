@@ -42,10 +42,10 @@ func TestAssignReplacesTheHolder(t *testing.T) {
 	db, mock := newMockDB(t)
 	by := "user-1"
 	mock.ExpectExec(regexp.QuoteMeta(wantUpsert)).
-		WithArgs("C1", "cha", TypeOU, "cha-ou", by, recentUTC{}, recentUTC{}).
+		WithArgs("C1", "agent", TypeOU, "agent-ou", by, recentUTC{}, recentUTC{}).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err := Assign(context.Background(), db, Party{CaseID: "C1", Role: "cha", Type: TypeOU, ID: "cha-ou", AssignedBy: &by})
+	err := Assign(context.Background(), db, Party{CaseID: "C1", Role: "agent", Type: TypeOU, ID: "agent-ou", AssignedBy: &by})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,10 +58,10 @@ func TestAssignReplacesTheHolder(t *testing.T) {
 func TestAssignWithoutAssigner(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectExec(regexp.QuoteMeta(wantUpsert)).
-		WithArgs("C1", "cha", TypeOU, "cha-ou", nil, recentUTC{}, recentUTC{}).
+		WithArgs("C1", "agent", TypeOU, "agent-ou", nil, recentUTC{}, recentUTC{}).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	if err := Assign(context.Background(), db, Party{CaseID: "C1", Role: "cha", Type: TypeOU, ID: "cha-ou"}); err != nil {
+	if err := Assign(context.Background(), db, Party{CaseID: "C1", Role: "agent", Type: TypeOU, ID: "agent-ou"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -74,10 +74,10 @@ func TestAssignKeepsAGivenCreatedAt(t *testing.T) {
 	db, mock := newMockDB(t)
 	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	mock.ExpectExec(regexp.QuoteMeta(wantUpsert)).
-		WithArgs("C1", "trader", TypeOU, "acme", nil, created, recentUTC{}).
+		WithArgs("C1", "applicant", TypeOU, "acme", nil, created, recentUTC{}).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	err := Assign(context.Background(), db, Party{CaseID: "C1", Role: "trader", Type: TypeOU, ID: "acme", CreatedAt: created})
+	err := Assign(context.Background(), db, Party{CaseID: "C1", Role: "applicant", Type: TypeOU, ID: "acme", CreatedAt: created})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestAssignInATransaction(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectBegin()
 	mock.ExpectExec(regexp.QuoteMeta(wantUpsert)).
-		WithArgs("C1", "cha", TypeOU, "cha-ou", nil, recentUTC{}, recentUTC{}).
+		WithArgs("C1", "agent", TypeOU, "agent-ou", nil, recentUTC{}, recentUTC{}).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -100,7 +100,7 @@ func TestAssignInATransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Assign(context.Background(), tx, Party{CaseID: "C1", Role: "cha", Type: TypeOU, ID: "cha-ou"}); err != nil {
+	if err := Assign(context.Background(), tx, Party{CaseID: "C1", Role: "agent", Type: TypeOU, ID: "agent-ou"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -122,7 +122,7 @@ func (r *recordingExecer) ExecContext(_ context.Context, query string, _ ...any)
 // Assign writes only on the Execer it is given, never on a connection of its own.
 func TestAssignUsesTheGivenExecer(t *testing.T) {
 	var ex recordingExecer
-	if err := Assign(context.Background(), &ex, Party{CaseID: "C1", Role: "cha", Type: TypeOU, ID: "cha-ou"}); err != nil {
+	if err := Assign(context.Background(), &ex, Party{CaseID: "C1", Role: "agent", Type: TypeOU, ID: "agent-ou"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(ex.queries) != 1 || ex.queries[0] != wantUpsert {
@@ -136,7 +136,7 @@ func TestAssignPropagatesFailures(t *testing.T) {
 	boom := errors.New("connection refused")
 	mock.ExpectExec(regexp.QuoteMeta(wantUpsert)).WillReturnError(boom)
 
-	err := Assign(context.Background(), db, Party{CaseID: "C1", Role: "cha", Type: TypeOU, ID: "cha-ou"})
+	err := Assign(context.Background(), db, Party{CaseID: "C1", Role: "agent", Type: TypeOU, ID: "agent-ou"})
 	if !errors.Is(err, boom) {
 		t.Errorf("got %v, want the underlying error", err)
 	}
@@ -144,7 +144,7 @@ func TestAssignPropagatesFailures(t *testing.T) {
 
 func TestAssignRequiresEveryKey(t *testing.T) {
 	db, mock := newMockDB(t)
-	full := Party{CaseID: "C1", Role: "cha", Type: TypeOU, ID: "cha-ou"}
+	full := Party{CaseID: "C1", Role: "agent", Type: TypeOU, ID: "agent-ou"}
 	for name, p := range map[string]Party{
 		"no case id":    {Role: full.Role, Type: full.Type, ID: full.ID},
 		"no role":       {CaseID: full.CaseID, Type: full.Type, ID: full.ID},
@@ -164,14 +164,14 @@ func TestRolesOf(t *testing.T) {
 	db, mock := newMockDB(t)
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT role FROM case_parties WHERE case_id = $1 AND ((party_type = $2 AND party_id = $3))`)).
 		WithArgs("C1", TypeOU, "acme").
-		WillReturnRows(sqlmock.NewRows([]string{"role"}).AddRow("trader").AddRow("cha"))
+		WillReturnRows(sqlmock.NewRows([]string{"role"}).AddRow("applicant").AddRow("agent"))
 
 	roles, err := NewRepository(db).RolesOf(context.Background(), "C1", OU("acme"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(roles) != 2 || !roles["trader"] || !roles["cha"] {
-		t.Errorf("roles = %v, want trader and cha", roles)
+	if len(roles) != 2 || !roles["applicant"] || !roles["agent"] {
+		t.Errorf("roles = %v, want applicant and agent", roles)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
@@ -231,7 +231,7 @@ func TestRolesOfPropagatesRowFailures(t *testing.T) {
 	db, mock := newMockDB(t)
 	boom := errors.New("connection reset")
 	mock.ExpectQuery(`SELECT role FROM case_parties`).
-		WillReturnRows(sqlmock.NewRows([]string{"role"}).AddRow("trader").RowError(0, boom))
+		WillReturnRows(sqlmock.NewRows([]string{"role"}).AddRow("applicant").RowError(0, boom))
 
 	if _, err := NewRepository(db).RolesOf(context.Background(), "C1", OU("acme")); !errors.Is(err, boom) {
 		t.Errorf("got %v, want the underlying error", err)
