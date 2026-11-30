@@ -7,6 +7,7 @@ import { isAgencyMode } from '@/features/case/mode'
 import type { FetchError } from '@/features/admin/components/engine/shared'
 import type { SearchStatus } from '@/features/admin/components/search/ConsignmentSearchCard'
 import { startOfLocalDay } from '@/features/admin/components/dashboard/format'
+import type { DebuggerOrigin } from '@/features/admin/debuggerBack'
 import {
   forceParkNode,
   getCaseForAdmin,
@@ -143,8 +144,9 @@ export interface UseAdminIdSearchResult {
 // The admin ID search, shared by the search screen and the dashboard's quick-find card. A search
 // looks the ID up first, so a missing ID or a failed lookup is reported where it was typed; a
 // found one opens the debugger, at /admin/consignments/{id} in TNSW or /admin/cases/{id} in an
-// agency.
-export function useAdminIdSearch(): UseAdminIdSearchResult {
+// agency. origin, when given, is passed to the debugger as location state, so its back button
+// returns to the screen the search was made on (see debuggerBack).
+export function useAdminIdSearch(origin?: DebuggerOrigin): UseAdminIdSearchResult {
   const navigate = useNavigate()
   const { lookup, isPending } = useAdminConsignmentLookup()
   const [status, setStatus] = useState<SearchStatus>('idle')
@@ -169,7 +171,7 @@ export function useAdminIdSearch(): UseAdminIdSearchResult {
       const found = await lookup(id)
       if (!mountedRef.current) return
       // Encoded so an ID like "a/b" can't open another route.
-      if (found) void navigate(ROUTES.ADMIN_CONSIGNMENT(encodeURIComponent(id)))
+      if (found) void navigate(ROUTES.ADMIN_CONSIGNMENT(encodeURIComponent(id)), { state: origin })
       else setStatus('notFound')
     } catch {
       if (mountedRef.current) setStatus('error')

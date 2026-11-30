@@ -123,6 +123,8 @@ describe('AdminDashboardScreen', () => {
     search('  abc-123  ')
     expect(await screen.findByText('Debugger')).toBeTruthy()
     expect(router.state.location.pathname).toBe('/admin/consignments/abc-123')
+    // So the debugger's back button returns to the dashboard.
+    expect(router.state.location.state).toEqual({ from: 'dashboard' })
     expect(mockGetConsignment).toHaveBeenCalledWith('abc-123')
     expect(getCaseForAdmin).not.toHaveBeenCalled()
   })

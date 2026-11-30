@@ -109,6 +109,8 @@ describe('AdminSearchScreen', () => {
     search('  abc-123  ')
     expect(await screen.findByText('Debugger')).toBeTruthy()
     expect(router.state.location.pathname).toBe('/admin/consignments/abc-123')
+    // No origin, so the debugger's back button returns to the search.
+    expect(router.state.location.state).toBeNull()
     expect(mockGetConsignment).toHaveBeenCalledWith('abc-123')
     expect(getCaseForAdmin).not.toHaveBeenCalled()
   })
