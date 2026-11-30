@@ -1,7 +1,7 @@
 package bootstrap
 
 // Agency mode wiring. Build calls into this file when config.yaml sets mode: agency,
-// in place of TNSW's consignment stack. See internal/agency and docs/agency.md.
+// in place of TNSW's consignment stack. See core/platform/agency and docs/agency.md.
 
 import (
 	"database/sql"
@@ -9,9 +9,9 @@ import (
 	"net/http"
 
 	"github.com/OpenNSW/core/artifact"
+	"github.com/OpenNSW/core/platform/agency"
 	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/catalog"
-	"github.com/OpenNSW/nsw-srilanka/internal/agency"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 )
 

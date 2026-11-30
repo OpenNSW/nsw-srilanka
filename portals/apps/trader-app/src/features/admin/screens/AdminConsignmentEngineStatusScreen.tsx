@@ -25,7 +25,7 @@ function BackToSearch({ variant }: { variant: 'soft' | 'ghost' }) {
 
 // Internal ops view of a consignment or case: its flows, each with its raw engine state — the
 // same picture you'd otherwise need the Temporal UI for. Backend gates this behind the
-// ConsignmentAdminRead scope (see internal/workflowadmin.CaseService and
+// ConsignmentAdminRead scope (see core/platform/workflowadmin.CaseService and
 // HandleGetWorkflowEngineStatus); opened from the admin dashboard's search (/admin), which a
 // back button returns to, and not linked from trader/CHA/officer navigation.
 //

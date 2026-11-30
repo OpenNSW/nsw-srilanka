@@ -5,7 +5,7 @@ in `config.yaml`. The modes are exclusive: a deployment is one or the other, nev
 both. Both share the task engine, Temporal, renderers, plugins, storage,
 `/api/v1/tasks/{id}`, and the admin routes (engine status, resolve,
 force-park, and the generic `GET /api/v1/admin/cases/{id}` —
-`internal/workflowadmin`), gated on the admin scopes rather than ownership.
+[`core/platform/workflowadmin`](https://github.com/OpenNSW/core/tree/main/platform/workflowadmin)), gated on the admin scopes rather than ownership.
 They differ at the edges:
 
 |                      | TNSW (`mode: tnsw`)                                                         | Agency (`mode: agency`)                  |
