@@ -51,9 +51,7 @@ func assertClaims(t *testing.T, got, want map[string]bool) {
 }
 
 // A catalog with no roles makes nobody eligible, so every read must be denied
-// rather than waved through. Unreachable in the real wiring — the authz gate
-// fronting this route already refuses to construct without both owner roles —
-// but the fail-closed direction is worth pinning.
+// rather than waved through.
 func TestResolve_EmptyCatalogDenies(t *testing.T) {
 	calls := 0
 	in := userInput([]string{"Applicant"}, map[string]bool{"applicant": true}, &calls)

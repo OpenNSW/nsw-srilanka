@@ -64,10 +64,7 @@ func ClaimKey(role string) string { return ClaimPrefix + role }
 // populated as a caller bug and fails the whole render, so a partially populated
 // map would turn a policy decision into a 500.
 //
-// A catalog defining no roles denies every caller. That is the fail-closed
-// answer, and it cannot arise in the wiring anyway: the read route is served
-// through the authz gate, whose construction already requires the catalog to
-// define both owner roles.
+// A catalog defining no roles denies every caller: the fail-closed answer.
 func Resolve(ctx context.Context, cat taskauthz.Catalog, in taskauthz.Input, readRoles []string, caseID string) (map[string]bool, error) {
 	allowed, declared := allowedRoles(ctx, cat, readRoles)
 
