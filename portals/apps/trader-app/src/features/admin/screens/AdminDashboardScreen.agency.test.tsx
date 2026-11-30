@@ -1,9 +1,9 @@
 import { Theme } from '@radix-ui/themes'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdminDashboardScreen } from '@/features/admin/screens/AdminDashboardScreen'
-import { getCaseForAdmin, getConsignmentForAdmin } from '@/features/admin/service'
+import { getCaseForAdmin, getConsignmentForAdmin, getDashboardSummary } from '@/features/admin/service'
 import type { AdminConsignmentDetail } from '@/features/admin/types'
 
 // An agency deployment finds cases. isAgencyMode is read once as the copy module loads, so this
@@ -16,6 +16,7 @@ vi.mock('@/features/admin/service', () => ({
   getTaskWorkflowEngineStatus: vi.fn(),
   forceParkNode: vi.fn(),
   resolveAdminIntervention: vi.fn(),
+  getDashboardSummary: vi.fn(),
 }))
 
 // config.js sets this in the app; @/constants reads it as it loads.
@@ -41,6 +42,14 @@ function renderScreen() {
   return router
 }
 
+beforeEach(() => {
+  vi.mocked(getDashboardSummary).mockResolvedValue({
+    mode: 'agency',
+    createdToday: { count: 14, byFlow: {} },
+    inProgress: { count: 40, finishedToday: 9, awaitingUser: 25 },
+  })
+})
+
 afterEach(() => {
   vi.clearAllMocks()
 })
@@ -61,5 +70,16 @@ describe('AdminDashboardScreen in an agency', () => {
     expect(router.state.location.pathname).toBe('/admin/cases/abc-123')
     expect(mockGetCase).toHaveBeenCalledWith('abc-123', expect.any(AbortSignal))
     expect(getConsignmentForAdmin).not.toHaveBeenCalled()
+  })
+
+  it("counts the agency's own tasks, in task wording", async () => {
+    renderScreen()
+    const today = screen.getByRole('region', { name: 'Tasks today' })
+    expect(await within(today).findByText('14')).toBeTruthy()
+    expect(within(today).getByText('9 completed today')).toBeTruthy()
+    const open = screen.getByRole('region', { name: 'Open tasks' })
+    expect(within(open).getByText('40')).toBeTruthy()
+    expect(within(open).getByText('25 waiting on officer')).toBeTruthy()
+    expect(screen.queryByText('Consignments today')).toBeNull()
   })
 })

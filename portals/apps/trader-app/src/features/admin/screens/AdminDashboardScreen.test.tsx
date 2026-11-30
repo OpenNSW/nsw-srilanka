@@ -1,10 +1,10 @@
 import { Theme } from '@radix-ui/themes'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdminDashboardScreen } from '@/features/admin/screens/AdminDashboardScreen'
-import { getCaseForAdmin, getConsignmentForAdmin } from '@/features/admin/service'
-import type { AdminConsignmentDetail } from '@/features/admin/types'
+import { getCaseForAdmin, getConsignmentForAdmin, getDashboardSummary } from '@/features/admin/service'
+import type { AdminConsignmentDetail, DashboardSummary } from '@/features/admin/types'
 
 // config.js sets this in the app; @/constants reads it as it loads.
 vi.hoisted(() => {
@@ -18,9 +18,26 @@ vi.mock('@/features/admin/service', () => ({
   getTaskWorkflowEngineStatus: vi.fn(),
   forceParkNode: vi.fn(),
   resolveAdminIntervention: vi.fn(),
+  getDashboardSummary: vi.fn(),
 }))
 
 const mockGetConsignment = vi.mocked(getConsignmentForAdmin)
+const mockGetSummary = vi.mocked(getDashboardSummary)
+
+const SUMMARY: DashboardSummary = {
+  mode: 'tnsw',
+  createdToday: { count: 42, byFlow: { EXPORT: 42 } },
+  inProgress: { count: 1318, finishedToday: 25, awaitingUser: 0 },
+}
+
+// A summary the test settles itself, to see the screen while it loads.
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
 
 function makeConsignment(id: string): AdminConsignmentDetail {
   return {
@@ -60,6 +77,14 @@ function search(id: string) {
   fireEvent.change(screen.getByLabelText('Find a consignment'), { target: { value: id } })
   fireEvent.click(screen.getByRole('button', { name: /Search/ }))
 }
+
+function tile(name: string) {
+  return screen.getByRole('region', { name })
+}
+
+beforeEach(() => {
+  mockGetSummary.mockResolvedValue(SUMMARY)
+})
 
 afterEach(() => {
   vi.clearAllMocks()
@@ -116,5 +141,61 @@ describe('AdminDashboardScreen', () => {
     expect(mockGetConsignment).toHaveBeenCalledTimes(2)
     expect(mockGetConsignment).toHaveBeenLastCalledWith('abc-123', expect.any(AbortSignal))
     expect(router.state.location.pathname).toBe('/admin/consignments/abc-123')
+  })
+
+  describe('KPI tiles', () => {
+    it("shows skeletons while loading, then today's figures", async () => {
+      const pending = deferred<DashboardSummary>()
+      mockGetSummary.mockReturnValue(pending.promise)
+      renderScreen()
+      expect(tile('Consignments today').getAttribute('aria-busy')).toBe('true')
+      expect(tile('In progress').getAttribute('aria-busy')).toBe('true')
+      expect(screen.getByText('Updating…')).toBeTruthy()
+
+      pending.resolve(SUMMARY)
+      await waitFor(() => expect(tile('Consignments today').getAttribute('aria-busy')).toBeNull())
+      expect(within(tile('Consignments today')).getByText('42')).toBeTruthy()
+      expect(within(tile('Consignments today')).getByText('Exports created since 00:00')).toBeTruthy()
+      expect(within(tile('In progress')).getByText((1318).toLocaleString())).toBeTruthy()
+      expect(within(tile('In progress')).getByText('25 finished today')).toBeTruthy()
+      expect(screen.getByText(/^Updated /)).toBeTruthy()
+    })
+
+    it("asks for today's figures from the admin's local midnight", async () => {
+      renderScreen()
+      await screen.findByText('42')
+      const since = new Date(mockGetSummary.mock.calls[0][0])
+      expect([since.getHours(), since.getMinutes(), since.getSeconds()]).toEqual([0, 0, 0])
+      expect(Date.now() - since.getTime()).toBeLessThan(24 * 60 * 60 * 1000)
+    })
+
+    it('words both flows when consignments of each were created today', async () => {
+      mockGetSummary.mockResolvedValue({ ...SUMMARY, createdToday: { count: 5, byFlow: { EXPORT: 3, IMPORT: 2 } } })
+      renderScreen()
+      expect(await screen.findByText('3 exports · 2 imports')).toBeTruthy()
+    })
+
+    it('shows a section error that Retry recovers from, and keeps the quick find', async () => {
+      mockGetSummary.mockRejectedValueOnce(new Error('server down'))
+      renderScreen()
+      expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load this section.")
+      expect(screen.queryByRole('region', { name: 'Consignments today' })).toBeNull()
+      expect(screen.getByLabelText('Find a consignment')).toBeTruthy()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      expect(await screen.findByText('42')).toBeTruthy()
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(mockGetSummary).toHaveBeenCalledTimes(2)
+    })
+
+    it('reads the figures again on Refresh', async () => {
+      renderScreen()
+      expect(await screen.findByText('42')).toBeTruthy()
+
+      mockGetSummary.mockResolvedValue({ ...SUMMARY, createdToday: { count: 43, byFlow: { EXPORT: 43 } } })
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+      expect(await screen.findByText('43')).toBeTruthy()
+      expect(mockGetSummary).toHaveBeenCalledTimes(2)
+    })
   })
 })
