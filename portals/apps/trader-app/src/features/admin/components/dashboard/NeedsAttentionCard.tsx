@@ -114,7 +114,7 @@ function ItemTable({ items, loading, now }: { items: AttentionItem[]; loading: b
               ))
             : items.map((item) => (
                 <tr
-                  key={`${item.reason}:${item.caseId}:${item.taskId ?? item.taskName}`}
+                  key={`${item.reason}:${item.itemId}`}
                   className="border-t border-border"
                 >
                   <td className={CELL}>
@@ -164,7 +164,7 @@ function ItemList({ items, loading, now }: { items: AttentionItem[]; loading: bo
           ))
         : items.map((item) => (
             <li
-              key={`${item.reason}:${item.caseId}:${item.taskId ?? item.taskName}`}
+              key={`${item.reason}:${item.itemId}`}
               className="relative flex items-center gap-3 border-t border-border px-4 py-3 hover:bg-app-surface-muted"
             >
               <div className="min-w-0 flex-1 space-y-1.5">
