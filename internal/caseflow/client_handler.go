@@ -12,7 +12,6 @@ import (
 
 	"github.com/OpenNSW/core/httputil"
 	"github.com/OpenNSW/core/json/jsonpointer"
-	workflow "github.com/OpenNSW/core/workflow"
 
 	"github.com/OpenNSW/core/platform/authn"
 )
@@ -66,16 +65,45 @@ type ClientHandler struct {
 // does not declare, and anything after the JSON value, are ignored.
 var startBodyOptions = []httputil.DecodeOption{httputil.AllowUnknownFields(), httputil.AllowTrailingData()}
 
+// The variables every client flow starts with, under the names client flows' workflows map
+// them by.
+const (
+	// VarFlowID holds the flow ID.
+	VarFlowID = "taskId"
+	// VarWorkflowID holds the workflow the flow runs.
+	VarWorkflowID = "taskCode"
+	// VarNotification holds the input the caller handed the flow.
+	VarNotification = "notification"
+	// VarCallbackToken holds the token the caller expects the decision back on, when it sent
+	// one.
+	VarCallbackToken = "callbackToken"
+)
+
 // DefaultCaseIDVar is the variable a client flow gets its case ID under unless WithCaseIDVar
 // names another.
 const DefaultCaseIDVar = "caseId"
+
+// checkCaseIDVar refuses a case ID variable name that is empty, that another client flow
+// variable already uses, or that starts with "_": the engine reserves those names for the
+// variables it sets itself, such as workflow.VarCaseID.
+func checkCaseIDVar(name string) error {
+	switch {
+	case name == "":
+		return errors.New("caseflow: the case ID variable name is required")
+	case name == VarFlowID, name == VarWorkflowID, name == VarNotification, name == VarCallbackToken:
+		return fmt.Errorf("caseflow: the case ID variable name %q is taken by another client flow variable", name)
+	case strings.HasPrefix(name, "_"):
+		return fmt.Errorf("caseflow: the case ID variable name %q starts with _, which the workflow engine reserves", name)
+	}
+	return nil
+}
 
 // ClientHandlerOption configures a ClientHandler.
 type ClientHandlerOption func(*ClientHandler)
 
 // WithCaseIDVar names the variable a client flow gets its case ID under: the name the
 // deployment's workflows read it by. It must not be one of the other variables a client flow
-// starts with.
+// starts with, or start with "_".
 func WithCaseIDVar(name string) ClientHandlerOption {
 	return func(h *ClientHandler) { h.caseIDVar = name }
 }
@@ -89,11 +117,8 @@ func NewClientHandler(flows *Service, list ClientFlows, clients map[string]strin
 	for _, opt := range opts {
 		opt(h)
 	}
-	switch h.caseIDVar {
-	case "":
-		return nil, errors.New("caseflow: the case ID variable name is required")
-	case "taskId", "taskCode", "notification", "callbackToken", workflow.VarCaseID, workflow.VarManifestVersion:
-		return nil, fmt.Errorf("caseflow: the case ID variable name %q is taken by another client flow variable", h.caseIDVar)
+	if err := checkCaseIDVar(h.caseIDVar); err != nil {
+		return nil, err
 	}
 	h.clients = make(map[string]string, len(clients))
 	for name, id := range clients {
@@ -206,10 +231,10 @@ func caseInfo(attrs map[string]any, columns map[string]string) *CaseInfo {
 	return info
 }
 
-// clientVars seeds a client flow's variables under the names client flows' workflows map
-// them by: taskId (the flow ID), taskCode (the workflow), the case ID under caseIDVar, the
-// input as notification, and callbackToken when the caller sent one. A workflow that calls
-// back by it then fails on the missing variable at the start, not on an empty token.
+// clientVars seeds a client flow's variables: the flow ID, the workflow, the case ID under
+// caseIDVar, the input, and the callback token when the caller sent one. A workflow that
+// calls back by the token then fails on the missing variable at the start, not on an empty
+// token.
 func clientVars(caseIDVar, caseID string, req ClientStartRequest) (map[string]any, error) {
 	var input any
 	if len(req.Input) > 0 {
@@ -218,13 +243,13 @@ func clientVars(caseIDVar, caseID string, req ClientStartRequest) (map[string]an
 		}
 	}
 	vars := map[string]any{
-		"taskId":       req.FlowID,
-		"taskCode":     req.WorkflowID,
-		caseIDVar:      caseID,
-		"notification": input,
+		VarFlowID:       req.FlowID,
+		VarWorkflowID:   req.WorkflowID,
+		caseIDVar:       caseID,
+		VarNotification: input,
 	}
 	if req.CallbackToken != "" {
-		vars["callbackToken"] = req.CallbackToken
+		vars[VarCallbackToken] = req.CallbackToken
 	}
 	return vars, nil
 }

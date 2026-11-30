@@ -267,10 +267,36 @@ func TestClientHandlerDefaultCaseIDVar(t *testing.T) {
 // WithCaseIDVar may not leave the case ID variable empty or give it the name of another
 // variable a client flow is seeded with.
 func TestNewClientHandlerChecksCaseIDVar(t *testing.T) {
-	for _, name := range []string{"", "taskId", "taskCode", "notification", "callbackToken", workflow.VarCaseID, workflow.VarManifestVersion} {
+	refused := []string{
+		"", VarFlowID, VarWorkflowID, VarNotification, VarCallbackToken,
+		workflow.VarCaseID, workflow.VarManifestVersion, workflow.VarSplitNodeID,
+		workflow.VarParentWorkflowID, workflow.VarBranchID, "_anything",
+	}
+	for _, name := range refused {
 		repo, wm := newMemRepo(), &startCapture{}
 		if h, err := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes, WithCaseIDVar(name)); err == nil || h != nil {
 			t.Errorf("NewClientHandler(%q) = %v, %v; want an error", name, h, err)
+		}
+	}
+	for _, name := range []string{"consignmentId", "applicationId", "case_id"} {
+		repo, wm := newMemRepo(), &startCapture{}
+		if _, err := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes, WithCaseIDVar(name)); err != nil {
+			t.Errorf("NewClientHandler(%q): %v", name, err)
+		}
+	}
+}
+
+// Client flows' workflows read their variables by these names, so they must not change.
+func TestClientFlowVarNames(t *testing.T) {
+	for got, want := range map[string]string{
+		VarFlowID:        "taskId",
+		VarWorkflowID:    "taskCode",
+		VarNotification:  "notification",
+		VarCallbackToken: "callbackToken",
+		DefaultCaseIDVar: "caseId",
+	} {
+		if got != want {
+			t.Errorf("variable name = %q, want %q", got, want)
 		}
 	}
 }
