@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	workflow "github.com/OpenNSW/core/workflow"
+
 	"github.com/OpenNSW/core/platform/authn"
 )
 
@@ -25,10 +27,24 @@ const testMaxRequestBytes = 1 << 20
 // catalogClients is the catalog's Clients map: intake calls as INTAKE_CLIENT.
 var catalogClients = map[string]string{"intake": "INTAKE_CLIENT", "lab": "LAB_CLIENT"}
 
+// testCaseIDVar is the variable the tests' handlers give a client flow its case ID under.
+const testCaseIDVar = "caseRef"
+
+// mustClientHandler builds a handler for list over flows, with the catalog's clients and
+// testCaseIDVar.
+func mustClientHandler(t *testing.T, flows *Service, list ClientFlows, maxRequestBytes int64) *ClientHandler {
+	t.Helper()
+	h, err := NewClientHandler(flows, list, catalogClients, maxRequestBytes, WithCaseIDVar(testCaseIDVar))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
 func newClientHandler(t *testing.T, list ClientFlows) (*ClientHandler, *memRepo, *startCapture) {
 	t.Helper()
 	repo, wm := newMemRepo(), &startCapture{}
-	return NewClientHandler(newService(t, repo, wm), list, catalogClients, testMaxRequestBytes), repo, wm
+	return mustClientHandler(t, newService(t, repo, wm), list, testMaxRequestBytes), repo, wm
 }
 
 // post sends body to the route for case C1, as p (unauthenticated when nil).
@@ -63,9 +79,9 @@ func TestClientHandlerStartsTheFlow(t *testing.T) {
 	if len(wm.starts) != 1 || wm.starts[0].id != "task-1" {
 		t.Fatalf("starts = %+v", wm.starts)
 	}
-	// Client flows' workflows map these names.
+	// Client flows' workflows map these names; the case ID is under the handler's name.
 	vars := wm.starts[0].vars
-	for name, want := range map[string]any{"taskId": "task-1", "taskCode": "notice", "consignmentId": "C1", "callbackToken": "tok-1"} {
+	for name, want := range map[string]any{"taskId": "task-1", "taskCode": "notice", testCaseIDVar: "C1", "callbackToken": "tok-1"} {
 		if vars[name] != want {
 			t.Errorf("vars[%q] = %v, want %v", name, vars[name], want)
 		}
@@ -233,12 +249,57 @@ func TestClientHandlerIgnoresUnknownFieldsAndTrailingData(t *testing.T) {
 	}
 }
 
+// Without WithCaseIDVar, a client flow gets its case ID under DefaultCaseIDVar.
+func TestClientHandlerDefaultCaseIDVar(t *testing.T) {
+	repo, wm := newMemRepo(), &startCapture{}
+	h, err := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := post(h, intake, startBody); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	if len(wm.starts) != 1 || wm.starts[0].vars[DefaultCaseIDVar] != "C1" {
+		t.Errorf("starts = %+v, want the case ID under %q", wm.starts, DefaultCaseIDVar)
+	}
+}
+
+// WithCaseIDVar may not leave the case ID variable empty or give it the name of another
+// variable a client flow is seeded with.
+func TestNewClientHandlerChecksCaseIDVar(t *testing.T) {
+	for _, name := range []string{"", "taskId", "taskCode", "notification", "callbackToken", workflow.VarCaseID, workflow.VarManifestVersion} {
+		repo, wm := newMemRepo(), &startCapture{}
+		if h, err := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes, WithCaseIDVar(name)); err == nil || h != nil {
+			t.Errorf("NewClientHandler(%q) = %v, %v; want an error", name, h, err)
+		}
+	}
+}
+
+// clientVars puts the case ID under the name it is given, beside the variables every client
+// flow gets, and leaves callbackToken out when the caller sent none.
+func TestClientVars(t *testing.T) {
+	req := ClientStartRequest{WorkflowID: "notice", FlowID: "task-1", Input: json.RawMessage(`{"hs":"0801"}`)}
+	for _, name := range []string{"caseRef", "applicationId"} {
+		vars, err := clientVars(name, "C1", req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]any{"taskId": "task-1", "taskCode": "notice", name: "C1", "notification": map[string]any{"hs": "0801"}}
+		if !reflect.DeepEqual(vars, want) {
+			t.Errorf("clientVars(%q) = %v, want %v", name, vars, want)
+		}
+	}
+	if _, err := clientVars("caseRef", "C1", ClientStartRequest{Input: json.RawMessage(`{`)}); err == nil {
+		t.Error("clientVars with malformed input: want an error")
+	}
+}
+
 // A start body over the handler's limit is refused before any flow starts; one at the limit
 // starts it.
 func TestClientHandlerLimitsBody(t *testing.T) {
 	t.Run("over the limit", func(t *testing.T) {
 		repo, wm := newMemRepo(), &startCapture{}
-		h := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, int64(len(startBody))-1)
+		h := mustClientHandler(t, newService(t, repo, wm), clientFlows, int64(len(startBody))-1)
 		rec := post(h, intake, startBody)
 		if rec.Code != http.StatusRequestEntityTooLarge {
 			t.Fatalf("status = %d, want 413", rec.Code)
@@ -249,7 +310,7 @@ func TestClientHandlerLimitsBody(t *testing.T) {
 	})
 	t.Run("at the limit", func(t *testing.T) {
 		repo, wm := newMemRepo(), &startCapture{}
-		h := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, int64(len(startBody)))
+		h := mustClientHandler(t, newService(t, repo, wm), clientFlows, int64(len(startBody)))
 		if rec := post(h, intake, startBody); rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 		}
@@ -259,7 +320,7 @@ func TestClientHandlerLimitsBody(t *testing.T) {
 // A flow ID already started on another case is a conflict, and records no owner.
 func TestClientHandlerConflict(t *testing.T) {
 	repo, wm := newMemRepo(Flow{WorkflowID: "task-1", CaseID: "C2", TemplateID: "notice", Status: StatusStarted, ManifestVersion: 2}), &startCapture{}
-	h := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes)
+	h := mustClientHandler(t, newService(t, repo, wm), clientFlows, testMaxRequestBytes)
 	if rec := post(h, intake, startBody); rec.Code != http.StatusConflict {
 		t.Errorf("status = %d, want 409", rec.Code)
 	}
@@ -273,7 +334,7 @@ func TestClientHandlerConflict(t *testing.T) {
 func TestClientHandlerFailures(t *testing.T) {
 	t.Run("start fails", func(t *testing.T) {
 		repo, wm := newMemRepo(), &startCapture{err: errors.New("temporal down")}
-		h := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes)
+		h := mustClientHandler(t, newService(t, repo, wm), clientFlows, testMaxRequestBytes)
 		if rec := post(h, intake, startBody); rec.Code != http.StatusInternalServerError {
 			t.Errorf("status = %d, want 500", rec.Code)
 		}
@@ -288,7 +349,7 @@ func TestClientHandlerFailures(t *testing.T) {
 	t.Run("record fails", func(t *testing.T) {
 		repo, wm := newMemRepo(), &startCapture{}
 		repo.recordErr = errors.New("db down")
-		h := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes)
+		h := mustClientHandler(t, newService(t, repo, wm), clientFlows, testMaxRequestBytes)
 		if rec := post(h, intake, startBody); rec.Code != http.StatusInternalServerError {
 			t.Errorf("status = %d, want 500", rec.Code)
 		}

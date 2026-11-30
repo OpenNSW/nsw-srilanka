@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/OpenNSW/core/httputil"
 	"github.com/OpenNSW/core/json/jsonpointer"
+	workflow "github.com/OpenNSW/core/workflow"
 
 	"github.com/OpenNSW/core/platform/authn"
 )
@@ -53,6 +55,9 @@ type ClientHandler struct {
 	flows   *Service
 	list    ClientFlows
 	clients map[string]string // OAuth2 client id -> catalog client name
+	// caseIDVar is the variable a client flow gets its case ID under: DefaultCaseIDVar unless
+	// WithCaseIDVar names another.
+	caseIDVar string
 	// maxRequestBytes caps a start request body, whose input carries the caller's case data.
 	maxRequestBytes int64
 }
@@ -61,14 +66,40 @@ type ClientHandler struct {
 // does not declare, and anything after the JSON value, are ignored.
 var startBodyOptions = []httputil.DecodeOption{httputil.AllowUnknownFields(), httputil.AllowTrailingData()}
 
+// DefaultCaseIDVar is the variable a client flow gets its case ID under unless WithCaseIDVar
+// names another.
+const DefaultCaseIDVar = "caseId"
+
+// ClientHandlerOption configures a ClientHandler.
+type ClientHandlerOption func(*ClientHandler)
+
+// WithCaseIDVar names the variable a client flow gets its case ID under: the name the
+// deployment's workflows read it by. It must not be one of the other variables a client flow
+// starts with.
+func WithCaseIDVar(name string) ClientHandlerOption {
+	return func(h *ClientHandler) { h.caseIDVar = name }
+}
+
 // NewClientHandler creates a ClientHandler. clients is the catalog's Clients map (name ->
-// client id). maxRequestBytes caps a start request body.
-func NewClientHandler(flows *Service, list ClientFlows, clients map[string]string, maxRequestBytes int64) *ClientHandler {
-	byID := make(map[string]string, len(clients))
-	for name, id := range clients {
-		byID[id] = name
+// client id). maxRequestBytes caps a start request body. It returns an error when an option
+// leaves the case ID variable empty or gives it the name of another variable a client flow
+// starts with.
+func NewClientHandler(flows *Service, list ClientFlows, clients map[string]string, maxRequestBytes int64, opts ...ClientHandlerOption) (*ClientHandler, error) {
+	h := &ClientHandler{flows: flows, list: list, caseIDVar: DefaultCaseIDVar, maxRequestBytes: maxRequestBytes}
+	for _, opt := range opts {
+		opt(h)
 	}
-	return &ClientHandler{flows: flows, list: list, clients: byID, maxRequestBytes: maxRequestBytes}
+	switch h.caseIDVar {
+	case "":
+		return nil, errors.New("caseflow: the case ID variable name is required")
+	case "taskId", "taskCode", "notification", "callbackToken", workflow.VarCaseID, workflow.VarManifestVersion:
+		return nil, fmt.Errorf("caseflow: the case ID variable name %q is taken by another client flow variable", h.caseIDVar)
+	}
+	h.clients = make(map[string]string, len(clients))
+	for name, id := range clients {
+		h.clients[id] = name
+	}
+	return h, nil
 }
 
 // HandleStart handles POST /api/v1/internal/cases/{caseId}/flows. Response: Flow.
@@ -98,7 +129,7 @@ func (h *ClientHandler) HandleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vars, err := clientVars(caseID, req)
+	vars, err := clientVars(h.caseIDVar, caseID, req)
 	if err != nil {
 		httputil.Error(w, r, http.StatusBadRequest, httputil.MsgInvalidBody)
 		return
@@ -176,10 +207,10 @@ func caseInfo(attrs map[string]any, columns map[string]string) *CaseInfo {
 }
 
 // clientVars seeds a client flow's variables under the names client flows' workflows map
-// them by: taskId (the flow ID), taskCode (the workflow), consignmentId (the case), the
+// them by: taskId (the flow ID), taskCode (the workflow), the case ID under caseIDVar, the
 // input as notification, and callbackToken when the caller sent one. A workflow that calls
 // back by it then fails on the missing variable at the start, not on an empty token.
-func clientVars(caseID string, req ClientStartRequest) (map[string]any, error) {
+func clientVars(caseIDVar, caseID string, req ClientStartRequest) (map[string]any, error) {
 	var input any
 	if len(req.Input) > 0 {
 		if err := json.Unmarshal(req.Input, &input); err != nil {
@@ -187,10 +218,10 @@ func clientVars(caseID string, req ClientStartRequest) (map[string]any, error) {
 		}
 	}
 	vars := map[string]any{
-		"taskId":        req.FlowID,
-		"taskCode":      req.WorkflowID,
-		"consignmentId": caseID,
-		"notification":  input,
+		"taskId":       req.FlowID,
+		"taskCode":     req.WorkflowID,
+		caseIDVar:      caseID,
+		"notification": input,
 	}
 	if req.CallbackToken != "" {
 		vars["callbackToken"] = req.CallbackToken

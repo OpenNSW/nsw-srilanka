@@ -5,6 +5,7 @@ package bootstrap
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 
 	"github.com/OpenNSW/core/artifact"
@@ -13,6 +14,10 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 )
+
+// clientFlowCaseIDVar is the variable a client flow gets its case ID under. Released
+// artifact workflows read the case ID by this name.
+const clientFlowCaseIDVar = "consignmentId"
 
 // mountAgency registers the agency's own routes: the route the systems flows.clients
 // lists start flows on, gated by a scope only they hold, and the officer case views. Its
@@ -29,8 +34,11 @@ func mountAgency(
 	maxRequestBytes int64,
 	withAuth func(http.Handler) http.Handler,
 	withScope func(string) func(http.Handler) http.Handler,
-) {
-	start := caseflow.NewClientHandler(flows, clientFlows, cat.Clients, maxRequestBytes)
+) error {
+	start, err := caseflow.NewClientHandler(flows, clientFlows, cat.Clients, maxRequestBytes, caseflow.WithCaseIDVar(clientFlowCaseIDVar))
+	if err != nil {
+		return fmt.Errorf("failed to build the client flow handler: %w", err)
+	}
 	mux.Handle("POST /api/v1/internal/cases/{caseId}/flows", withAuth(withScope(caseflow.ScopeFlowStart)(http.HandlerFunc(start.HandleStart))))
 
 	// ConsignmentRead is the read scope the portal's token already carries; the
@@ -38,4 +46,5 @@ func mountAgency(
 	cases := agency.NewCaseHandler(agency.NewCaseRepository(db), tasks, artifacts, cat.Roles)
 	mux.Handle("GET /api/v1/cases", withAuth(withScope(scopes.ConsignmentRead)(http.HandlerFunc(cases.HandleListCases))))
 	mux.Handle("GET /api/v1/cases/{id}", withAuth(withScope(scopes.ConsignmentRead)(http.HandlerFunc(cases.HandleGetCase))))
+	return nil
 }
