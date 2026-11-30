@@ -8,8 +8,8 @@ import (
 	"github.com/OpenNSW/core/artifact/adapter/workflowdef"
 )
 
-// View is one flow (top-level workflow) of a case as the API presents it: a consignment's,
-// or an agency case's in its admin view. An admin opens its engine status by WorkflowID.
+// View is one flow (top-level workflow) of a case as the API presents it: to the case's
+// owner, or in an admin view. An admin opens its engine status by WorkflowID.
 type View struct {
 	WorkflowID   string `json:"workflowId"`
 	TemplateID   string `json:"templateId"`

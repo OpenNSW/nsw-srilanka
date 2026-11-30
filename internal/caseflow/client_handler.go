@@ -40,7 +40,7 @@ type ClientStartRequest struct {
 	// CallbackToken is the opaque token the caller expects the decision back on. It names
 	// the caller's step, so the flow hands it back unchanged.
 	CallbackToken string `json:"callbackToken"`
-	// Attributes are values about the case, such as its trader company. A new flow stores
+	// Attributes are values about the case, such as its applicant's name. A new flow stores
 	// them in cases.attributes, and fills the columns flows.clients.caseColumns maps from
 	// them.
 	Attributes map[string]any `json:"attributes,omitempty"`
@@ -162,7 +162,7 @@ func caseInfo(attrs map[string]any, columns map[string]string) *CaseInfo {
 	}
 	info := &CaseInfo{Attributes: attrs}
 	// TODO: the name is one attribute copied as it is. Make it configurable from several,
-	// such as the trader company and the destination country.
+	// such as the applicant's name and the destination country.
 	if pointer, ok := columns[CaseColumnName]; ok {
 		if v, ok := jsonpointer.Get(attrs, pointer); ok {
 			if name, ok := v.(string); ok {
@@ -175,7 +175,7 @@ func caseInfo(attrs map[string]any, columns map[string]string) *CaseInfo {
 	return info
 }
 
-// clientVars seeds a client flow's variables under the names the agencies' workflows map
+// clientVars seeds a client flow's variables under the names client flows' workflows map
 // them by: taskId (the flow ID), taskCode (the workflow), consignmentId (the case), the
 // input as notification, and callbackToken when the caller sent one. A workflow that calls
 // back by it then fails on the missing variable at the start, not on an empty token.

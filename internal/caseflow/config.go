@@ -15,7 +15,7 @@ import (
 	"github.com/OpenNSW/core/platform/catalog"
 )
 
-// Config is the flows section of config.yaml: the workflows a caller outside this
+// Config is the flows section of the server config: the workflows a caller outside this
 // deployment's own code may start on a case, in one list per kind of caller. Code in this
 // deployment starts flows through StartFlow directly and needs no list.
 //
@@ -59,7 +59,7 @@ type ClientFlows struct {
 	OUHandle string `yaml:"ouHandle"`
 	// CaseColumns fills cases columns from the attributes a client sends with a flow: each
 	// key is a column (CaseColumnName is the only one), each value the JSON Pointer
-	// (RFC 6901) of a string in the attributes, such as "/traderCompany/name". The
+	// (RFC 6901) of a string in the attributes, such as "/applicant/name". The
 	// attributes themselves are stored whether or not anything maps them.
 	CaseColumns map[string]string `yaml:"caseColumns"`
 	Workflows   []ClientFlow      `yaml:"workflows"`
@@ -102,7 +102,7 @@ func (c Config) Validate(cat *catalog.Catalog) error {
 			return fmt.Errorf("clients.caseColumns names %q, which is not a case column it can fill (only %q)", column, CaseColumnName)
 		}
 		if !jsonpointer.Valid(pointer) {
-			return fmt.Errorf("clients.caseColumns.%s: %q is not a JSON Pointer to an attribute, such as /traderCompany/name", column, pointer)
+			return fmt.Errorf("clients.caseColumns.%s: %q is not a JSON Pointer to an attribute, such as /applicant/name", column, pointer)
 		}
 	}
 	seen = map[string]bool{}
