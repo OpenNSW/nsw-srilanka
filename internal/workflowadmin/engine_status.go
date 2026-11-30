@@ -13,9 +13,8 @@ import (
 )
 
 // EngineNodeDTO is a presentational view of one DAG node's raw engine state, as
-// tracked by the workflow engine itself (workflow.NodeInfo) — distinct from
-// WorkflowNodeResponseDTO, which is derived from the task store and reflects
-// business/task semantics instead.
+// tracked by the workflow engine itself (workflow.NodeInfo), not the view of
+// its tasks that a host derives from the task store.
 //
 // TODO: ID, LastError, ParkCategory, InputMapping, OutputMapping, CreatedAt, UpdatedAt,
 // ChildWorkflowIDs and CachedTaskResult are plain copies of workflow.NodeInfo fields; revisit
