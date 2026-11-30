@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	nswaudit "github.com/OpenNSW/core/platform/audit"
+	"github.com/OpenNSW/core/platform/audit"
 	workflow "github.com/OpenNSW/core/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -30,7 +30,7 @@ func TestWorkflowEngineStatus_AuditCaseID(t *testing.T) {
 			wm.On("GetStatus", mock.Anything, "auxiliary--child").Return(&workflow.WorkflowInstance{
 				ID: "auxiliary--child", WorkflowVariables: tc.variables,
 			}, nil).Once()
-			client, capture := nswaudit.NewWithCapture()
+			client, capture := audit.NewWithCapture()
 			router := NewHandler(svc, nil, client, testMaxRequestBytes)
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			req.SetPathValue("id", "auxiliary--child")
@@ -42,10 +42,10 @@ func TestWorkflowEngineStatus_AuditCaseID(t *testing.T) {
 			records := capture.Records()
 			require.Len(t, records, 1)
 			assert.Equal(t, tc.wantID, records[0].TargetID)
-			assert.Equal(t, nswaudit.TargetConsignment, records[0].TargetType)
+			assert.Equal(t, audit.TargetConsignment, records[0].TargetType)
 			assert.Equal(t, "auxiliary--child", records[0].Metadata["workflowId"])
 			assert.Equal(t, "engine-status", records[0].Metadata["view"])
-			assert.Equal(t, nswaudit.StatusSuccess, records[0].Status)
+			assert.Equal(t, audit.StatusSuccess, records[0].Status)
 			if tc.wantID == "" {
 				assert.NotEmpty(t, records[0].Metadata["targetResolutionError"])
 			}
@@ -99,7 +99,7 @@ func TestWorkflowActions_AuditCaseID(t *testing.T) {
 						wm.On("ResolveAdminIntervention", mock.Anything, resolveTestWorkflowID, "", mock.Anything).Return(nil).Once()
 					}
 				}
-				client, capture := nswaudit.NewWithCapture()
+				client, capture := audit.NewWithCapture()
 				router := NewHandler(svc, nil, client, testMaxRequestBytes)
 				body := `{"action":"RETRY","reason":"repair"}`
 				if route.forcePark {
@@ -108,9 +108,9 @@ func TestWorkflowActions_AuditCaseID(t *testing.T) {
 				req := newResolveRequest(body)
 				w := httptest.NewRecorder()
 				route.handler(router)(w, req)
-				wantCode, wantStatus := http.StatusNoContent, nswaudit.StatusSuccess
+				wantCode, wantStatus := http.StatusNoContent, audit.StatusSuccess
 				if tc.fail {
-					wantCode, wantStatus = http.StatusConflict, nswaudit.StatusFailure
+					wantCode, wantStatus = http.StatusConflict, audit.StatusFailure
 				}
 				require.Equal(t, wantCode, w.Code)
 				records := capture.Records()
@@ -136,7 +136,7 @@ func TestTaskWorkflowEngineStatus_DoesNotUseFlowAuditLookup(t *testing.T) {
 	require.NoError(t, svc.RegisterWorkflowManager(rootWM))
 	require.NoError(t, svc.RegisterTaskWorkflowManager(taskWM))
 	taskWM.On("GetStatus", mock.Anything, "task-wf-1").Return(&workflow.WorkflowInstance{ID: "task-wf-1"}, nil).Once()
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	router := NewHandler(svc, nil, client, testMaxRequestBytes)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.SetPathValue("id", "task-wf-1")
@@ -146,7 +146,7 @@ func TestTaskWorkflowEngineStatus_DoesNotUseFlowAuditLookup(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	records := capture.Records()
 	require.Len(t, records, 1)
-	assert.Equal(t, nswaudit.TargetConsignment, records[0].TargetType)
+	assert.Equal(t, audit.TargetConsignment, records[0].TargetType)
 	assert.Equal(t, "task-workflow-engine-status", records[0].Metadata["view"])
 	rootWM.AssertNotCalled(t, "GetStatus", mock.Anything, mock.Anything)
 	taskWM.AssertExpectations(t)

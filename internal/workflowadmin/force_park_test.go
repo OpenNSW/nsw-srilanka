@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/OpenNSW/core/httputil"
-	nswaudit "github.com/OpenNSW/core/platform/audit"
+	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/taskflow/orchestrator"
 	workflow "github.com/OpenNSW/core/workflow"
 )
@@ -257,7 +257,7 @@ func TestRouter_HandleForcePark_MapsResults(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(route.name+"/"+tt.name, func(t *testing.T) {
 				svc, mockWM, calls := forceParkFixture(t, route, nil)
-				client, _ := nswaudit.NewWithCapture()
+				client, _ := audit.NewWithCapture()
 				r := NewHandler(svc, nil, client, testMaxRequestBytes)
 				mockWM.On("GetStatus", mock.Anything, resolveTestWorkflowID).Return(tt.instance, tt.statusErr)
 				expectPark(mockWM, calls, tt.parkErr)
@@ -280,7 +280,7 @@ func TestRouter_HandleForcePark_LimitsBody(t *testing.T) {
 	body := `{"reason":"   "}`
 	for _, route := range forceParkRoutes {
 		t.Run(route.name+"/over the limit", func(t *testing.T) {
-			client, _ := nswaudit.NewWithCapture()
+			client, _ := audit.NewWithCapture()
 			r := NewHandler(newTestService(nil), nil, client, int64(len(body))-1)
 
 			w := httptest.NewRecorder()
@@ -290,7 +290,7 @@ func TestRouter_HandleForcePark_LimitsBody(t *testing.T) {
 			assert.Contains(t, w.Body.String(), httputil.MsgBodyTooLarge)
 		})
 		t.Run(route.name+"/at the limit", func(t *testing.T) {
-			client, _ := nswaudit.NewWithCapture()
+			client, _ := audit.NewWithCapture()
 			r := NewHandler(newTestService(nil), nil, client, int64(len(body)))
 
 			w := httptest.NewRecorder()
@@ -319,7 +319,7 @@ func TestRouter_HandleForcePark_RejectsInvalidRequest(t *testing.T) {
 	for _, route := range forceParkRoutes {
 		for _, tt := range tests {
 			t.Run(route.name+"/"+tt.name, func(t *testing.T) {
-				client, _ := nswaudit.NewWithCapture()
+				client, _ := audit.NewWithCapture()
 				r := NewHandler(newTestService(nil), nil, client, testMaxRequestBytes)
 				req := newForceParkRequest(tt.body)
 				req.SetPathValue("stepId", tt.stepID)

@@ -18,7 +18,7 @@ import (
 	"github.com/OpenNSW/core/taskflow/store"
 	"github.com/stretchr/testify/mock"
 
-	nswaudit "github.com/OpenNSW/core/platform/audit"
+	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
 )
@@ -213,7 +213,7 @@ func TestHandler_HandleGetCase(t *testing.T) {
 	// The request context carries the auth principal, unlike the CaseService-level tests above.
 	taskStore.On("GetTasks", mock.Anything, store.TaskFilter{CaseID: "C1"}).Return([]store.TaskRecord(nil))
 	cases := NewCaseService(db, taskStore, fakeFlows{}, emptyArtifactSet(t))
-	client, capture := nswaudit.NewWithCapture()
+	client, capture := audit.NewWithCapture()
 	h := NewHandler(&Service{}, cases, client, testMaxRequestBytes)
 
 	rec := httptest.NewRecorder()

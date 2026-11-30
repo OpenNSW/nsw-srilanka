@@ -11,7 +11,7 @@ import (
 	"github.com/OpenNSW/core/taskflow/store"
 	workflow "github.com/OpenNSW/core/workflow"
 
-	nswaudit "github.com/OpenNSW/core/platform/audit"
+	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
 )
 
@@ -38,14 +38,14 @@ var validAdminActions = map[string]workflow.AdminResolutionAction{
 type Handler struct {
 	svc   *Service
 	cases *CaseService
-	audit nswaudit.Auditor
+	audit audit.Auditor
 	// maxRequestBytes caps a resolve or force-park request body.
 	maxRequestBytes int64
 }
 
 // NewHandler creates a Handler. A nil auditor records nothing. maxRequestBytes caps a
 // resolve or force-park request body.
-func NewHandler(svc *Service, cases *CaseService, auditor nswaudit.Auditor, maxRequestBytes int64) *Handler {
+func NewHandler(svc *Service, cases *CaseService, auditor audit.Auditor, maxRequestBytes int64) *Handler {
 	return &Handler{svc: svc, cases: cases, audit: auditor, maxRequestBytes: maxRequestBytes}
 }
 
@@ -76,7 +76,7 @@ func (h *Handler) HandleGetCase(w http.ResponseWriter, r *http.Request) {
 		httputil.InternalServerError(w, r, "failed to retrieve case", err)
 		return
 	}
-	h.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionRead, id, false, map[string]any{"view": "admin-case"}))
+	h.auditEvent(ctx, audit.ConsignmentEvent(audit.ActionRead, id, false, map[string]any{"view": "admin-case"}))
 	httputil.JSON(w, http.StatusOK, detail)
 }
 
@@ -135,7 +135,7 @@ func (h *Handler) handleEngineStatus(
 		return
 	}
 
-	event := nswaudit.ConsignmentEvent(nswaudit.ActionRead, id, false, map[string]any{"view": view})
+	event := audit.ConsignmentEvent(audit.ActionRead, id, false, map[string]any{"view": view})
 	if flowAudit {
 		caseID, _ := status.GlobalVariables[workflow.VarCaseID].(string)
 		h.auditFlowEventWithCaseID(ctx, event, caseID)
@@ -186,7 +186,7 @@ func (h *Handler) handleResolveAdminIntervention(
 	w http.ResponseWriter, r *http.Request,
 	view string,
 	resolve func(ctx context.Context, workflowID string, sig workflow.AdminResolutionSignal) (nodeID string, err error),
-	recordAudit func(context.Context, nswaudit.Event),
+	recordAudit func(context.Context, audit.Event),
 ) {
 	ctx := r.Context()
 	if _, ok := authn.FromContext(ctx); !ok {
@@ -222,7 +222,7 @@ func (h *Handler) handleResolveAdminIntervention(
 	}
 
 	auditFail := func(errMsg string) {
-		recordAudit(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, workflowID, true, map[string]any{
+		recordAudit(ctx, audit.ConsignmentEvent(audit.ActionUpdate, workflowID, true, map[string]any{
 			"view":   view,
 			"stepId": stepID,
 			"action": req.Action,
@@ -255,7 +255,7 @@ func (h *Handler) handleResolveAdminIntervention(
 		return
 	}
 
-	recordAudit(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, workflowID, false, map[string]any{
+	recordAudit(ctx, audit.ConsignmentEvent(audit.ActionUpdate, workflowID, false, map[string]any{
 		"view":   view,
 		"stepId": stepID,
 		"nodeId": nodeID,
@@ -297,7 +297,7 @@ func (h *Handler) handleForcePark(
 	w http.ResponseWriter, r *http.Request,
 	view string,
 	forcePark func(ctx context.Context, workflowID, stepID, reason string) (nodeID string, err error),
-	recordAudit func(context.Context, nswaudit.Event),
+	recordAudit func(context.Context, audit.Event),
 ) {
 	ctx := r.Context()
 	if _, ok := authn.FromContext(ctx); !ok {
@@ -326,7 +326,7 @@ func (h *Handler) handleForcePark(
 	}
 
 	auditFail := func(errMsg string) {
-		recordAudit(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, workflowID, true, map[string]any{
+		recordAudit(ctx, audit.ConsignmentEvent(audit.ActionUpdate, workflowID, true, map[string]any{
 			"view":   view,
 			"stepId": stepID,
 			"error":  errMsg,
@@ -352,7 +352,7 @@ func (h *Handler) handleForcePark(
 		return
 	}
 
-	recordAudit(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, workflowID, false, map[string]any{
+	recordAudit(ctx, audit.ConsignmentEvent(audit.ActionUpdate, workflowID, false, map[string]any{
 		"view":   view,
 		"stepId": stepID,
 		"nodeId": nodeID,
@@ -364,7 +364,7 @@ func (h *Handler) handleForcePark(
 // auditTaskWorkflowEvent resolves a task workflow's case from its persisted task record.
 // Task-workflow variables do not reliably carry the case ID. A missing record leaves
 // the target empty while retaining the workflow ID and the operation's original result.
-func (h *Handler) auditTaskWorkflowEvent(ctx context.Context, e nswaudit.Event) {
+func (h *Handler) auditTaskWorkflowEvent(ctx context.Context, e audit.Event) {
 	if h.audit == nil {
 		return
 	}
@@ -384,7 +384,7 @@ func (h *Handler) auditTaskWorkflowEvent(ctx context.Context, e nswaudit.Event) 
 // auditFlowEvent resolves the case for a flow/child-workflow mutation audit. The extra
 // status read is best-effort: the mutation's result must survive a lookup failure or a
 // workflow that has already closed. Engine-status reads reuse their existing snapshot instead.
-func (h *Handler) auditFlowEvent(ctx context.Context, e nswaudit.Event) {
+func (h *Handler) auditFlowEvent(ctx context.Context, e audit.Event) {
 	if h.audit == nil {
 		return
 	}
@@ -399,7 +399,7 @@ func (h *Handler) auditFlowEvent(ctx context.Context, e nswaudit.Event) {
 
 // auditFlowEventWithCaseID keeps a flow or task-workflow address in metadata and targets the case.
 // An unknown case stays empty rather than being mislabeled with a flow/child-workflow ID.
-func (h *Handler) auditFlowEventWithCaseID(ctx context.Context, e nswaudit.Event, caseID string) {
+func (h *Handler) auditFlowEventWithCaseID(ctx context.Context, e audit.Event, caseID string) {
 	if h.audit == nil {
 		return
 	}
@@ -416,7 +416,7 @@ func (h *Handler) auditFlowEventWithCaseID(ctx context.Context, e nswaudit.Event
 	h.auditEvent(ctx, e)
 }
 
-func (h *Handler) auditEvent(ctx context.Context, e nswaudit.Event) {
+func (h *Handler) auditEvent(ctx context.Context, e audit.Event) {
 	if h.audit != nil {
 		h.audit.Audit(ctx, e)
 	}
