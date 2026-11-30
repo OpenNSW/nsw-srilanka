@@ -30,6 +30,9 @@ const en = {
       consignments: 'Consignments',
       cases: 'Cases',
       verifiedDocs: 'Verified Docs',
+      dashboard: 'Dashboard',
+      consignmentSearch: 'Consignment search',
+      caseSearch: 'Case search',
     },
 
     cases: {

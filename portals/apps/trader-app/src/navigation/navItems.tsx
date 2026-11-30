@@ -1,4 +1,4 @@
-import { DashboardIcon } from '@radix-ui/react-icons'
+import { DashboardIcon, MagnifyingGlassIcon } from '@radix-ui/react-icons'
 import type { ReactNode } from 'react'
 import type { ParseKeysWithoutVariables } from 'i18next'
 import { isAgencyMode } from '@/features/case/mode'
@@ -9,6 +9,9 @@ export interface NavItem {
   labelKey: ParseKeysWithoutVariables
   route: AppRoute
   icon: ReactNode
+  // Active only on the route's own path, not on the paths under it: the admin dashboard
+  // (/admin) isn't active on the search tab or the debugger.
+  exact?: boolean
 }
 
 export interface NavGroup {
@@ -32,6 +35,17 @@ export const NAV_STRUCTURE: NavItemOrGroup[] = [
     route: APP_ROUTES.consignments,
     icon: <DashboardIcon className="w-4 h-4" />,
   },
+  {
+    labelKey: 'nav.dashboard',
+    route: APP_ROUTES.admin,
+    icon: <DashboardIcon className="w-4 h-4" />,
+    exact: true,
+  },
+  {
+    labelKey: isAgencyMode ? 'nav.caseSearch' : 'nav.consignmentSearch',
+    route: APP_ROUTES.adminSearch,
+    icon: <MagnifyingGlassIcon className="w-4 h-4" />,
+  },
 ]
 
 // The destinations in structure whose route's ability can permits. A group
@@ -54,8 +68,7 @@ export function firstPermittedPath(structure: NavItemOrGroup[], can: (ability: A
 
 // Where / sends a signed-in user: an admin always lands on the admin dashboard,
 // even with other abilities too; anyone else on the first destination they may
-// open. Null when there is none. The dashboard isn't a nav destination: login is
-// the way in.
+// open. Null when there is none.
 export function homePath(structure: NavItemOrGroup[], can: (ability: Ability) => boolean): string | null {
   if (can(APP_ROUTES.admin.ability)) return APP_ROUTES.admin.path
   return firstPermittedPath(structure, can)

@@ -59,7 +59,7 @@ export function AdminConsignmentEngineStatusScreen() {
             }
             actions={
               <Button variant="soft" color="gray" asChild>
-                <Link to={ROUTES.ADMIN}>
+                <Link to={ROUTES.ADMIN_SEARCH}>
                   <ArrowLeftIcon />
                   {BACK_LABEL}
                 </Link>
@@ -82,7 +82,7 @@ export function AdminConsignmentEngineStatusScreen() {
     <div className="p-4 md:p-6">
       <div className="mb-4">
         <Button variant="ghost" color="gray" asChild>
-          <Link to={ROUTES.ADMIN}>
+          <Link to={ROUTES.ADMIN_SEARCH}>
             <ArrowLeftIcon />
             {BACK_LABEL}
           </Link>

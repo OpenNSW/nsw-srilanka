@@ -17,11 +17,17 @@ const granting =
     granted.includes(ability)
 
 describe('the nav in an agency', () => {
-  it('leaves the admin dashboard out of the nav, even for an admin', () => {
-    const paths = permittedNav(NAV_STRUCTURE, granting('consignment.view', 'admin.view')).flatMap((item) =>
-      isNavGroup(item) ? item.items.map((child) => child.route.path) : [item.route.path],
+  const labels = (can: (ability: Ability) => boolean) =>
+    permittedNav(NAV_STRUCTURE, can).flatMap((item) =>
+      isNavGroup(item) ? item.items.map((child) => child.labelKey) : [item.labelKey],
     )
-    expect(paths).toEqual(['/cases'])
+
+  it('gives an admin the Dashboard and Case search tabs', () => {
+    expect(labels(granting('admin.view'))).toEqual(['nav.dashboard', 'nav.caseSearch'])
+  })
+
+  it('gives an officer neither admin tab', () => {
+    expect(labels(granting('consignment.view'))).toEqual(['nav.cases'])
   })
 
   it('sends an admin to the admin dashboard and anyone else to the cases', () => {

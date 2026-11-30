@@ -11,6 +11,7 @@ import { isAgencyMode } from '@/features/case/mode'
 import { AdminConsignmentEngineStatusScreen } from '@/features/admin/screens/AdminConsignmentEngineStatusScreen.tsx'
 import { AdminConsignmentDetailScreen } from '@/features/admin/screens/AdminConsignmentDetailScreen.tsx'
 import { AdminDashboardScreen } from '@/features/admin/screens/AdminDashboardScreen.tsx'
+import { AdminSearchScreen } from '@/features/admin/screens/AdminSearchScreen.tsx'
 import { useAuth } from 'react-oidc-context'
 import { LoginScreen } from './screens/LoginScreen.tsx'
 import { ProfileProvider } from './services/ProfileContext'
@@ -121,7 +122,11 @@ function App() {
             )}
           />
           <Route path={APP_ROUTES.admin.path} element={restrictTo(APP_ROUTES.admin, <AdminDashboardScreen />)} />
-          {/* Internal ops view, opened from the admin dashboard's search — see AdminConsignmentEngineStatusScreen. */}
+          <Route
+            path={APP_ROUTES.adminSearch.path}
+            element={restrictTo(APP_ROUTES.adminSearch, <AdminSearchScreen />)}
+          />
+          {/* Internal ops view, opened from the admin search — see AdminConsignmentEngineStatusScreen. */}
           <Route
             path={APP_ROUTES.adminConsignment.path}
             element={restrictTo(APP_ROUTES.adminConsignment, <AdminConsignmentEngineStatusScreen />)}

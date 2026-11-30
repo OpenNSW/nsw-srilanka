@@ -68,10 +68,18 @@ describe('homePath', () => {
 })
 
 describe('NAV_STRUCTURE', () => {
-  it('leaves the admin dashboard out of the nav, even for an admin', () => {
-    const paths = permittedNav(NAV_STRUCTURE, granting('consignment.view', 'admin.view')).flatMap((item) =>
-      isNavGroup(item) ? item.items.map((child) => child.route.path) : [item.route.path],
+  const labels = (can: (ability: Ability) => boolean) =>
+    permittedNav(NAV_STRUCTURE, can).flatMap((item) =>
+      isNavGroup(item) ? item.items.map((child) => child.labelKey) : [item.labelKey],
     )
-    expect(paths).toEqual(['/consignments'])
+
+  it('gives an admin the Dashboard and Consignment search tabs', () => {
+    expect(labels(granting('admin.view'))).toEqual(['nav.dashboard', 'nav.consignmentSearch'])
+    const admin = permittedNav(NAV_STRUCTURE, granting('admin.view')) as NavItem[]
+    expect(admin.map((item) => item.route.path)).toEqual(['/admin', '/admin/search'])
+  })
+
+  it('gives a trader neither admin tab', () => {
+    expect(labels(granting('consignment.view', 'task.view'))).toEqual(['nav.consignments'])
   })
 })

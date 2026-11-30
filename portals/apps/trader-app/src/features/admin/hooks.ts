@@ -1,7 +1,11 @@
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ROUTES } from '@/constants'
 import { useMutation } from '@/hooks/useMutation'
 import { useQuery, type UseQueryResult } from '@/hooks/useQuery'
 import { isAgencyMode } from '@/features/case/mode'
 import type { FetchError } from '@/features/admin/components/engine/shared'
+import type { SearchStatus } from '@/features/admin/components/search/ConsignmentSearchCard'
 import {
   forceParkNode,
   getCaseForAdmin,
@@ -114,4 +118,62 @@ export interface UseAdminConsignmentLookupResult {
 export function useAdminConsignmentLookup(): UseAdminConsignmentLookupResult {
   const { mutate, isPending } = useMutation((id: string) => fetchAdminDetail(id))
   return { lookup: mutate, isPending }
+}
+
+export interface UseAdminIdSearchResult {
+  // Looks the ID up (trimmed) and opens its debugger when it exists.
+  search: (id: string) => void
+  // Looks the last searched ID up again.
+  retry: () => void
+  // Back to idle, for when the ID is edited.
+  reset: () => void
+  status: SearchStatus
+  isPending: boolean
+}
+
+// The admin ID search, shared by the search screen and the dashboard's quick-find card. A search
+// looks the ID up first, so a missing ID or a failed lookup is reported where it was typed; a
+// found one opens the debugger, at /admin/consignments/{id} in TNSW or /admin/cases/{id} in an
+// agency.
+export function useAdminIdSearch(): UseAdminIdSearchResult {
+  const navigate = useNavigate()
+  const { lookup, isPending } = useAdminConsignmentLookup()
+  const [status, setStatus] = useState<SearchStatus>('idle')
+  const lastIdRef = useRef('')
+  // Set while a lookup runs, so a second submit before the re-render can't start another.
+  const inFlightRef = useRef(false)
+  // False once the screen unmounts, so a lookup that settles later leaves it alone.
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  async function run(id: string) {
+    if (inFlightRef.current) return
+    inFlightRef.current = true
+    lastIdRef.current = id
+    setStatus('idle')
+    try {
+      const found = await lookup(id)
+      if (!mountedRef.current) return
+      // Encoded so an ID like "a/b" can't open another route.
+      if (found) void navigate(ROUTES.ADMIN_CONSIGNMENT(encodeURIComponent(id)))
+      else setStatus('notFound')
+    } catch {
+      if (mountedRef.current) setStatus('error')
+    } finally {
+      inFlightRef.current = false
+    }
+  }
+
+  return {
+    search: (id) => void run(id.trim()),
+    retry: () => void run(lastIdRef.current),
+    reset: () => setStatus('idle'),
+    status,
+    isPending,
+  }
 }

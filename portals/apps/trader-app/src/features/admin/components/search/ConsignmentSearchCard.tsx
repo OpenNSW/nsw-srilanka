@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useId, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { Button, Callout, Text, TextField } from '@radix-ui/themes'
 import { ExclamationTriangleIcon, MagnifyingGlassIcon } from '@radix-ui/react-icons'
 
@@ -23,6 +23,8 @@ interface ConsignmentSearchCardProps {
   onRetry?: () => void
   // Called when the ID is edited, so the screen can clear a not-found message.
   onChange?: () => void
+  // Shown at the foot of the card, such as the dashboard's link to the search tab.
+  footer?: ReactNode
 }
 
 // A single exact-match ID lookup. Admins can't browse consignments or cases: every lookup
@@ -34,6 +36,7 @@ export function ConsignmentSearchCard({
   status = 'idle',
   onRetry,
   onChange,
+  footer,
 }: ConsignmentSearchCardProps) {
   const [value, setValue] = useState('')
   const inputId = useId()
@@ -117,6 +120,8 @@ export function ConsignmentSearchCard({
           </div>
         </Callout.Root>
       )}
+
+      {footer}
     </div>
   )
 }
