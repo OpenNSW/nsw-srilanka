@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   useAdminConsignment,
   useAdminConsignmentLookup,
+  useDashboardAttention,
   useDashboardSummary,
   useEngineStatus,
   useForcePark,
@@ -12,12 +13,18 @@ import {
   forceParkNode,
   getCaseForAdmin,
   getConsignmentForAdmin,
+  getDashboardAttention,
   getDashboardSummary,
   getTaskWorkflowEngineStatus,
   getWorkflowEngineStatus,
   resolveAdminIntervention,
 } from '@/features/admin/service'
-import type { AdminConsignmentDetail, DashboardSummary, EngineStatus } from '@/features/admin/types'
+import type {
+  AdminConsignmentDetail,
+  DashboardAttentionPage,
+  DashboardSummary,
+  EngineStatus,
+} from '@/features/admin/types'
 
 // config.js sets this in the app; @/constants reads it as it loads.
 vi.hoisted(() => {
@@ -32,6 +39,7 @@ vi.mock('@/features/admin/service', () => ({
   forceParkNode: vi.fn(),
   resolveAdminIntervention: vi.fn(),
   getDashboardSummary: vi.fn(),
+  getDashboardAttention: vi.fn(),
 }))
 
 const mockGetConsignment = vi.mocked(getConsignmentForAdmin)
@@ -408,5 +416,44 @@ describe('useDashboardSummary', () => {
     await waitFor(() => expect(result.current.error).toBe(true))
     expect(result.current.isFetching).toBe(false)
     expect(result.current.fetchedAt).toBe(fetchedAt)
+  })
+})
+
+describe('useDashboardAttention', () => {
+  const page = (offset: number, total: number): DashboardAttentionPage => ({ items: [], total, offset, limit: 10 })
+
+  it('loads a page of 10 at its offset', async () => {
+    vi.mocked(getDashboardAttention).mockResolvedValue(page(20, 25))
+    const { result } = renderHook(() => useDashboardAttention(2))
+    expect(result.current.loading).toBe(true)
+
+    await waitFor(() => expect(result.current.page).toEqual(page(20, 25)))
+    expect(getDashboardAttention).toHaveBeenCalledWith({ offset: 20, limit: 10 }, expect.any(AbortSignal))
+  })
+
+  it('keeps the page on screen while the next one loads', async () => {
+    vi.mocked(getDashboardAttention).mockResolvedValueOnce(page(0, 25))
+    let resolveNext!: (value: DashboardAttentionPage) => void
+    const next = new Promise<DashboardAttentionPage>((r) => (resolveNext = r))
+    vi.mocked(getDashboardAttention).mockReturnValueOnce(next)
+    const { result, rerender } = renderHook(({ n }) => useDashboardAttention(n), { initialProps: { n: 0 } })
+    await waitFor(() => expect(result.current.page).toEqual(page(0, 25)))
+
+    rerender({ n: 1 })
+    expect(result.current.page).toEqual(page(0, 25))
+    expect(result.current.loading).toBe(false)
+    expect(result.current.isFetching).toBe(true)
+
+    await act(async () => {
+      resolveNext(page(10, 25))
+      await next
+    })
+    expect(result.current.page).toEqual(page(10, 25))
+  })
+
+  it('reports a failure', async () => {
+    vi.mocked(getDashboardAttention).mockRejectedValue(new Error('server down'))
+    const { result } = renderHook(() => useDashboardAttention(0))
+    await waitFor(() => expect(result.current.error).toBe(true))
   })
 })

@@ -1,4 +1,5 @@
 import type { ConsignmentDetail } from '@/features/consignment/types'
+import type { PaginatedResponse } from '@/services/types/common'
 
 // Raw engine state as reported by the workflow manager (see
 // OpenNSW/core workflow.NodeInfo / workflow.WorkflowInstance) — distinct from
@@ -145,3 +146,27 @@ export interface DashboardSummary {
   createdToday: DashboardCreatedToday
   inProgress: DashboardInProgress
 }
+
+// Why an item is on the needs-attention list: a task parked for an admin; a task whose workflow
+// failed while on hold (an admin aborted it), so it can't be resumed; or (TNSW only) an
+// in-progress consignment whose latest CusDec or cargo dispatch note ASYCUDA rejected.
+export type AttentionReason = 'ON_HOLD' | 'TASK_FAILED' | 'ASYCUDA_REJECTED'
+
+// One row of the dashboard's needs-attention list.
+export interface AttentionItem {
+  reason: AttentionReason
+  caseId: string
+  // The task on hold or failed; absent for an ASYCUDA rejection.
+  taskId?: string
+  // The task's title, or the ASYCUDA document that was rejected.
+  taskName: string
+  // The agency the task belongs to ("NPQS", "Customs"); absent in an agency, where every task is
+  // its own.
+  agency?: string
+  // When the item started waiting (RFC 3339).
+  since: string
+}
+
+// GET /api/v1/admin/dashboard/attention: a page of the list, newest first; total is
+// the whole list's size.
+export type DashboardAttentionPage = PaginatedResponse<AttentionItem>
