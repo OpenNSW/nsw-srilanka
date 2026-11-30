@@ -406,7 +406,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	if agencyMode {
 		dashboardRoles = slices.Sorted(maps.Keys(globalCatalog.Roles))
 	}
-	dashboard := workflowadmin.NewDashboardHandler(workflowadmin.NewDashboardService(db, artifacts, agencyMode, dashboardRoles))
+	dashboard := workflowadmin.NewDashboardHandler(workflowadmin.NewDashboardService(db, artifacts, task.Runner, agencyMode, dashboardRoles))
 
 	// -------------------------------------------------------------------
 	// Stage 6: Identity Provider (IDP) Authentication Manager

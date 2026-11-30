@@ -191,11 +191,17 @@ paths:
     get:
       summary: "[Admin] Dashboard needs-attention list"
       description: |
-        What an admin should look at, on-hold tasks first, then oldest
-        first: tasks parked ON_HOLD and, in TNSW only, in-progress cases
+        What an admin should look at, newest first (by `since`), so new
+        consignments are on top: tasks parked ON_HOLD and, in TNSW only, in-progress cases
         whose latest CusDec or dispatch note for a workflow ASYCUDA
         rejected (FAILED). A resubmission clears a rejection. In agency
         mode it lists the agency's own tasks only, with no `agency`.
+
+        A task on hold whose task workflow the engine reports failed (an
+        admin aborted its park) is listed with reason `TASK_FAILED`
+        instead of `ON_HOLD`: it can't be resumed. Only the page's tasks
+        are read from the engine, so `total` counts them either way, and a
+        task whose workflow can't be read is listed as `ON_HOLD`.
 
         Returns IDs and task names only, so no per-consignment audit event
         is recorded. Served in both modes. Requires scope
@@ -872,12 +878,17 @@ components:
       properties:
         reason:
           type: string
-          enum: [ON_HOLD, ASYCUDA_REJECTED]
+          enum: [ON_HOLD, TASK_FAILED, ASYCUDA_REJECTED]
+          description: >-
+            ON_HOLD: a task parked for an admin. TASK_FAILED: a task on hold
+            whose task workflow has failed, so it can't be resumed.
+            ASYCUDA_REJECTED: the case's latest CusDec or dispatch note was
+            rejected (TNSW only).
         caseId:
           type: string
         taskId:
           type: string
-          description: The task on hold; absent for an ASYCUDA rejection.
+          description: The task on hold or failed; absent for an ASYCUDA rejection.
         taskName:
           type: string
           description: >-
