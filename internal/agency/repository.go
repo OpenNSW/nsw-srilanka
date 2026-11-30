@@ -2,10 +2,11 @@ package agency
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
-
-	"gorm.io/gorm"
 )
 
 // ErrCaseNotFound is returned when no cases row exists for an id, or the caller owns none.
@@ -13,11 +14,11 @@ var ErrCaseNotFound = errors.New("case not found")
 
 // Case is one row of the generic cases table.
 type Case struct {
-	ID        string    `gorm:"column:id"`
-	Name      *string   `gorm:"column:name"`
-	State     string    `gorm:"column:state"`
-	CreatedAt time.Time `gorm:"column:created_at"`
-	UpdatedAt time.Time `gorm:"column:updated_at"`
+	ID        string
+	Name      *string
+	State     string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // Owner is who reads a case: an OU, by its handle, in any of a set of catalog roles. A
@@ -36,38 +37,65 @@ type CaseRepository interface {
 }
 
 type repository struct {
-	db *gorm.DB
+	db *sql.DB
 }
 
-// NewCaseRepository creates a CaseRepository on the app's shared *gorm.DB.
-func NewCaseRepository(db *gorm.DB) CaseRepository {
+// NewCaseRepository creates a CaseRepository on the app's shared *sql.DB.
+func NewCaseRepository(db *sql.DB) CaseRepository {
 	return &repository{db: db}
 }
 
-// owned is the condition that the case in cases is the owner's.
-const owned = `EXISTS (
+// owned returns the condition that the case in cases is owner's, and its arguments: the
+// OU handle, then each role, in placeholders numbered from first. Its text holds only
+// placeholders, so a query may join it in; every value is bound.
+func owned(first int, owner Owner) (string, []any) {
+	args := make([]any, 0, 1+len(owner.Roles))
+	args = append(args, owner.OUHandle)
+	roles := make([]string, len(owner.Roles))
+	for i, role := range owner.Roles {
+		roles[i] = fmt.Sprintf("$%d", first+1+i)
+		args = append(args, role)
+	}
+	return fmt.Sprintf(`EXISTS (
 	SELECT 1 FROM case_parties
 	WHERE case_parties.case_id = cases.id AND case_parties.party_type = 'ou'
-	AND case_parties.party_id = ? AND case_parties.role IN ?
-)`
+	AND case_parties.party_id = $%d AND case_parties.role IN (%s)
+)`, first, strings.Join(roles, ",")), args
+}
 
 func (r *repository) ListCases(ctx context.Context, owner Owner, offset, limit int) ([]Case, int64, error) {
 	if owner.OUHandle == "" || len(owner.Roles) == 0 {
 		return []Case{}, 0, nil
 	}
+	cond, args := owned(1, owner)
 	var total int64
-	if err := r.db.WithContext(ctx).Raw(`SELECT count(*) FROM cases WHERE `+owned, owner.OUHandle, owner.Roles).Scan(&total).Error; err != nil {
+	countQuery := `SELECT count(*) FROM cases WHERE ` + cond //nolint:gosec // G202: owned's text holds only placeholders.
+	if err := r.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
+	page := fmt.Sprintf("OFFSET $%d LIMIT $%d", len(args)+1, len(args)+2)
+	//nolint:gosec // G202: owned's and page's texts hold only placeholders.
 	q := `
 		SELECT id, name, state, created_at, updated_at
 		FROM cases
-		WHERE ` + owned + `
+		WHERE ` + cond + `
 		ORDER BY created_at DESC
-		OFFSET ? LIMIT ?
+		` + page + `
 	`
-	var cases []Case
-	if err := r.db.WithContext(ctx).Raw(q, owner.OUHandle, owner.Roles, offset, limit).Scan(&cases).Error; err != nil {
+	rows, err := r.db.QueryContext(ctx, q, append(args, offset, limit)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	cases := []Case{}
+	for rows.Next() {
+		var c Case
+		if err := rows.Scan(&c.ID, &c.Name, &c.State, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, 0, err
+		}
+		cases = append(cases, c)
+	}
+	if err := rows.Err(); err != nil {
 		return nil, 0, err
 	}
 	return cases, total, nil
@@ -77,14 +105,16 @@ func (r *repository) GetCase(ctx context.Context, owner Owner, id string) (*Case
 	if owner.OUHandle == "" || len(owner.Roles) == 0 {
 		return nil, ErrCaseNotFound
 	}
-	q := `SELECT id, name, state, created_at, updated_at FROM cases WHERE id = ? AND ` + owned
+	cond, args := owned(2, owner)
+	q := `SELECT id, name, state, created_at, updated_at FROM cases WHERE id = $1 AND ` + cond //nolint:gosec // G202: owned's text holds only placeholders.
 	var c Case
-	result := r.db.WithContext(ctx).Raw(q, id, owner.OUHandle, owner.Roles).Scan(&c)
-	if result.Error != nil {
-		return nil, result.Error
-	}
-	if result.RowsAffected == 0 {
+	err := r.db.QueryRowContext(ctx, q, append([]any{id}, args...)...).
+		Scan(&c.ID, &c.Name, &c.State, &c.CreatedAt, &c.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrCaseNotFound
+	}
+	if err != nil {
+		return nil, err
 	}
 	return &c, nil
 }
