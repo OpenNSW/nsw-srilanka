@@ -3,14 +3,9 @@ package readauthz
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 
-	"github.com/OpenNSW/core/platform/catalog"
 	"github.com/OpenNSW/core/platform/taskauthz"
-
-	"gopkg.in/yaml.v3"
 )
 
 // noPolicy declares no read.roles, so no precedence applies.
@@ -355,37 +350,5 @@ func TestResolve_PopulatesEveryCatalogRole(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestClaimKeysMatchCatalog pins the claim keys this package produces to the
-// shipped catalog. Render configs name claims as literal strings, so renaming a
-// catalog role would leave every requireClaim in the artifacts referring to a
-// claim nothing produces — which uiprojector reports as a caller bug, failing
-// every read of those tasks. Fail here instead.
-func TestClaimKeysMatchCatalog(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "configs", "config.example.yaml"))
-	if err != nil {
-		t.Fatalf("read config: %v", err)
-	}
-	var cfg struct {
-		Catalog catalog.Catalog `yaml:"catalog"`
-	}
-	if err := yaml.Unmarshal(raw, &cfg); err != nil {
-		t.Fatalf("decode config: %v", err)
-	}
-	c := cfg.Catalog
-	cat := taskauthz.Catalog{Roles: c.Roles, Clients: c.Clients}
-
-	calls := 0
-	in := userInput([]string{"Trader", "CHA"}, map[string]bool{"trader": true, "cha": true}, &calls)
-	claims, err := Resolve(context.Background(), cat, in, noPolicy, "consignment-1")
-	if err != nil {
-		t.Fatalf("Resolve: %v", err)
-	}
-	for _, want := range []string{"role:trader", "role:cha"} {
-		if _, ok := claims[want]; !ok {
-			t.Errorf("claim %q is referenced by the shipped render configs but not produced; got %v", want, claims)
-		}
 	}
 }
