@@ -268,7 +268,7 @@ func TestClientHandlerDefaultCaseIDVar(t *testing.T) {
 // variable a client flow is seeded with.
 func TestNewClientHandlerChecksCaseIDVar(t *testing.T) {
 	refused := []string{
-		"", VarFlowID, VarWorkflowID, VarNotification, VarCallbackToken,
+		"", "   ", VarFlowID, VarWorkflowID, VarNotification, VarCallbackToken,
 		workflow.VarCaseID, workflow.VarManifestVersion, workflow.VarSplitNodeID,
 		workflow.VarParentWorkflowID, workflow.VarBranchID, "_anything",
 	}
@@ -278,7 +278,7 @@ func TestNewClientHandlerChecksCaseIDVar(t *testing.T) {
 			t.Errorf("NewClientHandler(%q) = %v, %v; want an error", name, h, err)
 		}
 	}
-	for _, name := range []string{"consignmentId", "applicationId", "case_id"} {
+	for _, name := range []string{"orderId", "applicationId", "case_id"} {
 		repo, wm := newMemRepo(), &startCapture{}
 		if _, err := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes, WithCaseIDVar(name)); err != nil {
 			t.Errorf("NewClientHandler(%q): %v", name, err)

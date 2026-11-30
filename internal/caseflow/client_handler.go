@@ -83,12 +83,12 @@ const (
 // names another.
 const DefaultCaseIDVar = "caseId"
 
-// checkCaseIDVar refuses a case ID variable name that is empty, that another client flow
-// variable already uses, or that starts with "_": the engine reserves those names for the
-// variables it sets itself, such as workflow.VarCaseID.
+// checkCaseIDVar refuses a case ID variable name that is empty or only spaces, that another
+// client flow variable already uses, or that starts with "_": the engine reserves those names
+// for the variables it sets itself, such as workflow.VarCaseID.
 func checkCaseIDVar(name string) error {
 	switch {
-	case name == "":
+	case strings.TrimSpace(name) == "":
 		return errors.New("caseflow: the case ID variable name is required")
 	case name == VarFlowID, name == VarWorkflowID, name == VarNotification, name == VarCallbackToken:
 		return fmt.Errorf("caseflow: the case ID variable name %q is taken by another client flow variable", name)

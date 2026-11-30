@@ -20,7 +20,7 @@ import (
 // Party types: what party_id names.
 const (
 	TypeOU   = "ou"   // an OU handle: the ouHandle token claim
-	TypeUser = "user" // user_records.id
+	TypeUser = "user" // a user ID
 )
 
 // Party is the holder of one role on a case: a row of case_parties.
