@@ -50,12 +50,11 @@ func NewHandler(svc *Service, cases *CaseService, auditor nswaudit.Auditor, maxR
 }
 
 // HandleGetCase handles GET /api/v1/admin/cases/{id}: any case, with no ownership
-// check — a consignment's or an agency case's, addressed by the one ID space they share.
+// check, whichever mode opened it, since every case shares the one ID space.
 // Every task on it is listed whatever its read roles, and its flows by workflow ID, which
 // an admin opens on the routes above.
 //
-// Gated on scopes.ConsignmentAdminRead at the route (see bootstrap/app.go), the same scope
-// as the engine-status routes.
+// Gated at the route on the admin read scope, the same scope as the engine-status routes.
 func (h *Handler) HandleGetCase(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if _, ok := authn.FromContext(ctx); !ok {
@@ -83,13 +82,13 @@ func (h *Handler) HandleGetCase(w http.ResponseWriter, r *http.Request) {
 
 // HandleGetWorkflowEngineStatus handles GET /api/v1/admin/workflows/{id}/engine-status.
 // {id} is a workflow ID: one of a case's flows (see the flows of the
-// admin consignment and case views) or a child workflow of one (a node's child_workflow_ids).
+// admin case view) or a child workflow of one (a node's child_workflow_ids).
 // Returns that workflow's raw engine state (per-node status straight from the workflow
 // manager, e.g. RUNNING/COMPLETED/AWAITING_ADMIN) — an ops/admin view distinct from the
-// trader-facing GetConsignmentByID, which reflects task-store/business state instead.
+// applicant- and officer-facing case views, which reflect task-store/business state instead.
 //
-// Gated on scopes.ConsignmentAdminRead at the route (see bootstrap/app.go), not on the
-// trader/CHA consignment:read scope — this performs no per-case ownership
+// Gated at the route on the admin read scope, not on the scope applicants read their own
+// cases with — this performs no per-case ownership
 // check, so any caller holding the admin scope can view any workflow's engine state
 // by design.
 func (h *Handler) HandleGetWorkflowEngineStatus(w http.ResponseWriter, r *http.Request) {
@@ -100,7 +99,7 @@ func (h *Handler) HandleGetWorkflowEngineStatus(w http.ResponseWriter, r *http.R
 // {id} is a task workflow's own workflow ID (see EngineNodeDTO.TaskWorkflowID, surfaced by
 // HandleGetWorkflowEngineStatus on the TASK node that spawned it) — a separate ID space and
 // workflow.Manager from the flow/child-workflow IDs HandleGetWorkflowEngineStatus
-// queries. Gated on scopes.ConsignmentAdminRead at the route (see bootstrap/app.go).
+// queries. Gated at the route on the admin read scope.
 func (h *Handler) HandleGetTaskWorkflowEngineStatus(w http.ResponseWriter, r *http.Request) {
 	h.handleEngineStatus(w, r, "task-workflow-engine-status", false, h.svc.GetTaskWorkflowEngineStatus)
 }
@@ -166,7 +165,7 @@ type ResolveAdminInterventionRequest struct {
 // resolve sent after the node was resolved and parked again is rejected (409). A node inside a
 // task workflow is resolved through HandleResolveTaskWorkflowAdminIntervention instead.
 //
-// Requires scopes.ConsignmentAdminWrite (see bootstrap/app.go): resolving can change workflow data
+// Requires the admin write scope at the route: resolving can change workflow data
 // (GlobalVariablesPatch) or force a path the interpreter didn't choose (Complete/Abort).
 func (h *Handler) HandleResolveAdminIntervention(w http.ResponseWriter, r *http.Request) {
 	h.handleResolveAdminIntervention(w, r, "admin-resolve", h.svc.ResolveAdminIntervention, h.auditFlowEvent)
@@ -277,7 +276,7 @@ type ForceParkRequest struct {
 // node must be a TASK waiting on its task; the task is closed and the node moved to AWAITING_ADMIN
 // (see Service.ForceParkTaskNode), after which the resolve route applies.
 //
-// Requires scopes.ConsignmentAdminWrite, like resolve: it takes a task away from the trader or
+// Requires the admin write scope, as resolve does: it takes a task away from the applicant or
 // officer working on it.
 func (h *Handler) HandleForceParkTaskNode(w http.ResponseWriter, r *http.Request) {
 	h.handleForcePark(w, r, "admin-force-park", h.svc.ForceParkTaskNode, h.auditFlowEvent)
