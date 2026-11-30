@@ -55,7 +55,7 @@ export function ConsignmentSearchCard({
   }
 
   return (
-    <div className="bg-app-surface rounded-lg shadow p-5">
+    <div className="bg-app-surface rounded-lg border border-border shadow p-5">
       <form onSubmit={handleSubmit} noValidate>
         <label htmlFor={inputId} className="mb-2 block text-sm font-medium text-foreground">
           {copy.idLabel}
