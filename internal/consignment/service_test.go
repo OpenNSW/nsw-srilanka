@@ -2,6 +2,7 @@ package consignment
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/OpenNSW/core/artifact"
 	"github.com/OpenNSW/core/artifact/testutil"
@@ -662,4 +664,36 @@ func TestConsignmentService_GetConsignmentByID_BuildDTOError(t *testing.T) {
 	_, err := svc.GetConsignmentByID(context.Background(), id, "company-1", []string{"Trader"})
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "task store not initialized")
+}
+
+// createConsignment's caseparty.Assign writes on the transaction's own connection: inside
+// gorm's Transaction, tx.Statement.ConnPool is the *sql.Tx.
+func TestCreateConsignmentTransactionConnIsTheTx(t *testing.T) {
+	db, sqlMock := setupTestDB(t)
+	sqlMock.ExpectBegin()
+	sqlMock.ExpectCommit()
+
+	err := db.WithContext(context.Background()).Transaction(func(tx *gorm.DB) error {
+		_, ok := tx.Statement.ConnPool.(*sql.Tx)
+		assert.True(t, ok, "ConnPool = %T, want *sql.Tx", tx.Statement.ConnPool)
+		return nil
+	})
+	require.NoError(t, err)
+	require.NoError(t, sqlMock.ExpectationsWereMet())
+}
+
+// A failed trader party write rolls back the consignment's insert with it.
+func TestCreateConsignmentRollsBackWhenThePartyFails(t *testing.T) {
+	db, sqlMock := setupTestDB(t)
+	sqlMock.ExpectBegin()
+	sqlMock.ExpectExec(`(?i)INSERT INTO "consignments"`).WillReturnResult(sqlmock.NewResult(1, 1))
+	sqlMock.ExpectExec(`INSERT INTO case_parties`).WillReturnError(sql.ErrConnDone)
+	sqlMock.ExpectRollback()
+
+	c := &Consignment{ID: "C1", TraderID: "trader-1"}
+	err := db.WithContext(context.Background()).Transaction(func(tx *gorm.DB) error {
+		return createConsignment(context.Background(), tx, c, "acme")
+	})
+	require.ErrorIs(t, err, sql.ErrConnDone)
+	require.NoError(t, sqlMock.ExpectationsWereMet())
 }

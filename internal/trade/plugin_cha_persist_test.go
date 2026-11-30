@@ -2,6 +2,7 @@ package trade
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"testing"
 
@@ -58,7 +59,7 @@ func pluginContext(inputs map[string]any) plugins.PluginContext {
 // expectCHAParty expects the plugin to record cha-1's OU as case C1's "cha" party,
 // replacing an earlier one.
 func expectCHAParty(mock sqlmock.Sqlmock) {
-	mock.ExpectExec(`INSERT INTO "case_parties" .* ON CONFLICT \("case_id","role"\) DO UPDATE`).
+	mock.ExpectExec(`INSERT INTO case_parties .* ON CONFLICT \(case_id, role\) DO UPDATE`).
 		WithArgs("C1", "cha", "ou", "cha-1-ou", nil, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 }
@@ -284,4 +285,35 @@ func TestCHAPersistEmitsNothingWhenTheWriteFails(t *testing.T) {
 	require.Error(t, p.Execute(ctx, nil))
 
 	assert.NotContains(t, ctx.Record.Data, "cha")
+}
+
+// assignCHA's caseparty.Assign writes on the transaction's own connection: inside gorm's
+// Transaction, tx.Statement.ConnPool is the *sql.Tx.
+func TestCHAPersistTransactionConnIsTheTx(t *testing.T) {
+	p, mock := newCHAPersist(t)
+	mock.ExpectBegin()
+	mock.ExpectCommit()
+
+	err := p.db.WithContext(context.Background()).Transaction(func(tx *gorm.DB) error {
+		_, ok := tx.Statement.ConnPool.(*sql.Tx)
+		assert.True(t, ok, "ConnPool = %T, want *sql.Tx", tx.Statement.ConnPool)
+		return nil
+	})
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A failed party write rolls back the consignment's update with it.
+func TestCHAPersistRollsBackWhenThePartyFails(t *testing.T) {
+	p, mock := newCHAPersist(t)
+	mock.ExpectBegin()
+	mock.ExpectExec(`UPDATE "consignments" SET "cha_company_id"`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO case_parties`).WillReturnError(sql.ErrConnDone)
+	mock.ExpectRollback()
+
+	ctx := pluginContext(map[string]any{"cha_company_id": "cha-1"})
+	require.ErrorIs(t, p.Execute(ctx, nil), sql.ErrConnDone)
+	assert.NotContains(t, ctx.Record.Data, "cha")
+	require.NoError(t, mock.ExpectationsWereMet())
 }

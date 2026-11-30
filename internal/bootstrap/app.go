@@ -489,7 +489,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// extension and the read evaluator to consume. A user owns a task in every role
 	// their OU holds on the task's case (case_parties): in TNSW the OUs of the
 	// consignment's trader and CHA companies; in an agency, the agency's own OU.
-	taskAuthzGate, err := authzgate.NewMiddleware(caseparty.NewRepository(db))
+	taskAuthzGate, err := authzgate.NewMiddleware(caseparty.NewRepository(sqlDB))
 	if err != nil {
 		_ = stopParentRunner()
 		_ = stopTask()

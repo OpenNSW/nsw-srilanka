@@ -11,11 +11,10 @@ package caseparty
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"strings"
 	"time"
-
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // Party types: what party_id names.
@@ -26,18 +25,15 @@ const (
 
 // Party is the holder of one role on a case: a row of case_parties.
 type Party struct {
-	CaseID string `gorm:"type:text;column:case_id;primaryKey"`
-	Role   string `gorm:"type:text;column:role;primaryKey"`
-	Type   string `gorm:"type:text;column:party_type;not null"`
-	ID     string `gorm:"type:text;column:party_id;not null"`
+	CaseID string
+	Role   string
+	Type   string // party_type
+	ID     string // party_id
 	// AssignedBy is the user who gave the party its role, when one did.
-	AssignedBy *string   `gorm:"type:text;column:assigned_by"`
-	CreatedAt  time.Time `gorm:"type:timestamptz;column:created_at;not null;autoCreateTime"`
-	UpdatedAt  time.Time `gorm:"type:timestamptz;column:updated_at;not null;autoUpdateTime"`
-}
-
-func (Party) TableName() string {
-	return "case_parties"
+	AssignedBy *string
+	// CreatedAt is when the role was first given; Assign uses the current time when it is
+	// zero. On a replacement the row keeps its created_at.
+	CreatedAt time.Time
 }
 
 // Ref names a party by its type and id.
@@ -51,17 +47,35 @@ func OU(handle string) Ref {
 	return Ref{Type: TypeOU, ID: handle}
 }
 
+// Execer runs a statement: a *sql.DB, a *sql.Tx, or the connection of a gorm
+// transaction (its Statement.ConnPool).
+type Execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// upsert inserts a party, or on a case that already has one in the role replaces its
+// party_type, party_id, assigned_by and updated_at, keeping created_at.
+const upsert = `INSERT INTO case_parties (case_id, role, party_type, party_id, assigned_by, created_at, updated_at) ` +
+	`VALUES ($1, $2, $3, $4, $5, $6, $7) ` +
+	`ON CONFLICT (case_id, role) DO UPDATE SET party_type = EXCLUDED.party_type, party_id = EXCLUDED.party_id, ` +
+	`assigned_by = EXCLUDED.assigned_by, updated_at = EXCLUDED.updated_at`
+
 // Assign makes p the holder of p.Role on p.CaseID, replacing any earlier holder. db may
 // be a transaction, so the assignment commits with the write that caused it.
-func Assign(ctx context.Context, db *gorm.DB, p Party) error {
+func Assign(ctx context.Context, db Execer, p Party) error {
 	if p.CaseID == "" || p.Role == "" || p.Type == "" || p.ID == "" {
 		return fmt.Errorf("caseparty: case id, role, party type and party id are required")
 	}
-	err := db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "case_id"}, {Name: "role"}},
-		DoUpdates: clause.AssignmentColumns([]string{"party_type", "party_id", "assigned_by", "updated_at"}),
-	}).Create(&p).Error
-	if err != nil {
+	now := time.Now().UTC()
+	createdAt := p.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = now
+	}
+	var assignedBy any
+	if p.AssignedBy != nil {
+		assignedBy = *p.AssignedBy
+	}
+	if _, err := db.ExecContext(ctx, upsert, p.CaseID, p.Role, p.Type, p.ID, assignedBy, createdAt, now); err != nil {
 		return fmt.Errorf("caseparty: assign %q on case %s: %w", p.Role, p.CaseID, err)
 	}
 	return nil
@@ -69,11 +83,11 @@ func Assign(ctx context.Context, db *gorm.DB, p Party) error {
 
 // Repository reads case parties.
 type Repository struct {
-	db *gorm.DB
+	db *sql.DB
 }
 
 // NewRepository returns a Repository backed by db.
-func NewRepository(db *gorm.DB) *Repository {
+func NewRepository(db *sql.DB) *Repository {
 	return &Repository{db: db}
 }
 
@@ -85,17 +99,29 @@ func (r *Repository) RolesOf(ctx context.Context, caseID string, parties ...Ref)
 	if caseID == "" || len(parties) == 0 {
 		return roles, nil
 	}
-	q := r.db.WithContext(ctx).Model(&Party{}).Where("case_id = ?", caseID)
-	match := r.db.Where("party_type = ? AND party_id = ?", parties[0].Type, parties[0].ID)
-	for _, p := range parties[1:] {
-		match = match.Or("party_type = ? AND party_id = ?", p.Type, p.ID)
+	args := make([]any, 0, 1+2*len(parties))
+	args = append(args, caseID)
+	match := make([]string, 0, len(parties))
+	for _, p := range parties {
+		match = append(match, fmt.Sprintf("(party_type = $%d AND party_id = $%d)", len(args)+1, len(args)+2))
+		args = append(args, p.Type, p.ID)
 	}
-	var held []string
-	if err := q.Where(match).Pluck("role", &held).Error; err != nil {
+	// The query text joins only numbered placeholders; every value is bound.
+	q := `SELECT role FROM case_parties WHERE case_id = $1 AND (` + strings.Join(match, " OR ") + `)` //nolint:gosec // G202: see above.
+	rows, err := r.db.QueryContext(ctx, q, args...)
+	if err != nil {
 		return nil, fmt.Errorf("caseparty: roles on case %s: %w", caseID, err)
 	}
-	for _, role := range held {
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var role string
+		if err := rows.Scan(&role); err != nil {
+			return nil, fmt.Errorf("caseparty: roles on case %s: %w", caseID, err)
+		}
 		roles[role] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("caseparty: roles on case %s: %w", caseID, err)
 	}
 	return roles, nil
 }
