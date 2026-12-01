@@ -1,21 +1,113 @@
 package bootstrap
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/OpenNSW/core/artifact"
+	"github.com/OpenNSW/core/artifact/testutil"
+	"github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/core/platform/catalog"
+	workflow "github.com/OpenNSW/core/workflow"
 	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
 )
 
-// Released artifact workflows read a client flow's case ID as consignmentId, so the name
-// the agency wiring passes caseflow must stay this one.
-func TestClientFlowCaseIDVar(t *testing.T) {
-	if clientFlowCaseIDVar != "consignmentId" {
-		t.Errorf("clientFlowCaseIDVar = %q, want consignmentId", clientFlowCaseIDVar)
+// A client flow started on the agency's route gets its case ID as consignmentId, the name
+// released artifact workflows read it by.
+func TestMountAgencyClientFlowCaseIDVar(t *testing.T) {
+	set, err := artifact.LoadSet(context.Background(), testutil.MemLoader{
+		"notice.json":        []byte(`{"id":"notice","nodes":[{"id":"review","type":"TASK","task_template_id":"notice-review"}],"edges":[]}`),
+		"notice-review.json": []byte(`{"id":"notice-review","read":{"roles":["officer"]}}`),
+		"manifest_v1.json": []byte(`{"artifacts":[
+			{"id":"notice","kind":"workflow","path":"notice.json"},
+			{"id":"notice-review","kind":"task_template","path":"notice-review.json"}]}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wm := &startCapture{}
+	flows := caseflow.NewService(newFlowRepo(), set)
+	if err := flows.RegisterWorkflowManager(wm); err != nil {
+		t.Fatal(err)
+	}
+	list := caseflow.ClientFlows{Enabled: true, OUHandle: "office", Workflows: []caseflow.ClientFlow{{ID: "notice", Clients: []string{"intake"}}}}
+	cat := &catalog.Catalog{Clients: map[string]string{"intake": "INTAKE_CLIENT"}}
+	mux := http.NewServeMux()
+	pass := func(h http.Handler) http.Handler { return h }
+	scoped := func(string) func(http.Handler) http.Handler { return pass }
+	if err := mountAgency(mux, nil, set, flows, list, nil, cat, 1<<20, pass, scoped); err != nil {
+		t.Fatal(err)
+	}
+
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/internal/cases/C1/flows", strings.NewReader(`{"workflowId":"notice","flowId":"flow-1"}`))
+	r = r.WithContext(authn.ContextWithPrincipal(r.Context(), &authn.Principal{Kind: authn.KindClient, ClientID: "INTAKE_CLIENT"}))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	if len(wm.vars) != 1 {
+		t.Fatalf("starts = %d, want 1", len(wm.vars))
+	}
+	vars := wm.vars[0]
+	if vars["consignmentId"] != "C1" {
+		t.Errorf("consignmentId = %v, want C1", vars["consignmentId"])
+	}
+	if _, ok := vars[caseflow.DefaultCaseIDVar]; ok {
+		t.Errorf("vars hold %s, want only consignmentId", caseflow.DefaultCaseIDVar)
 	}
 }
+
+// startCapture records the variables of each workflow start.
+type startCapture struct {
+	workflow.Manager
+	vars []map[string]any
+}
+
+func (m *startCapture) StartWorkflow(_ context.Context, _ string, _ workflow.WorkflowDefinition, vars map[string]any) error {
+	m.vars = append(m.vars, vars)
+	return nil
+}
+
+// flowRepo is an in-memory caseflow.Repository.
+type flowRepo struct{ flows map[string]*caseflow.Flow }
+
+func newFlowRepo() *flowRepo { return &flowRepo{flows: map[string]*caseflow.Flow{}} }
+
+func (r *flowRepo) EnsureCase(context.Context, string) error { return nil }
+
+func (r *flowRepo) Record(_ context.Context, f caseflow.Flow, _ *caseflow.Owner, _ *caseflow.CaseInfo) error {
+	if _, ok := r.flows[f.WorkflowID]; !ok {
+		f.Status = caseflow.StatusStarting
+		r.flows[f.WorkflowID] = &f
+	}
+	return nil
+}
+
+func (r *flowRepo) CaseAttributes(context.Context, string) (map[string]any, error) { return nil, nil }
+
+func (r *flowRepo) MarkStarted(_ context.Context, workflowID string) error {
+	if f, ok := r.flows[workflowID]; ok {
+		f.Status = caseflow.StatusStarted
+	}
+	return nil
+}
+
+func (r *flowRepo) Get(_ context.Context, workflowID string) (*caseflow.Flow, error) {
+	f, ok := r.flows[workflowID]
+	if !ok {
+		return nil, caseflow.ErrFlowNotFound
+	}
+	c := *f
+	return &c, nil
+}
+
+func (r *flowRepo) ListByCase(context.Context, string) ([]caseflow.Flow, error) { return nil, nil }
+
+func (r *flowRepo) MarkCompleted(context.Context, string) (bool, error) { return false, nil }
 
 // mountAgency builds the client flow handler and registers the agency's routes.
 func TestMountAgency(t *testing.T) {
