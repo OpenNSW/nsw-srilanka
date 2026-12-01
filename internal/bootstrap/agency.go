@@ -4,11 +4,10 @@ package bootstrap
 // in place of TNSW's consignment stack. See internal/agency and docs/agency.md.
 
 import (
+	"database/sql"
 	"net/http"
 
 	"github.com/OpenNSW/core/artifact"
-	"gorm.io/gorm"
-
 	"github.com/OpenNSW/core/platform/catalog"
 	"github.com/OpenNSW/nsw-srilanka/internal/agency"
 	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
@@ -21,7 +20,7 @@ import (
 // unconditionally for both modes, since an agency case needs no mode-specific admin code.
 func mountAgency(
 	mux *http.ServeMux,
-	db *gorm.DB,
+	db *sql.DB,
 	artifacts *artifact.Set,
 	flows *caseflow.Service,
 	clientFlows caseflow.ClientFlows,

@@ -394,7 +394,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// in TNSW and in an agency alike.
 	workflowAdmin := workflowadmin.NewHandler(
 		workflowadmin.NewService(parentRunner, task.Runner, tm, task.Store),
-		workflowadmin.NewCaseService(db, task.Store, flowService, artifacts),
+		workflowadmin.NewCaseService(sqlDB, task.Store, flowService, artifacts),
 		auditor,
 		cfg.Server.MaxRequestBytes,
 	)
@@ -489,7 +489,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// extension and the read evaluator to consume. A user owns a task in every role
 	// their OU holds on the task's case (case_parties): in TNSW the OUs of the
 	// consignment's trader and CHA companies; in an agency, the agency's own OU.
-	taskAuthzGate, err := authzgate.NewMiddleware(caseparty.NewRepository(db))
+	taskAuthzGate, err := authzgate.NewMiddleware(caseparty.NewRepository(sqlDB))
 	if err != nil {
 		_ = stopParentRunner()
 		_ = stopTask()
@@ -596,7 +596,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// Mode-specific routes: TNSW's consignment, company, payment and webhook
 	// routes, or the agency's inject and case routes. The shared routes above serve both.
 	if agencyMode {
-		mountAgency(mux, db, artifacts, flowService, cfg.Flows.Clients, task.Store, globalCatalog, cfg.Server.MaxRequestBytes, withAuth, withScope)
+		mountAgency(mux, sqlDB, artifacts, flowService, cfg.Flows.Clients, task.Store, globalCatalog, cfg.Server.MaxRequestBytes, withAuth, withScope)
 	} else {
 		mountTNSW(mux, tnswHandlers{
 			consignment: consignmentRouter,

@@ -9,7 +9,6 @@ import (
 
 	"github.com/OpenNSW/core/artifact"
 	"github.com/OpenNSW/core/taskflow/store"
-	"gorm.io/gorm"
 
 	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
 	"github.com/OpenNSW/nsw-srilanka/internal/tasks"
@@ -68,14 +67,14 @@ type CaseDetail struct {
 // stays in internal/consignment and internal/agency; this is the part the admin
 // consignment view and the admin case view need identically, so there is only one of it.
 type CaseService struct {
-	db        *gorm.DB
+	db        *sql.DB
 	taskStore TaskStore
 	flows     FlowLister
 	artifacts *artifact.Set
 }
 
-// NewCaseService creates a CaseService on the app's shared *gorm.DB.
-func NewCaseService(db *gorm.DB, taskStore TaskStore, flows FlowLister, artifacts *artifact.Set) *CaseService {
+// NewCaseService creates a CaseService on the app's shared *sql.DB.
+func NewCaseService(db *sql.DB, taskStore TaskStore, flows FlowLister, artifacts *artifact.Set) *CaseService {
 	return &CaseService{db: db, taskStore: taskStore, flows: flows, artifacts: artifacts}
 }
 
@@ -128,14 +127,14 @@ func (s *CaseService) getCaseRow(ctx context.Context, id string) (CaseRow, error
 		CreatedAt time.Time
 		UpdatedAt time.Time
 	}
-	result := s.db.WithContext(ctx).Raw(
-		`SELECT id, name, state, created_at, updated_at FROM cases WHERE id = ?`, id,
-	).Scan(&r)
-	if result.Error != nil {
-		return CaseRow{}, result.Error
-	}
-	if result.RowsAffected == 0 {
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, name, state, created_at, updated_at FROM cases WHERE id = $1`, id,
+	).Scan(&r.ID, &r.Name, &r.State, &r.CreatedAt, &r.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
 		return CaseRow{}, ErrCaseNotFound
+	}
+	if err != nil {
+		return CaseRow{}, err
 	}
 	return CaseRow{
 		ID:        r.ID,
