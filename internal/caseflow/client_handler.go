@@ -109,9 +109,9 @@ func WithCaseIDVar(name string) ClientHandlerOption {
 }
 
 // NewClientHandler creates a ClientHandler. clients is the catalog's Clients map (name ->
-// client id). maxRequestBytes caps a start request body. It returns an error when an option
-// leaves the case ID variable empty or gives it the name of another variable a client flow
-// starts with.
+// client id). maxRequestBytes caps a start request body. It returns an error when the case ID
+// variable an option names is blank, is the name of another variable a client flow starts
+// with, or starts with "_".
 func NewClientHandler(flows *Service, list ClientFlows, clients map[string]string, maxRequestBytes int64, opts ...ClientHandlerOption) (*ClientHandler, error) {
 	h := &ClientHandler{flows: flows, list: list, caseIDVar: DefaultCaseIDVar, maxRequestBytes: maxRequestBytes}
 	for _, opt := range opts {
