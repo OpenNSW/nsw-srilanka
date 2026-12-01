@@ -21,7 +21,7 @@ func newMockRepo(t *testing.T) (CaseRepository, sqlmock.Sqlmock) {
 	return NewCaseRepository(db), mock
 }
 
-var officers = Owner{OUHandle: "cda", Roles: []string{"officer"}}
+var officers = Owner{OUHandle: "agency-a", Roles: []string{"officer"}}
 
 // ownedFrom2 is owned's text for one role, numbered from $2.
 const ownedFrom2 = `EXISTS (
@@ -41,12 +41,12 @@ func TestListCasesIsTheOwners(t *testing.T) {
 	WHERE case_parties.case_id = cases.id AND case_parties.party_type = 'ou'
 	AND case_parties.party_id = $1 AND case_parties.role IN ($2)
 )`)).
-		WithArgs("cda", "officer").
+		WithArgs("agency-a", "officer").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
 	mock.ExpectQuery(`SELECT id, name, state, created_at, updated_at\s+FROM cases\s+WHERE EXISTS .*`+
 		regexp.QuoteMeta(`party_id = $1 AND case_parties.role IN ($2)`)+
 		`.*ORDER BY created_at DESC\s+`+regexp.QuoteMeta(`OFFSET $3 LIMIT $4`)).
-		WithArgs("cda", "officer", 0, 20).
+		WithArgs("agency-a", "officer", 0, 20).
 		WillReturnRows(sqlmock.NewRows(caseColumns).
 			AddRow("C2", name, "IN_PROGRESS", created, created).
 			AddRow("C1", nil, "FINISHED", created, created))
@@ -69,12 +69,12 @@ func TestListCasesIsTheOwners(t *testing.T) {
 // Each of the owner's roles is its own placeholder, numbered after the OU handle.
 func TestListCasesInAnyRole(t *testing.T) {
 	repo, mock := newMockRepo(t)
-	owner := Owner{OUHandle: "cda", Roles: []string{"officer", "reviewer"}}
+	owner := Owner{OUHandle: "agency-a", Roles: []string{"officer", "reviewer"}}
 	mock.ExpectQuery(regexp.QuoteMeta(`party_id = $1 AND case_parties.role IN ($2,$3)`)).
-		WithArgs("cda", "officer", "reviewer").
+		WithArgs("agency-a", "officer", "reviewer").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery(regexp.QuoteMeta(`party_id = $1 AND case_parties.role IN ($2,$3)`)+`.*`+regexp.QuoteMeta(`OFFSET $4 LIMIT $5`)).
-		WithArgs("cda", "officer", "reviewer", 40, 20).
+		WithArgs("agency-a", "officer", "reviewer", 40, 20).
 		WillReturnRows(sqlmock.NewRows(caseColumns))
 
 	cases, total, err := repo.ListCases(context.Background(), owner, 40, 20)
@@ -121,7 +121,7 @@ func TestListCasesPropagatesFailures(t *testing.T) {
 // An owner with no OU or no role owns nothing, without a query.
 func TestCasesOfNoOwner(t *testing.T) {
 	repo, mock := newMockRepo(t)
-	for _, o := range []Owner{{Roles: []string{"officer"}}, {OUHandle: "cda"}} {
+	for _, o := range []Owner{{Roles: []string{"officer"}}, {OUHandle: "agency-a"}} {
 		if cases, total, err := repo.ListCases(context.Background(), o, 0, 20); err != nil || total != 0 || cases == nil || len(cases) != 0 {
 			t.Errorf("%+v: cases = %v, total = %d, err = %v", o, cases, total, err)
 		}
@@ -139,7 +139,7 @@ func TestGetCase(t *testing.T) {
 	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	updated := created.Add(time.Hour)
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, state, created_at, updated_at FROM cases WHERE id = $1 AND `+ownedFrom2)).
-		WithArgs("C1", "cda", "officer").
+		WithArgs("C1", "agency-a", "officer").
 		WillReturnRows(sqlmock.NewRows(caseColumns).AddRow("C1", "Tea", "IN_PROGRESS", created, updated))
 
 	c, err := repo.GetCase(context.Background(), officers, "C1")
@@ -159,7 +159,7 @@ func TestGetCase(t *testing.T) {
 func TestGetCaseNotOwned(t *testing.T) {
 	repo, mock := newMockRepo(t)
 	mock.ExpectQuery(regexp.QuoteMeta(`FROM cases WHERE id = $1 AND EXISTS`)).
-		WithArgs("C1", "cda", "officer").
+		WithArgs("C1", "agency-a", "officer").
 		WillReturnRows(sqlmock.NewRows(caseColumns))
 
 	if _, err := repo.GetCase(context.Background(), officers, "C1"); !errors.Is(err, ErrCaseNotFound) {

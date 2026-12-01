@@ -73,8 +73,6 @@ func (m *MockWM) ForceParkActivation(ctx context.Context, workflowID, runID, act
 	return args.Error(0)
 }
 
-// MockUserService implements user.Service for testing.
-
 // newTestService is a Service with only taskStore; a test sets the managers and task
 // canceller it uses through the register helpers below.
 func newTestService(taskStore TaskStore) *Service {

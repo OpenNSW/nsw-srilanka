@@ -11,7 +11,7 @@ import (
 	"github.com/OpenNSW/core/taskflow/store"
 	workflow "github.com/OpenNSW/core/workflow"
 
-	nswaudit "github.com/OpenNSW/core/platform/audit"
+	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
 )
 
@@ -38,24 +38,23 @@ var validAdminActions = map[string]workflow.AdminResolutionAction{
 type Handler struct {
 	svc   *Service
 	cases *CaseService
-	audit nswaudit.Auditor
+	audit audit.Auditor
 	// maxRequestBytes caps a resolve or force-park request body.
 	maxRequestBytes int64
 }
 
 // NewHandler creates a Handler. A nil auditor records nothing. maxRequestBytes caps a
 // resolve or force-park request body.
-func NewHandler(svc *Service, cases *CaseService, auditor nswaudit.Auditor, maxRequestBytes int64) *Handler {
+func NewHandler(svc *Service, cases *CaseService, auditor audit.Auditor, maxRequestBytes int64) *Handler {
 	return &Handler{svc: svc, cases: cases, audit: auditor, maxRequestBytes: maxRequestBytes}
 }
 
 // HandleGetCase handles GET /api/v1/admin/cases/{id}: any case, with no ownership
-// check — a consignment's or an agency case's, addressed by the one ID space they share.
+// check, whichever mode opened it, since every case shares the one ID space.
 // Every task on it is listed whatever its read roles, and its flows by workflow ID, which
 // an admin opens on the routes above.
 //
-// Gated on scopes.ConsignmentAdminRead at the route (see bootstrap/app.go), the same scope
-// as the engine-status routes.
+// Gated at the route on the admin read scope, the same scope as the engine-status routes.
 func (h *Handler) HandleGetCase(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if _, ok := authn.FromContext(ctx); !ok {
@@ -77,19 +76,19 @@ func (h *Handler) HandleGetCase(w http.ResponseWriter, r *http.Request) {
 		httputil.InternalServerError(w, r, "failed to retrieve case", err)
 		return
 	}
-	h.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionRead, id, false, map[string]any{"view": "admin-case"}))
+	h.auditEvent(ctx, audit.ConsignmentEvent(audit.ActionRead, id, false, map[string]any{"view": "admin-case"}))
 	httputil.JSON(w, http.StatusOK, detail)
 }
 
 // HandleGetWorkflowEngineStatus handles GET /api/v1/admin/workflows/{id}/engine-status.
 // {id} is a workflow ID: one of a case's flows (see the flows of the
-// admin consignment and case views) or a child workflow of one (a node's child_workflow_ids).
+// admin case view) or a child workflow of one (a node's child_workflow_ids).
 // Returns that workflow's raw engine state (per-node status straight from the workflow
 // manager, e.g. RUNNING/COMPLETED/AWAITING_ADMIN) — an ops/admin view distinct from the
-// trader-facing GetConsignmentByID, which reflects task-store/business state instead.
+// applicant- and officer-facing case views, which reflect task-store/business state instead.
 //
-// Gated on scopes.ConsignmentAdminRead at the route (see bootstrap/app.go), not on the
-// trader/CHA consignment:read scope — this performs no per-case ownership
+// Gated at the route on the admin read scope, not on the scope applicants read their own
+// cases with — this performs no per-case ownership
 // check, so any caller holding the admin scope can view any workflow's engine state
 // by design.
 func (h *Handler) HandleGetWorkflowEngineStatus(w http.ResponseWriter, r *http.Request) {
@@ -100,7 +99,7 @@ func (h *Handler) HandleGetWorkflowEngineStatus(w http.ResponseWriter, r *http.R
 // {id} is a task workflow's own workflow ID (see EngineNodeDTO.TaskWorkflowID, surfaced by
 // HandleGetWorkflowEngineStatus on the TASK node that spawned it) — a separate ID space and
 // workflow.Manager from the flow/child-workflow IDs HandleGetWorkflowEngineStatus
-// queries. Gated on scopes.ConsignmentAdminRead at the route (see bootstrap/app.go).
+// queries. Gated at the route on the admin read scope.
 func (h *Handler) HandleGetTaskWorkflowEngineStatus(w http.ResponseWriter, r *http.Request) {
 	h.handleEngineStatus(w, r, "task-workflow-engine-status", false, h.svc.GetTaskWorkflowEngineStatus)
 }
@@ -136,7 +135,7 @@ func (h *Handler) handleEngineStatus(
 		return
 	}
 
-	event := nswaudit.ConsignmentEvent(nswaudit.ActionRead, id, false, map[string]any{"view": view})
+	event := audit.ConsignmentEvent(audit.ActionRead, id, false, map[string]any{"view": view})
 	if flowAudit {
 		caseID, _ := status.GlobalVariables[workflow.VarCaseID].(string)
 		h.auditFlowEventWithCaseID(ctx, event, caseID)
@@ -166,7 +165,7 @@ type ResolveAdminInterventionRequest struct {
 // resolve sent after the node was resolved and parked again is rejected (409). A node inside a
 // task workflow is resolved through HandleResolveTaskWorkflowAdminIntervention instead.
 //
-// Requires scopes.ConsignmentAdminWrite (see bootstrap/app.go): resolving can change workflow data
+// Requires the admin write scope at the route: resolving can change workflow data
 // (GlobalVariablesPatch) or force a path the interpreter didn't choose (Complete/Abort).
 func (h *Handler) HandleResolveAdminIntervention(w http.ResponseWriter, r *http.Request) {
 	h.handleResolveAdminIntervention(w, r, "admin-resolve", h.svc.ResolveAdminIntervention, h.auditFlowEvent)
@@ -187,7 +186,7 @@ func (h *Handler) handleResolveAdminIntervention(
 	w http.ResponseWriter, r *http.Request,
 	view string,
 	resolve func(ctx context.Context, workflowID string, sig workflow.AdminResolutionSignal) (nodeID string, err error),
-	recordAudit func(context.Context, nswaudit.Event),
+	recordAudit func(context.Context, audit.Event),
 ) {
 	ctx := r.Context()
 	if _, ok := authn.FromContext(ctx); !ok {
@@ -223,7 +222,7 @@ func (h *Handler) handleResolveAdminIntervention(
 	}
 
 	auditFail := func(errMsg string) {
-		recordAudit(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, workflowID, true, map[string]any{
+		recordAudit(ctx, audit.ConsignmentEvent(audit.ActionUpdate, workflowID, true, map[string]any{
 			"view":   view,
 			"stepId": stepID,
 			"action": req.Action,
@@ -256,7 +255,7 @@ func (h *Handler) handleResolveAdminIntervention(
 		return
 	}
 
-	recordAudit(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, workflowID, false, map[string]any{
+	recordAudit(ctx, audit.ConsignmentEvent(audit.ActionUpdate, workflowID, false, map[string]any{
 		"view":   view,
 		"stepId": stepID,
 		"nodeId": nodeID,
@@ -277,7 +276,7 @@ type ForceParkRequest struct {
 // node must be a TASK waiting on its task; the task is closed and the node moved to AWAITING_ADMIN
 // (see Service.ForceParkTaskNode), after which the resolve route applies.
 //
-// Requires scopes.ConsignmentAdminWrite, like resolve: it takes a task away from the trader or
+// Requires the admin write scope, as resolve does: it takes a task away from the applicant or
 // officer working on it.
 func (h *Handler) HandleForceParkTaskNode(w http.ResponseWriter, r *http.Request) {
 	h.handleForcePark(w, r, "admin-force-park", h.svc.ForceParkTaskNode, h.auditFlowEvent)
@@ -298,7 +297,7 @@ func (h *Handler) handleForcePark(
 	w http.ResponseWriter, r *http.Request,
 	view string,
 	forcePark func(ctx context.Context, workflowID, stepID, reason string) (nodeID string, err error),
-	recordAudit func(context.Context, nswaudit.Event),
+	recordAudit func(context.Context, audit.Event),
 ) {
 	ctx := r.Context()
 	if _, ok := authn.FromContext(ctx); !ok {
@@ -327,7 +326,7 @@ func (h *Handler) handleForcePark(
 	}
 
 	auditFail := func(errMsg string) {
-		recordAudit(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, workflowID, true, map[string]any{
+		recordAudit(ctx, audit.ConsignmentEvent(audit.ActionUpdate, workflowID, true, map[string]any{
 			"view":   view,
 			"stepId": stepID,
 			"error":  errMsg,
@@ -353,7 +352,7 @@ func (h *Handler) handleForcePark(
 		return
 	}
 
-	recordAudit(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, workflowID, false, map[string]any{
+	recordAudit(ctx, audit.ConsignmentEvent(audit.ActionUpdate, workflowID, false, map[string]any{
 		"view":   view,
 		"stepId": stepID,
 		"nodeId": nodeID,
@@ -365,7 +364,7 @@ func (h *Handler) handleForcePark(
 // auditTaskWorkflowEvent resolves a task workflow's case from its persisted task record.
 // Task-workflow variables do not reliably carry the case ID. A missing record leaves
 // the target empty while retaining the workflow ID and the operation's original result.
-func (h *Handler) auditTaskWorkflowEvent(ctx context.Context, e nswaudit.Event) {
+func (h *Handler) auditTaskWorkflowEvent(ctx context.Context, e audit.Event) {
 	if h.audit == nil {
 		return
 	}
@@ -385,7 +384,7 @@ func (h *Handler) auditTaskWorkflowEvent(ctx context.Context, e nswaudit.Event) 
 // auditFlowEvent resolves the case for a flow/child-workflow mutation audit. The extra
 // status read is best-effort: the mutation's result must survive a lookup failure or a
 // workflow that has already closed. Engine-status reads reuse their existing snapshot instead.
-func (h *Handler) auditFlowEvent(ctx context.Context, e nswaudit.Event) {
+func (h *Handler) auditFlowEvent(ctx context.Context, e audit.Event) {
 	if h.audit == nil {
 		return
 	}
@@ -400,7 +399,7 @@ func (h *Handler) auditFlowEvent(ctx context.Context, e nswaudit.Event) {
 
 // auditFlowEventWithCaseID keeps a flow or task-workflow address in metadata and targets the case.
 // An unknown case stays empty rather than being mislabeled with a flow/child-workflow ID.
-func (h *Handler) auditFlowEventWithCaseID(ctx context.Context, e nswaudit.Event, caseID string) {
+func (h *Handler) auditFlowEventWithCaseID(ctx context.Context, e audit.Event, caseID string) {
 	if h.audit == nil {
 		return
 	}
@@ -411,13 +410,13 @@ func (h *Handler) auditFlowEventWithCaseID(ctx context.Context, e nswaudit.Event
 	}
 	e.Metadata["workflowId"] = workflowID
 	if caseID == "" {
-		e.Metadata["targetResolutionError"] = "workflow consignment could not be resolved"
+		e.Metadata["targetResolutionError"] = "the workflow's case could not be resolved"
 		slog.WarnContext(ctx, "workflow audit target could not be resolved", "workflowId", workflowID)
 	}
 	h.auditEvent(ctx, e)
 }
 
-func (h *Handler) auditEvent(ctx context.Context, e nswaudit.Event) {
+func (h *Handler) auditEvent(ctx context.Context, e audit.Event) {
 	if h.audit != nil {
 		h.audit.Audit(ctx, e)
 	}

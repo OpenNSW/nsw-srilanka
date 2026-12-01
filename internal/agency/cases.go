@@ -33,9 +33,9 @@ type TaskLister interface {
 	GetTasks(ctx context.Context, filter store.TaskFilter) ([]store.TaskRecord, error)
 }
 
-// CaseHandler serves the officer-facing case list and detail. Responses reuse the
-// JSON field names of the consignment list/detail, so trader-app's existing
-// ConsignmentDetailScreen renders a case without changes.
+// CaseHandler serves the officer-facing case list and detail. Responses use the JSON
+// field names of the applicant-facing case list and detail, so the portal's case detail
+// screen renders an agency case without changes.
 type CaseHandler struct {
 	repo       CaseRepository
 	tasks      TaskLister
@@ -73,8 +73,8 @@ type CaseDetail struct {
 	WorkflowNodes []WorkflowNode `json:"workflowNodes"`
 }
 
-// WorkflowNode is one task of any workflow in the case, in the consignment detail's
-// workflowNodes shape.
+// WorkflowNode is one task of any workflow in the case, in the applicant-facing case
+// detail's workflowNodes shape.
 type WorkflowNode struct {
 	// ID is the task's ID (one run of a TASK node), not the node's ID in the workflow definition.
 	ID                   string               `json:"id"`
@@ -194,10 +194,10 @@ func toSummary(c Case) CaseSummary {
 	return s
 }
 
-// toNode maps a task record to the node states ActionListView groups by. Mirrors
-// consignment.Service.buildNodeDTOsFromTaskRecords, copied rather than exported so the
-// agency can diverge (e.g. officer-facing state labels) without touching TNSW code.
-// name is the node's title (see CaseHandler.title).
+// toNode maps a task record to the node states the portal's action list groups by: a
+// task in none of the states listed below is IN_PROGRESS. The agency keeps its own
+// mapping so it can label states for its officers. name is the node's title (see
+// tasks.Title).
 func toNode(t store.TaskRecord, name string) WorkflowNode {
 	state := "IN_PROGRESS"
 	switch t.State {

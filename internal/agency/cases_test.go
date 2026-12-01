@@ -71,9 +71,9 @@ func (f fakeTasks) GetTasks(_ context.Context, filter store.TaskFilter) ([]store
 	return out, nil
 }
 
-// officer is a CDA user holding roles.
+// officer is a user of agency-a holding roles.
 func officer(roles ...string) *authn.Principal {
-	return &authn.Principal{Kind: authn.KindUser, OUHandle: "cda", Roles: roles}
+	return &authn.Principal{Kind: authn.KindUser, OUHandle: "agency-a", Roles: roles}
 }
 
 // requestBy builds a request authenticated as p, or unauthenticated when p is nil.
@@ -88,14 +88,14 @@ func requestBy(p *authn.Principal, target string, id string) *http.Request {
 	return r
 }
 
-// newCaseFixture serves case C1, owned by CDA's OU as officer, with tasks of several
+// newCaseFixture serves case C1, owned by agency-a's OU as officer, with tasks of several
 // roles, and returns the filters its task store is asked with.
 func newCaseFixture(t *testing.T) (*CaseHandler, *[]store.TaskFilter) {
 	t.Helper()
 	now := time.Now()
 	repo := fakeCaseRepo{
 		cases:  map[string]Case{"C1": {ID: "C1", State: "IN_PROGRESS", CreatedAt: now, UpdatedAt: now}},
-		owners: map[string]Owner{"C1": {OUHandle: "cda", Roles: []string{"officer"}}},
+		owners: map[string]Owner{"C1": {OUHandle: "agency-a", Roles: []string{"officer"}}},
 	}
 	officerRole := []string{"officer"}
 	var filters []store.TaskFilter
@@ -118,11 +118,11 @@ func TestCaseHandlerRequiresACatalogRole(t *testing.T) {
 		want int
 	}{
 		"unauthenticated": {nil, http.StatusUnauthorized},
-		"trader":          {officer("Trader"), http.StatusForbidden},
+		"applicant":       {officer("Applicant"), http.StatusForbidden},
 		// Only a user can be an officer, whatever roles a client token carries.
-		"client":      {&authn.Principal{Kind: authn.KindClient, ClientID: "NSW_TO_CDA", Roles: []string{"Officer"}}, http.StatusForbidden},
+		"client":      {&authn.Principal{Kind: authn.KindClient, ClientID: "service-client", Roles: []string{"Officer"}}, http.StatusForbidden},
 		"officer":     {officer("Officer"), http.StatusOK},
-		"mixed roles": {officer("Trader", "Officer"), http.StatusOK},
+		"mixed roles": {officer("Applicant", "Officer"), http.StatusOK},
 	} {
 		rec := httptest.NewRecorder()
 		h.HandleListCases(rec, requestBy(tc.p, "/api/v1/cases", ""))
@@ -142,7 +142,7 @@ func TestCaseHandlerShowsOnlyTheCallersCases(t *testing.T) {
 	h, _ := newCaseFixture(t)
 	for name, p := range map[string]*authn.Principal{
 		"another role": officer("Reviewer"),
-		"another OU":   {Kind: authn.KindUser, OUHandle: "sltb", Roles: []string{"Officer"}},
+		"another OU":   {Kind: authn.KindUser, OUHandle: "agency-b", Roles: []string{"Officer"}},
 	} {
 		rec := httptest.NewRecorder()
 		h.HandleListCases(rec, requestBy(p, "/api/v1/cases", ""))
@@ -164,7 +164,7 @@ func TestCaseHandlerDetailListsTheReadableTasks(t *testing.T) {
 	h, filters := newCaseFixture(t)
 
 	rec := httptest.NewRecorder()
-	h.HandleGetCase(rec, requestBy(officer("Reviewer", "Trader", "Officer"), "/api/v1/cases/C1", "C1"))
+	h.HandleGetCase(rec, requestBy(officer("Reviewer", "Applicant", "Officer"), "/api/v1/cases/C1", "C1"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
@@ -218,13 +218,13 @@ func TestCaseHandlerSharedTokenRole(t *testing.T) {
 	var filters []store.TaskFilter
 	repo := fakeCaseRepo{
 		cases:  map[string]Case{"C1": {ID: "C1"}},
-		owners: map[string]Owner{"C1": {OUHandle: "cda", Roles: []string{"accountant"}}},
+		owners: map[string]Owner{"C1": {OUHandle: "agency-a", Roles: []string{"accountant"}}},
 	}
 	h := NewCaseHandler(repo, fakeTasks{filters: &filters}, newSet(t, nil, nil),
-		map[string]string{"accountant": "CDA Officer", "officer": "CDA Officer"})
+		map[string]string{"accountant": "Agency Officer", "officer": "Agency Officer"})
 
 	rec := httptest.NewRecorder()
-	h.HandleGetCase(rec, requestBy(officer("CDA Officer", "CDA Officer"), "/api/v1/cases/C1", "C1"))
+	h.HandleGetCase(rec, requestBy(officer("Agency Officer", "Agency Officer"), "/api/v1/cases/C1", "C1"))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
