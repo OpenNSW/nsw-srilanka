@@ -4,16 +4,18 @@ package tasks
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 
 	"github.com/OpenNSW/core/httputil"
 	nswaudit "github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
+	"github.com/OpenNSW/core/platform/filefields"
 	"github.com/OpenNSW/core/platform/payloadschema"
 	"github.com/OpenNSW/core/platform/securitylog"
 	"github.com/OpenNSW/core/platform/storage/fileaccess"
@@ -23,7 +25,6 @@ import (
 	"github.com/OpenNSW/core/taskflow/renderer/zoneview"
 	"github.com/OpenNSW/core/taskflow/store"
 	taskauthzext "github.com/OpenNSW/nsw-srilanka/internal/tasks/extensions/authz"
-	"github.com/OpenNSW/nsw-srilanka/internal/tasks/filefields"
 	"github.com/OpenNSW/nsw-srilanka/internal/tasks/readauthz"
 )
 
@@ -34,9 +35,7 @@ const (
 	errTaskNotFound         = "task not found"
 	errAuthenticationReq    = "authentication required"
 	errForbiddenTaskAction  = "you may not perform this action on this task"
-	errInvalidRequestBody   = "invalid request body"
 	errStaleStep            = "this step is no longer active; refetch the task"
-	errRequestBodyTooLarge  = "request body too large"
 	errFileNotReference     = "a file in the submission is not a file reference; upload it again"
 	errFileNotYours         = "a file in the submission was issued to someone else"
 	errFileExpired          = "a file in the submission has expired; refetch the task and submit again"
@@ -44,6 +43,14 @@ const (
 	errFileShape            = "a file field in the submission does not have the shape the task declares"
 	errDraftNotEnabled      = "this step does not accept drafts"
 	errInvalidPayload       = "submission does not match the form"
+)
+
+// errTaskReadFailed and errFileResolveFailed mark the two resolution failures
+// that are not the caller's mistake. writeCompletion maps each to its status.
+var (
+	errTaskReadFailed    = errors.New("task read failed")
+	errActCheckFailed    = errors.New("act check failed")
+	errFileResolveFailed = errors.New("file resolve failed")
 )
 
 // TaskFetcher is the narrow surface HandleGetTask needs from the task store. GetTask's
@@ -190,14 +197,18 @@ func (h *HTTPHandler) HandleGetTask(w http.ResponseWriter, r *http.Request) {
 	httputil.JSON(w, http.StatusOK, resp)
 }
 
-// canAct reports whether in may act on record's active step. A failure to
-// decide is logged and taken as no: the reader can still open the task's
-// files, and refetches the task to submit them.
+// canAct reports whether in may act on record's active step. A step that
+// declares no authz rule is one no one may act on. A failure to decide is
+// logged and taken as no: the reader can still open the task's files, and
+// refetches the task to submit them.
 func (h *HTTPHandler) canAct(ctx context.Context, record store.TaskRecord, in taskauthz.Input) bool {
 	if h.CanAct == nil {
 		return false
 	}
 	ok, err := h.CanAct(ctx, record, in)
+	if errors.Is(err, orchestrator.ErrStepNotGuarded) {
+		return false
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "tasks: failed to decide whether the reader can act; their file references can only be opened", "taskId", record.TaskID, "error", err)
 		return false
@@ -214,8 +225,6 @@ func (h *HTTPHandler) canAct(ctx context.Context, record store.TaskRecord, in ta
 // completes only that step, so a submission for a step the task has since left is
 // rejected (409) instead of applied to a later one.
 func (h *HTTPHandler) HandleCompleteTaskStep(w http.ResponseWriter, r *http.Request) {
-	// TODO: retrieve the authenticated context and validate it against the
-	// task's ownership bounds before completing the step.
 	taskID := r.PathValue("id")
 	if taskID == "" {
 		slog.ErrorContext(r.Context(), "tasks: missing task id in request")
@@ -229,18 +238,23 @@ func (h *HTTPHandler) HandleCompleteTaskStep(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	payload, ok := h.decodeSubmission(w, r, "taskId", taskID, "stepId", stepID)
+	record, err := h.admitSubmitter(r.Context(), taskID, stepID)
+	if err != nil {
+		h.writeCompletion(w, r, err, nil, "taskId", taskID, "stepId", stepID)
+		return
+	}
+	payload, digest, ok := h.decodeSubmission(w, r, "taskId", taskID, "stepId", stepID)
 	if !ok {
 		return
 	}
-	// Captured before the call: core may strip system keys from the payload.
-	// The same list is what a file-resolution denial records.
-	attrs := []any{"taskId", taskID, "stepId", stepID, "command", payload[orchestrator.CommandVar]}
-	if !h.resolveFiles(w, r, taskID, stepID, payload, attrs) {
-		return
+	// Read before the call: core may strip system keys from the payload.
+	command, _ := payload[orchestrator.CommandVar].(string)
+	attrs := []any{"taskId", taskID, "stepId", stepID, "command", command}
+	err = h.resolveFiles(r.Context(), record, payload)
+	if err == nil {
+		err = h.Manager.CompleteTaskStep(r.Context(), taskID, stepID, payload)
 	}
-	err := h.Manager.CompleteTaskStep(r.Context(), taskID, stepID, payload)
-	h.writeCompletion(w, r, err, attrs...)
+	h.writeCompletion(w, r, err, digest, attrs...)
 }
 
 // HandleCompleteTaskStepByToken advances a task by completing the step an external
@@ -264,23 +278,28 @@ func (h *HTTPHandler) HandleCompleteTaskStepByToken(w http.ResponseWriter, r *ht
 			"reason", "invalid_callback_token",
 			"error", callbacktoken.ErrInvalid,
 		)
-		h.auditTaskUpdate(r.Context(), "", true, taskAuditMeta(http.StatusBadRequest, "invalid_callback_token"))
+		h.auditTaskUpdate(r.Context(), "", true, taskAuditMeta(http.StatusBadRequest, "invalid_callback_token"), nil)
 		httputil.Error(w, r, http.StatusBadRequest, errInvalidCallbackToken)
 		return
 	}
 
-	payload, ok := h.decodeSubmission(w, r, "taskId", taskID, "stepId", stepID)
+	record, err := h.admitSubmitter(r.Context(), taskID, stepID)
+	if err != nil {
+		h.writeCompletion(w, r, err, nil, "taskId", taskID, "stepId", stepID)
+		return
+	}
+	payload, digest, ok := h.decodeSubmission(w, r, "taskId", taskID, "stepId", stepID)
 	if !ok {
 		return
 	}
-	// Captured before the call: core may strip system keys from the payload.
-	// The same list is what a file-resolution denial records.
-	attrs := []any{"taskId", taskID, "stepId", stepID, "command", payload[orchestrator.CommandVar]}
-	if !h.resolveFiles(w, r, taskID, stepID, payload, attrs) {
-		return
+	// Read before the call: core may strip system keys from the payload.
+	command, _ := payload[orchestrator.CommandVar].(string)
+	attrs := []any{"taskId", taskID, "stepId", stepID, "command", command}
+	err = h.resolveFiles(r.Context(), record, payload)
+	if err == nil {
+		err = h.Manager.CompleteTaskStepByToken(r.Context(), token, payload)
 	}
-	err = h.Manager.CompleteTaskStepByToken(r.Context(), token, payload)
-	h.writeCompletion(w, r, err, attrs...)
+	h.writeCompletion(w, r, err, digest, attrs...)
 }
 
 // HandleSaveDraft stores a draft of a step without completing it. It is the
@@ -308,43 +327,49 @@ func (h *HTTPHandler) HandleSaveDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req, ok := h.decodeEnvelope(w, r, "taskId", taskID, "stepId", stepID)
+	attrs := []any{"taskId", taskID, "stepId", stepID, "draft", true}
+	record, err := h.admitSubmitter(r.Context(), taskID, stepID)
+	if err != nil {
+		h.writeCompletion(w, r, err, nil, attrs...)
+		return
+	}
+	req, ok := h.decodeEnvelope(w, r, attrs...)
 	if !ok {
 		return
 	}
 	if req.Command != "" {
 		slog.ErrorContext(r.Context(), "tasks: draft request names a command", "taskId", taskID, "stepId", stepID, "command", req.Command)
-		httputil.Error(w, r, http.StatusBadRequest, errInvalidRequestBody)
+		h.auditTaskUpdate(r.Context(), taskID, true, taskAuditMeta(http.StatusBadRequest, httputil.MsgInvalidBody, "taskId", taskID, "stepId", stepID, "draft", true, "command", req.Command), req.digest)
+		httputil.Error(w, r, http.StatusBadRequest, httputil.MsgInvalidBody)
 		return
 	}
 	payload := req.Payload
 	if payload == nil {
 		payload = make(map[string]any)
 	}
-	attrs := []any{"taskId", taskID, "stepId", stepID, "draft", true}
-	if !h.resolveFiles(w, r, taskID, stepID, payload, attrs) {
-		return
+	err = h.resolveFiles(r.Context(), record, payload)
+	if err == nil {
+		// Marked as a draft save so the payload schema extension knows a draft by the
+		// route it came through, not by the command core sets for it.
+		err = h.Manager.SaveDraft(payloadschema.WithDraft(r.Context()), taskID, stepID, payload)
 	}
-	// Marked as a draft save so the payload schema extension knows a draft by the
-	// route it came through, not by the command core sets for it.
-	err := h.Manager.SaveDraft(payloadschema.WithDraft(r.Context()), taskID, stepID, payload)
-	h.writeCompletion(w, r, err, attrs...)
+	h.writeCompletion(w, r, err, req.digest, attrs...)
 }
 
 // decodeSubmission reads the {command, payload} envelope both completion routes take
-// and returns the payload with the command set under the reserved "__command" key.
-// On a bad request it writes the error response and returns false. logAttrs name
-// the step in the log lines.
-func (h *HTTPHandler) decodeSubmission(w http.ResponseWriter, r *http.Request, logAttrs ...any) (map[string]any, bool) {
+// and returns the payload with the command set under the reserved "__command" key,
+// plus the envelope digest taken before that key is added. On a bad request it
+// writes the error response and returns false. logAttrs name the step in the log lines.
+func (h *HTTPHandler) decodeSubmission(w http.ResponseWriter, r *http.Request, logAttrs ...any) (map[string]any, any, bool) {
 	req, ok := h.decodeEnvelope(w, r, logAttrs...)
 	if !ok {
-		return nil, false
+		return nil, nil, false
 	}
 
 	if req.Command == "" {
 		slog.ErrorContext(r.Context(), "tasks: failed to parse request", append(logAttrs, "error", errors.New("invalid request body: must contain 'command' (string)"))...)
-		httputil.Error(w, r, http.StatusBadRequest, errInvalidRequestBody)
-		return nil, false
+		httputil.Error(w, r, http.StatusBadRequest, httputil.MsgInvalidBody)
+		return nil, nil, false
 	}
 
 	payload := req.Payload
@@ -355,134 +380,152 @@ func (h *HTTPHandler) decodeSubmission(w http.ResponseWriter, r *http.Request, l
 	payload[orchestrator.CommandVar] = req.Command
 
 	slog.InfoContext(r.Context(), "tasks: processing complete step command", append(logAttrs, "command", req.Command)...)
-	return payload, true
+	return payload, req.digest, true
 }
 
-// decodeEnvelope reads the {command, payload} envelope the completion and draft
-// routes take: one JSON value within the size limit, whose payload does not set
-// the reserved "__command" key. On a bad request it writes the error response and
-// returns false. logAttrs name the step in the log lines.
-func (h *HTTPHandler) decodeEnvelope(w http.ResponseWriter, r *http.Request, logAttrs ...any) (completeTaskStepRequest, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, h.MaxRequestBytes)
+// envelopeBodyOptions is the task envelope's contract beyond DecodeJSON's defaults: a field
+// it does not declare is ignored.
+var envelopeBodyOptions = []httputil.DecodeOption{httputil.AllowUnknownFields()}
 
+// decodeEnvelope reads the {command, payload} envelope the completion and draft
+// routes take: at most one JSON value within the size limit, whose payload does not
+// set the reserved "__command" key. An empty body is an empty envelope; a route that
+// needs a command checks for one. On a bad request it writes the error response and
+// returns false. logAttrs name the step in the log lines. On success, req.digest is
+// the size and SHA-256 of the envelope as encoding/json encodes it. A refused body
+// has one too when its JSON value decoded and only what follows it was refused; one
+// whose value does not decode has none.
+func (h *HTTPHandler) decodeEnvelope(w http.ResponseWriter, r *http.Request, logAttrs ...any) (completeTaskStepRequest, bool) {
 	ctx := r.Context()
 	var req completeTaskStepRequest
+	var digest any
 	fail := func(status int, message string, err error) {
 		slog.ErrorContext(ctx, "tasks: failed to parse request", append(logAttrs, "error", err)...)
 		meta := taskAuditMeta(status, message, logAttrs...)
 		if req.Command != "" {
 			meta["command"] = req.Command
 		}
-		h.auditTaskUpdate(ctx, attrString(logAttrs, "taskId"), true, meta)
+		h.auditTaskUpdate(ctx, attrString(logAttrs, "taskId"), true, meta, digest)
 		httputil.Error(w, r, status, message)
 	}
 
-	// The body must contain at most one JSON value: json.Decoder.Decode only parses the
-	// first value and silently ignores anything after it, so a second Decode call is
-	// required to confirm nothing trails it.
-	dec := json.NewDecoder(r.Body)
-	if err := dec.Decode(&req); err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
-			fail(http.StatusRequestEntityTooLarge, errRequestBodyTooLarge, err)
-			return completeTaskStepRequest{}, false
-		}
-
-		// An empty body is tolerated here; a route that needs a command checks for one.
-		// Only fail on genuinely malformed JSON.
-		if !errors.Is(err, io.EOF) && !errors.Is(err, http.ErrBodyReadAfterClose) {
-			fail(http.StatusBadRequest, errInvalidRequestBody, errors.New("invalid request body: malformed JSON"))
-			return completeTaskStepRequest{}, false
-		}
-
-		// If unexpected data follows the first JSON value, reject the request.
-	} else if err := dec.Decode(new(struct{})); !errors.Is(err, io.EOF) {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
-			fail(http.StatusRequestEntityTooLarge, errRequestBodyTooLarge, err)
-			return completeTaskStepRequest{}, false
-		}
-		fail(http.StatusBadRequest, errInvalidRequestBody, errors.New("invalid request body: unexpected data after JSON value"))
+	err := httputil.DecodeJSON(w, r, h.MaxRequestBytes, &req, envelopeBodyOptions...)
+	// The digest is taken from the JSON value whenever it decoded: also when what follows
+	// it is refused (ErrTrailingData), but not when the value itself is refused or absent.
+	if err == nil || errors.Is(err, httputil.ErrTrailingData) {
+		digest = h.envelopeDigest(req)
+	}
+	switch {
+	case err == nil, errors.Is(err, httputil.ErrBodyEmpty):
+	case errors.Is(err, httputil.ErrBodyTooLarge):
+		fail(http.StatusRequestEntityTooLarge, httputil.MsgBodyTooLarge, err)
+		return completeTaskStepRequest{}, false
+	default:
+		fail(http.StatusBadRequest, httputil.MsgInvalidBody, err)
 		return completeTaskStepRequest{}, false
 	}
 
 	// Validate system metadata collision
 	if _, exists := req.Payload[orchestrator.CommandVar]; exists {
-		fail(http.StatusBadRequest, errInvalidRequestBody, errors.New("invalid request payload: '__command' is a reserved system key"))
+		fail(http.StatusBadRequest, httputil.MsgInvalidBody, errors.New("invalid request payload: '__command' is a reserved system key"))
 		return completeTaskStepRequest{}, false
 	}
+	req.digest = digest
 	return req, true
 }
 
-// resolveFiles replaces the file references in a submission for step stepID
-// of task taskID with the stored values they stand for, so only those are
-// stored. auditAttrs is the slog-style list the denial and the completion
-// record both carry. On failure it writes the response and returns false.
-func (h *HTTPHandler) resolveFiles(w http.ResponseWriter, r *http.Request, taskID, stepID string, payload map[string]any, auditAttrs []any) bool {
-	ctx := r.Context()
+// errCanActUnset reports a handler built without CanAct, which cannot decide whether a
+// caller may act, so admitSubmitter refuses every submission.
+var errCanActUnset = errors.New("tasks: CanAct is not set")
+
+// admitSubmitter returns the task a submission or draft for step stepID of task taskID
+// is for, or the error writeCompletion answers when it can't be taken: the caller has no
+// identity, the task does not exist or can't be read, stepID is not its active step, the
+// step declares no authz rule, or the caller may not act on it. The routes call it before
+// reading the body, so a request it refuses is never read. It decides only whether the
+// caller may act on the step at all, by the rules core enforces (CanAct); core still
+// decides which command they may run. It fails closed: without CanAct, or when CanAct
+// can't decide, no one is admitted.
+func (h *HTTPHandler) admitSubmitter(ctx context.Context, taskID, stepID string) (store.TaskRecord, error) {
+	in, ok := taskauthz.InputFromContext(ctx)
+	if !ok {
+		return store.TaskRecord{}, taskauthzext.ErrUnauthenticated
+	}
 	record, err := h.Store.GetTask(ctx, taskID)
 	if errors.Is(err, store.ErrTaskNotFound) {
-		h.rejectFiles(w, r, taskID, http.StatusNotFound, errTaskNotFound, "task_not_found", auditAttrs...)
-		return false
+		return store.TaskRecord{}, err
 	}
 	if err != nil {
-		h.auditTaskUpdate(ctx, taskID, true, taskAuditMeta(http.StatusInternalServerError, "task_read_failed", auditAttrs...))
-		httputil.InternalServerError(w, r, "tasks: failed to read task", err, "taskId", taskID)
-		return false
+		return store.TaskRecord{}, fmt.Errorf("%w: %w", errTaskReadFailed, err)
 	}
-	// Which fields hold files depends on the step. Core rejects a submission
-	// for a step that is not active anyway; do it first, before resolving
-	// anything against the wrong step.
+	// Core refuses a submission for a step that is not active; refusing it here as well
+	// keeps the body of one from being read, and files from being resolved against the
+	// wrong step.
 	if record.ActiveStepID != stepID {
-		err := fmt.Errorf("%w: call was for step %q, active step is %q", orchestrator.ErrStaleStep, stepID, record.ActiveStepID)
-		h.writeCompletion(w, r, err, auditAttrs...)
-		return false
+		return store.TaskRecord{}, fmt.Errorf("%w: call was for step %q, active step is %q", orchestrator.ErrStaleStep, stepID, record.ActiveStepID)
 	}
-
-	p, _ := authn.FromContext(ctx)
-	err = h.Files.FromCaller(ctx, record, payload, p)
+	if h.CanAct == nil {
+		return store.TaskRecord{}, fmt.Errorf("%w: %w", errActCheckFailed, errCanActUnset)
+	}
+	mayAct, err := h.CanAct(ctx, record, in)
 	switch {
-	case err == nil:
-		return true
-	case errors.Is(err, fileaccess.ErrInvalid):
-		slog.WarnContext(ctx, "tasks: submission carries a file value that is not a file reference", "taskId", taskID, "stepId", stepID)
-		h.rejectFiles(w, r, taskID, http.StatusBadRequest, errFileNotReference, "file_not_reference", auditAttrs...)
-	case errors.Is(err, fileaccess.ErrNotYours):
-		slog.WarnContext(ctx, "tasks: submission carries a file issued to someone else", "taskId", taskID, "stepId", stepID, "error", err)
-		h.rejectFiles(w, r, taskID, http.StatusForbidden, errFileNotYours, "file_not_yours", auditAttrs...)
-	case errors.Is(err, fileaccess.ErrScope):
-		slog.WarnContext(ctx, "tasks: submission carries a file that can't be submitted", "taskId", taskID, "stepId", stepID, "error", err)
-		h.rejectFiles(w, r, taskID, http.StatusForbidden, errFileScope, "file_scope", auditAttrs...)
-	case errors.Is(err, fileaccess.ErrExpired):
-		h.rejectFiles(w, r, taskID, http.StatusGone, errFileExpired, "file_expired", auditAttrs...)
-	case errors.Is(err, filefields.ErrShape):
-		slog.WarnContext(ctx, "tasks: submission has a file field of the wrong shape", "taskId", taskID, "stepId", stepID, "error", err)
-		h.rejectFiles(w, r, taskID, http.StatusBadRequest, errFileShape, "file_shape", auditAttrs...)
-	default:
-		h.auditTaskUpdate(ctx, taskID, true, taskAuditMeta(http.StatusInternalServerError, "file_resolve_failed", auditAttrs...))
-		httputil.InternalServerError(w, r, "tasks: failed to resolve file references", err, "taskId", taskID, "stepId", stepID)
+	case errors.Is(err, orchestrator.ErrStepNotGuarded):
+		return store.TaskRecord{}, err
+	case err != nil:
+		return store.TaskRecord{}, fmt.Errorf("%w: %w", errActCheckFailed, err)
+	case !mayAct:
+		return store.TaskRecord{}, fmt.Errorf("%w: the caller may not act on step %q", taskauthzext.ErrForbidden, stepID)
 	}
-	return false
+	return record, nil
 }
 
-func (h *HTTPHandler) rejectFiles(w http.ResponseWriter, r *http.Request, taskID string, status int, public, code string, auditAttrs ...any) {
-	h.auditTaskUpdate(r.Context(), taskID, true, taskAuditMeta(status, code, auditAttrs...))
-	httputil.Error(w, r, status, public)
+// resolveFiles replaces the file references in a submission for record's active
+// step with the stored values they stand for, so only those are stored. record
+// is the task admitSubmitter admitted. A file the caller cannot submit is
+// returned for writeCompletion to answer.
+func (h *HTTPHandler) resolveFiles(ctx context.Context, record store.TaskRecord, payload map[string]any) error {
+	p, _ := authn.FromContext(ctx)
+	err := h.Files.FromCaller(ctx, record, payload, p)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, fileaccess.ErrInvalid),
+		errors.Is(err, fileaccess.ErrNotYours),
+		errors.Is(err, fileaccess.ErrScope),
+		errors.Is(err, fileaccess.ErrExpired),
+		errors.Is(err, filefields.ErrShape):
+		return err
+	default:
+		return fmt.Errorf("%w: %w", errFileResolveFailed, err)
+	}
 }
 
 // writeCompletion answers a completion attempt or a draft save: 204 when the workflow accepted the
-// step, otherwise the error mapped to its status. logAttrs name the step.
-func (h *HTTPHandler) writeCompletion(w http.ResponseWriter, r *http.Request, err error, logAttrs ...any) {
+// step, otherwise the error mapped to its status. digest is the envelope's size and
+// SHA-256 for category=audit only. logAttrs name the step for system slog and audit metadata.
+func (h *HTTPHandler) writeCompletion(w http.ResponseWriter, r *http.Request, err error, digest any, logAttrs ...any) {
 	ctx := r.Context()
 	taskID := attrString(logAttrs, "taskId")
 	finish := func(status int, failure bool, code string) {
-		h.auditTaskUpdate(ctx, taskID, failure, taskAuditMeta(status, code, logAttrs...))
+		h.auditTaskUpdate(ctx, taskID, failure, taskAuditMeta(status, code, logAttrs...), digest)
+	}
+	if h.writeResolveFailure(w, r, err, taskID, attrString(logAttrs, "stepId"), finish) {
+		return
 	}
 
 	switch {
 	case err == nil:
 		finish(http.StatusNoContent, false, "")
 		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, store.ErrTaskNotFound):
+		finish(http.StatusNotFound, true, "task_not_found")
+		httputil.Error(w, r, http.StatusNotFound, errTaskNotFound)
+	case errors.Is(err, errTaskReadFailed):
+		finish(http.StatusInternalServerError, true, "task_read_failed")
+		httputil.InternalServerError(w, r, "tasks: failed to read task", err, "taskId", taskID)
+	case errors.Is(err, errActCheckFailed):
+		finish(http.StatusInternalServerError, true, "act_check_failed")
+		httputil.InternalServerError(w, r, "tasks: failed to decide whether the caller may act", err, "taskId", taskID)
 	case errors.Is(err, orchestrator.ErrStaleStep):
 		slog.InfoContext(ctx, "tasks: stale step", append(logAttrs, "error", err)...)
 		finish(http.StatusConflict, true, "stale_step")
@@ -517,8 +560,45 @@ func (h *HTTPHandler) writeCompletion(w http.ResponseWriter, r *http.Request, er
 	}
 }
 
-func (h *HTTPHandler) auditTaskUpdate(ctx context.Context, taskID string, failure bool, meta map[string]any) {
-	h.auditEvent(ctx, nswaudit.TaskEvent(nswaudit.ActionUpdate, taskID, failure, meta))
+// writeResolveFailure answers an error from resolveFiles: the status, the log
+// line, and the audit record. False when err is not one of those.
+func (h *HTTPHandler) writeResolveFailure(w http.ResponseWriter, r *http.Request, err error, taskID, stepID string, finish func(int, bool, string)) bool {
+	ctx := r.Context()
+	switch {
+	case errors.Is(err, fileaccess.ErrInvalid):
+		slog.WarnContext(ctx, "tasks: submission carries a file value that is not a file reference", "taskId", taskID, "stepId", stepID)
+		finish(http.StatusBadRequest, true, "file_not_reference")
+		httputil.Error(w, r, http.StatusBadRequest, errFileNotReference)
+	case errors.Is(err, fileaccess.ErrNotYours):
+		slog.WarnContext(ctx, "tasks: submission carries a file issued to someone else", "taskId", taskID, "stepId", stepID, "error", err)
+		finish(http.StatusForbidden, true, "file_not_yours")
+		httputil.Error(w, r, http.StatusForbidden, errFileNotYours)
+	case errors.Is(err, fileaccess.ErrScope):
+		slog.WarnContext(ctx, "tasks: submission carries a file that can't be submitted", "taskId", taskID, "stepId", stepID, "error", err)
+		finish(http.StatusForbidden, true, "file_scope")
+		httputil.Error(w, r, http.StatusForbidden, errFileScope)
+	case errors.Is(err, fileaccess.ErrExpired):
+		finish(http.StatusGone, true, "file_expired")
+		httputil.Error(w, r, http.StatusGone, errFileExpired)
+	case errors.Is(err, filefields.ErrShape):
+		slog.WarnContext(ctx, "tasks: submission has a file field of the wrong shape", "taskId", taskID, "stepId", stepID, "error", err)
+		finish(http.StatusBadRequest, true, "file_shape")
+		httputil.Error(w, r, http.StatusBadRequest, errFileShape)
+	case errors.Is(err, errFileResolveFailed):
+		finish(http.StatusInternalServerError, true, "file_resolve_failed")
+		httputil.InternalServerError(w, r, "tasks: failed to resolve file references", err, "taskId", taskID, "stepId", stepID)
+	default:
+		return false
+	}
+	return true
+}
+
+func (h *HTTPHandler) auditTaskUpdate(ctx context.Context, taskID string, failure bool, meta map[string]any, digest any) {
+	e := nswaudit.TaskEvent(nswaudit.ActionUpdate, taskID, failure, meta)
+	if digest != nil {
+		e.Message = digest
+	}
+	h.auditEvent(ctx, e)
 }
 
 // taskAuditMeta copies the step, command, and draft flag out of a slog-style
@@ -538,6 +618,25 @@ func taskAuditMeta(status int, errCode string, logAttrs ...any) map[string]any {
 		meta["error"] = errCode
 	}
 	return meta
+}
+
+// envelopeDigest returns the size and SHA-256 of v as encoding/json encodes it.
+// Nil when Audit is unset, so nothing is marshaled.
+//
+// TODO(#903): record the form values once audit has a destination with its own access rules.
+func (h *HTTPHandler) envelopeDigest(v any) any {
+	if h.Audit == nil {
+		return nil
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return map[string]any{"error": "payload not recorded"}
+	}
+	sum := sha256.Sum256(raw)
+	return map[string]any{
+		"bytes":  len(raw),
+		"sha256": hex.EncodeToString(sum[:]),
+	}
 }
 
 func (h *HTTPHandler) auditEvent(ctx context.Context, e nswaudit.Event) {
@@ -587,4 +686,6 @@ func attrBool(attrs []any, key string) (bool, bool) {
 type completeTaskStepRequest struct {
 	Command string         `json:"command"`
 	Payload map[string]any `json:"payload"`
+	// digest is the size and SHA-256 of this envelope once Decode has succeeded.
+	digest any `json:"-"`
 }

@@ -2,41 +2,47 @@ package caseparty
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"regexp"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 )
 
-func newMockDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
+func newMockDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock) {
 	t.Helper()
-	sqlDB, mock, err := sqlmock.New()
+	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	db, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB}), &gorm.Config{
-		Logger:                 logger.Default.LogMode(logger.Silent),
-		SkipDefaultTransaction: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { _ = db.Close() })
 	return db, mock
 }
 
+const wantUpsert = `INSERT INTO case_parties (case_id, role, party_type, party_id, assigned_by, created_at, updated_at) ` +
+	`VALUES ($1, $2, $3, $4, $5, $6, $7) ` +
+	`ON CONFLICT (case_id, role) DO UPDATE SET party_type = EXCLUDED.party_type, party_id = EXCLUDED.party_id, ` +
+	`assigned_by = EXCLUDED.assigned_by, updated_at = EXCLUDED.updated_at`
+
+// recentUTC matches a UTC time.Time within a minute of now.
+type recentUTC struct{}
+
+func (recentUTC) Match(v driver.Value) bool {
+	ts, ok := v.(time.Time)
+	return ok && ts.Location() == time.UTC && time.Since(ts) >= 0 && time.Since(ts) < time.Minute
+}
+
 // Assigning a role upserts on (case_id, role), so a second assignment replaces the holder
-// rather than adding one.
+// rather than adding one: the update sets the party, its assigner and updated_at, and
+// keeps the row's created_at.
 func TestAssignReplacesTheHolder(t *testing.T) {
 	db, mock := newMockDB(t)
 	by := "user-1"
-	mock.ExpectExec(`INSERT INTO "case_parties" \("case_id","role","party_type","party_id","assigned_by","created_at","updated_at"\) `+
-		`VALUES .* ON CONFLICT \("case_id","role"\) DO UPDATE SET "party_type"="excluded"."party_type","party_id"="excluded"."party_id",`+
-		`"assigned_by"="excluded"."assigned_by","updated_at"="excluded"."updated_at"`).
-		WithArgs("C1", "cha", TypeOU, "cha-ou", by, sqlmock.AnyArg(), sqlmock.AnyArg()).
+	mock.ExpectExec(regexp.QuoteMeta(wantUpsert)).
+		WithArgs("C1", "cha", TypeOU, "cha-ou", by, recentUTC{}, recentUTC{}).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	err := Assign(context.Background(), db, Party{CaseID: "C1", Role: "cha", Type: TypeOU, ID: "cha-ou", AssignedBy: &by})
@@ -45,6 +51,94 @@ func TestAssignReplacesTheHolder(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A party no user assigned has a NULL assigned_by, which also clears an earlier holder's.
+func TestAssignWithoutAssigner(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectExec(regexp.QuoteMeta(wantUpsert)).
+		WithArgs("C1", "cha", TypeOU, "cha-ou", nil, recentUTC{}, recentUTC{}).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	if err := Assign(context.Background(), db, Party{CaseID: "C1", Role: "cha", Type: TypeOU, ID: "cha-ou"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A CreatedAt the caller sets is the one inserted; updated_at is still the current time.
+func TestAssignKeepsAGivenCreatedAt(t *testing.T) {
+	db, mock := newMockDB(t)
+	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	mock.ExpectExec(regexp.QuoteMeta(wantUpsert)).
+		WithArgs("C1", "trader", TypeOU, "acme", nil, created, recentUTC{}).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	err := Assign(context.Background(), db, Party{CaseID: "C1", Role: "trader", Type: TypeOU, ID: "acme", CreatedAt: created})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Given a transaction, Assign writes on it, so the assignment commits or rolls back with
+// the transaction's other writes.
+func TestAssignInATransaction(t *testing.T) {
+	db, mock := newMockDB(t)
+	mock.ExpectBegin()
+	mock.ExpectExec(regexp.QuoteMeta(wantUpsert)).
+		WithArgs("C1", "cha", TypeOU, "cha-ou", nil, recentUTC{}, recentUTC{}).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	tx, err := db.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Assign(context.Background(), tx, Party{CaseID: "C1", Role: "cha", Type: TypeOU, ID: "cha-ou"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// recordingExecer records the statements run on it.
+type recordingExecer struct{ queries []string }
+
+func (r *recordingExecer) ExecContext(_ context.Context, query string, _ ...any) (sql.Result, error) {
+	r.queries = append(r.queries, query)
+	return sqlmock.NewResult(0, 1), nil
+}
+
+// Assign writes only on the Execer it is given, never on a connection of its own.
+func TestAssignUsesTheGivenExecer(t *testing.T) {
+	var ex recordingExecer
+	if err := Assign(context.Background(), &ex, Party{CaseID: "C1", Role: "cha", Type: TypeOU, ID: "cha-ou"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(ex.queries) != 1 || ex.queries[0] != wantUpsert {
+		t.Errorf("queries = %q, want the upsert once", ex.queries)
+	}
+}
+
+// A database failure comes back wrapped, not swallowed.
+func TestAssignPropagatesFailures(t *testing.T) {
+	db, mock := newMockDB(t)
+	boom := errors.New("connection refused")
+	mock.ExpectExec(regexp.QuoteMeta(wantUpsert)).WillReturnError(boom)
+
+	err := Assign(context.Background(), db, Party{CaseID: "C1", Role: "cha", Type: TypeOU, ID: "cha-ou"})
+	if !errors.Is(err, boom) {
+		t.Errorf("got %v, want the underlying error", err)
 	}
 }
 
@@ -68,7 +162,7 @@ func TestAssignRequiresEveryKey(t *testing.T) {
 
 func TestRolesOf(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery(`SELECT "role" FROM "case_parties" WHERE case_id = \$1 AND \(party_type = \$2 AND party_id = \$3\)`).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT role FROM case_parties WHERE case_id = $1 AND ((party_type = $2 AND party_id = $3))`)).
 		WithArgs("C1", TypeOU, "acme").
 		WillReturnRows(sqlmock.NewRows([]string{"role"}).AddRow("trader").AddRow("cha"))
 
@@ -87,8 +181,8 @@ func TestRolesOf(t *testing.T) {
 // With several parties, a role held by any of them counts.
 func TestRolesOfAnyParty(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery(`SELECT "role" FROM "case_parties" WHERE case_id = \$1 AND `+
-		`\(\(party_type = \$2 AND party_id = \$3\) OR \(party_type = \$4 AND party_id = \$5\)\)`).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT role FROM case_parties WHERE case_id = $1 AND `+
+		`((party_type = $2 AND party_id = $3) OR (party_type = $4 AND party_id = $5))`)).
 		WithArgs("C1", TypeOU, "acme", TypeUser, "user-1").
 		WillReturnRows(sqlmock.NewRows([]string{"role"}).AddRow("officer"))
 
@@ -108,15 +202,16 @@ func TestRolesOfAnyParty(t *testing.T) {
 // not an error, so the caller is denied rather than failed.
 func TestRolesOfNoMatch(t *testing.T) {
 	db, mock := newMockDB(t)
-	mock.ExpectQuery(`SELECT "role" FROM "case_parties"`).
+	mock.ExpectQuery(`SELECT role FROM case_parties`).
+		WithArgs("gone", TypeOU, "acme").
 		WillReturnRows(sqlmock.NewRows([]string{"role"}))
 
 	roles, err := NewRepository(db).RolesOf(context.Background(), "gone", OU("acme"))
 	if err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
-	if len(roles) != 0 {
-		t.Errorf("roles = %v, want none", roles)
+	if roles == nil || len(roles) != 0 {
+		t.Errorf("roles = %v, want an empty map", roles)
 	}
 }
 
@@ -124,7 +219,19 @@ func TestRolesOfNoMatch(t *testing.T) {
 func TestRolesOfPropagatesFailures(t *testing.T) {
 	db, mock := newMockDB(t)
 	boom := errors.New("connection refused")
-	mock.ExpectQuery(`SELECT "role" FROM "case_parties"`).WillReturnError(boom)
+	mock.ExpectQuery(`SELECT role FROM case_parties`).WillReturnError(boom)
+
+	if _, err := NewRepository(db).RolesOf(context.Background(), "C1", OU("acme")); !errors.Is(err, boom) {
+		t.Errorf("got %v, want the underlying error", err)
+	}
+}
+
+// A failure while reading the rows is a failure too.
+func TestRolesOfPropagatesRowFailures(t *testing.T) {
+	db, mock := newMockDB(t)
+	boom := errors.New("connection reset")
+	mock.ExpectQuery(`SELECT role FROM case_parties`).
+		WillReturnRows(sqlmock.NewRows([]string{"role"}).AddRow("trader").RowError(0, boom))
 
 	if _, err := NewRepository(db).RolesOf(context.Background(), "C1", OU("acme")); !errors.Is(err, boom) {
 		t.Errorf("got %v, want the underlying error", err)

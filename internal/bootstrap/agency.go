@@ -4,11 +4,10 @@ package bootstrap
 // in place of TNSW's consignment stack. See internal/agency and docs/agency.md.
 
 import (
+	"database/sql"
 	"net/http"
 
 	"github.com/OpenNSW/core/artifact"
-	"gorm.io/gorm"
-
 	"github.com/OpenNSW/core/platform/catalog"
 	"github.com/OpenNSW/nsw-srilanka/internal/agency"
 	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
@@ -21,16 +20,17 @@ import (
 // unconditionally for both modes, since an agency case needs no mode-specific admin code.
 func mountAgency(
 	mux *http.ServeMux,
-	db *gorm.DB,
+	db *sql.DB,
 	artifacts *artifact.Set,
 	flows *caseflow.Service,
 	clientFlows caseflow.ClientFlows,
 	tasks agency.TaskLister,
 	cat *catalog.Catalog,
+	maxRequestBytes int64,
 	withAuth func(http.Handler) http.Handler,
 	withScope func(string) func(http.Handler) http.Handler,
 ) {
-	start := caseflow.NewClientHandler(flows, clientFlows, cat.Clients)
+	start := caseflow.NewClientHandler(flows, clientFlows, cat.Clients, maxRequestBytes)
 	mux.Handle("POST /api/v1/internal/cases/{caseId}/flows", withAuth(withScope(caseflow.ScopeFlowStart)(http.HandlerFunc(start.HandleStart))))
 
 	// ConsignmentRead is the read scope the portal's token already carries; the
