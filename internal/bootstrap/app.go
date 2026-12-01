@@ -597,6 +597,11 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// routes, or the agency's inject and case routes. The shared routes above serve both.
 	if agencyMode {
 		if err := mountAgency(mux, sqlDB, artifacts, flowService, cfg.Flows.Clients, task.Store, globalCatalog, cfg.Server.MaxRequestBytes, withAuth, withScope); err != nil {
+			_ = stopParentRunner()
+			_ = stopTask()
+			temporalClient.Close()
+			_ = authnManager.Close()
+			_ = database.Close(db)
 			return nil, err
 		}
 	} else {
