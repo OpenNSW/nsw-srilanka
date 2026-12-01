@@ -135,12 +135,13 @@ func TestDashboardService_Attention_QueryError(t *testing.T) {
 	assert.ErrorContains(t, err, "list needs-attention items")
 }
 
-// fakeTaskWorkflows answers GetStatus from statuses, or with err for a workflow in errs, and
-// records which workflows were read.
+// fakeTaskWorkflows answers GetStatus from statuses, with err for a workflow in errs, or with
+// no instance and no error for a workflow in missing, and records which workflows were read.
 type fakeTaskWorkflows struct {
 	mu       sync.Mutex
 	statuses map[string]workflow.ExecutionStatus
 	errs     map[string]error
+	missing  map[string]bool
 	read     []string
 }
 
@@ -150,6 +151,9 @@ func (f *fakeTaskWorkflows) GetStatus(_ context.Context, workflowID string) (*wo
 	f.read = append(f.read, workflowID)
 	if err := f.errs[workflowID]; err != nil {
 		return nil, err
+	}
+	if f.missing[workflowID] {
+		return nil, nil
 	}
 	return &workflow.WorkflowInstance{Status: f.statuses[workflowID]}, nil
 }
@@ -161,10 +165,11 @@ func TestDashboardService_Attention_FailedTaskWorkflows(t *testing.T) {
 			"task-wf-aborted": workflow.StatusFailed,
 			"task-wf-parked":  workflow.StatusRunning,
 		},
-		errs: map[string]error{"task-wf-unreadable": errors.New("deadline exceeded")},
+		errs:    map[string]error{"task-wf-unreadable": errors.New("deadline exceeded")},
+		missing: map[string]bool{"task-wf-missing": true},
 	}
 	svc := NewDashboardService(db, emptyArtifactSet(t), engine, false, nil)
-	mock.ExpectQuery(attentionCountQuery).WillReturnRows(attentionCount(5))
+	mock.ExpectQuery(attentionCountQuery).WillReturnRows(attentionCount(6))
 	mock.ExpectQuery(attentionListQuery).
 		WithArgs(0, 10).
 		WillReturnRows(sqlmock.NewRows(attentionColumns).
@@ -172,6 +177,7 @@ func TestDashboardService_Attention_FailedTaskWorkflows(t *testing.T) {
 			AddRow(AttentionOnHold, "case-2", "task-2", "npqs-apply", 1, heldAt(2), "task-2", "task-wf-parked").
 			AddRow(AttentionOnHold, "case-3", "task-3", "npqs-apply", 1, heldAt(3), "task-3", "task-wf-unreadable").
 			AddRow(AttentionOnHold, "case-4", "task-4", "npqs-apply", 1, heldAt(4), "task-4", nil).
+			AddRow(AttentionOnHold, "case-6", "task-6", "npqs-apply", 1, heldAt(5), "task-6", "task-wf-missing").
 			AddRow(AttentionAsycudaRejected, "case-5", nil, asycudaKindCusdec, 0, heldAt(0), "cusdec-5", nil))
 
 	items, total, err := svc.Attention(context.Background(), 0, 10)
@@ -179,7 +185,7 @@ func TestDashboardService_Attention_FailedTaskWorkflows(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 
 	// The total stays the database's: failing changes an item's reason, not whether it's listed.
-	assert.Equal(t, int64(5), total)
+	assert.Equal(t, int64(6), total)
 	reasons := make([]string, len(items))
 	for i, item := range items {
 		reasons[i] = item.Reason
@@ -189,9 +195,10 @@ func TestDashboardService_Attention_FailedTaskWorkflows(t *testing.T) {
 		AttentionOnHold,          // still parked
 		AttentionOnHold,          // unreadable: left as the database says
 		AttentionOnHold,          // no task workflow to read
+		AttentionOnHold,          // the engine returned no instance: left as the database says
 		AttentionAsycudaRejected, // not a task workflow
 	}, reasons)
-	assert.ElementsMatch(t, []string{"task-wf-aborted", "task-wf-parked", "task-wf-unreadable"}, engine.read)
+	assert.ElementsMatch(t, []string{"task-wf-aborted", "task-wf-parked", "task-wf-unreadable", "task-wf-missing"}, engine.read)
 }
 
 func TestAgencyLabel(t *testing.T) {
