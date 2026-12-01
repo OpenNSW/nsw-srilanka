@@ -124,6 +124,11 @@ type GoodsMeasure struct {
 	GrossMassMeasure Measure `json:"grossMassMeasure"`
 	NetWeightMeasure Measure `json:"netWeightMeasure"`
 	TariffQuantity   Measure `json:"tariffQuantity"`
+
+	// The second and third unit of measure (Box 41). Annex A makes them optional,
+	// so a pointer leaves the key out of the payload when the form has no such unit.
+	TariffQuantity1 *Measure `json:"tariffQuantity1,omitempty"`
+	TariffQuantity2 *Measure `json:"tariffQuantity2,omitempty"`
 }
 
 type GovernmentProcedure struct {
@@ -378,6 +383,8 @@ func buildItems(form map[string]any) ([]GoodsItem, error) {
 						Value:    number(supp, "quantity"),
 						UnitCode: document.Str(supp, "code"),
 					},
+					TariffQuantity1: optionalUnit(tarif, "supplementaryUnit1"),
+					TariffQuantity2: optionalUnit(tarif, "supplementaryUnit2"),
 				},
 			},
 			GovernmentProcedure: GovernmentProcedure{
@@ -396,6 +403,19 @@ func buildItems(form map[string]any) ([]GoodsItem, error) {
 		})
 	}
 	return items, nil
+}
+
+// optionalUnit reads one of the item's optional units of measure. It is nil when
+// the form carries neither a code nor a quantity, so the unit is left out of the
+// payload instead of being sent empty.
+func optionalUnit(tarification map[string]any, key string) *Measure {
+	unit := document.Nested(tarification, key)
+	code := document.Str(unit, "code")
+	quantity := number(unit, "quantity")
+	if code == "" && quantity == 0 {
+		return nil
+	}
+	return &Measure{Value: quantity, UnitCode: code}
 }
 
 // massUnit is the unit the form's weight fields are captured in; the form
