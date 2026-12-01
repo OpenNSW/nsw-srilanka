@@ -410,7 +410,7 @@ func (h *Handler) auditFlowEventWithCaseID(ctx context.Context, e audit.Event, c
 	}
 	e.Metadata["workflowId"] = workflowID
 	if caseID == "" {
-		e.Metadata["targetResolutionError"] = "workflow consignment could not be resolved"
+		e.Metadata["targetResolutionError"] = "the workflow's case could not be resolved"
 		slog.WarnContext(ctx, "workflow audit target could not be resolved", "workflowId", workflowID)
 	}
 	h.auditEvent(ctx, e)
