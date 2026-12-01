@@ -18,9 +18,9 @@
 // own agent, whose user holds both the applicant and the agent role, is eligible
 // for both on its own cases. Since visibility rules only ever AND, two true claims
 // would render two mutually contradictory sections at once ("here is the form"
-// beside "waiting for your agent"). So when a task template declares read.roles, that list
-// is a precedence order: the caller acts as the first role in it they are
-// eligible for, and exactly one claim is true. A template that declares no
+// beside "waiting for your agent"). So when a task template declares read.roles,
+// that list is a precedence order: the caller acts as the first role in it they
+// are eligible for, and exactly one claim is true. A template that declares no
 // read.roles has expressed no precedence, so every eligible role's claim is
 // reported — safe only when its render config has no per-role sections to
 // disagree.
@@ -52,12 +52,12 @@ var ErrDenied = errors.New("task read authz: denied")
 func ClaimKey(role string) string { return ClaimPrefix + role }
 
 // Resolve decides whether the caller may read a task of case caseID, and if so
-// returns the claims that shape their view of it. readRoles is the task template's read.roles:
-// the logical catalog roles allowed to read the task, in precedence order (a caller
-// eligible for several acts as the first one listed). An empty list means any role
-// that owns the case may read it, with no precedence applied. It returns
-// ErrDenied when they may not; any other error is a real failure, not a denial, and
-// must not be answered as one.
+// returns the claims that shape their view of it. readRoles is the task template's
+// read.roles: the logical catalog roles allowed to read the task, in precedence
+// order (a caller eligible for several acts as the first one listed). An empty list
+// means any role that owns the case may read it, with no precedence applied. It
+// returns ErrDenied when they may not; any other error is a real failure, not a
+// denial, and must not be answered as one.
 //
 // The returned map always carries one entry per catalog role, denials included as
 // false: uiprojector treats a claim a blueprint references but the caller never
