@@ -132,11 +132,11 @@ func TestNotificationExtension_Execute(t *testing.T) {
 		{
 			name:        "template fields interpolate record.Data",
 			props:       `{"channel":"email","template_id":"t"}`,
-			payload:     map[string]any{"notifyRecipient": "a@b.lk"},
+			payload:     map[string]any{"notifyRecipient": "a@example.com"},
 			loaderDoc:   `{"subject":"Hi {{.userform.name}}","body":"Ref {{.userform.ref}}","html_body":"<p>Hi {{.userform.name}}</p>"}`,
 			record:      recordWith(map[string]any{"userform": map[string]any{"name": "Acme", "ref": "R-9"}}),
 			wantCalled:  true,
-			wantTo:      "a@b.lk",
+			wantTo:      "a@example.com",
 			wantSubject: "Hi Acme",
 			wantBody:    "Ref R-9",
 			wantHTML:    "<p>Hi Acme</p>",
@@ -167,11 +167,11 @@ func TestNotificationExtension_Execute(t *testing.T) {
 		{
 			name:       "html_body escapes interpolated values",
 			props:      `{"channel":"email","template_id":"t"}`,
-			payload:    map[string]any{"notifyRecipient": "a@b.lk"},
+			payload:    map[string]any{"notifyRecipient": "a@example.com"},
 			loaderDoc:  `{"html_body":"<p>{{.userform.name}}</p>"}`,
 			record:     recordWith(map[string]any{"userform": map[string]any{"name": "<script>x</script>"}}),
 			wantCalled: true,
-			wantTo:     "a@b.lk",
+			wantTo:     "a@example.com",
 			wantHTML:   "<p>&lt;script&gt;x&lt;/script&gt;</p>",
 		},
 	}

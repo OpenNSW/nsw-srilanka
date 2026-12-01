@@ -3,7 +3,7 @@
 //
 // Some steps are completed by the service itself, on the authority of an event it
 // was told about rather than a request a user made: the payment service settling a
-// payment, and the customs and SLPA webhook handlers resuming the step a callback
+// payment, and webhook handlers resuming the step an external system's callback
 // answers. They call the task manager directly, so no request identity reaches the
 // step's authz rule. Completer attaches the system principal, which a rule admits by
 // naming taskauthz.SystemPrincipal. It changes nothing else about the call.

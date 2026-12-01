@@ -37,7 +37,7 @@ func systemOnly(t *testing.T, ctx context.Context) {
 // Both ways in reach the task manager as the system principal and nothing else,
 // even when the caller's context already carried a user.
 func TestCompleter(t *testing.T) {
-	user := taskauthz.WithInput(context.Background(), taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Trader"}})
+	user := taskauthz.WithInput(context.Background(), taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Applicant"}})
 	payload := map[string]any{"__command": "submit", "release_status": "RELEASED"}
 
 	t.Run("by ids", func(t *testing.T) {

@@ -1,15 +1,15 @@
-// Package authz provides nsw-srilanka's task-step authorization extension: a
+// Package authz provides the task-step authorization extension: a
 // PRE_RESUME policy gate that decides whether the caller may run a command on a
 // task at its current state.
 //
-// It is a pure evaluator. Layer 1 (internal/tasks/authzgate) resolves the
+// It is a pure evaluator. Layer 1 (the authzgate package) resolves the
 // caller's identity and attaches it — together with a lazy ownership resolver —
 // to the request context as a taskauthz.Input; this extension only matches that
 // against the per-task policy and the catalog it is handed at construction. It
 // reads no configuration file, resolves ownership only when a user rule actually
 // needs it, and never touches domain services directly.
 //
-// Reads are guarded separately, by internal/tasks/readauthz — core has no read
+// Reads are guarded separately, by the readauthz package — core has no read
 // hook, so only the write path can be an extension. Both share the principal
 // types and the eligibility rule in core/platform/taskauthz.
 package authz

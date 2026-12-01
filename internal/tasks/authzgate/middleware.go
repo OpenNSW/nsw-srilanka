@@ -6,9 +6,9 @@
 // It resolves the principal eagerly (cheap) but defers ownership to a resolver
 // the extension invokes only when a user rule matches by role, so clients,
 // role-mismatches, and non-authz tasks incur no ownership lookup. A user owns a
-// task's case in every role their OU holds on it (case_parties): in TNSW the OUs of
-// the trader and CHA companies; in an agency, the agency's own OU. It depends only
-// on a narrow interface (bootstrap injects the concrete repository), so the task
+// task's case in every role their OU holds on it (case_parties): the OU of each
+// company or organization that is a party to the case. It depends only on a narrow
+// interface (the composition root injects the concrete repository), so the task
 // HTTP surface, the authz policy evaluator, and the case-party domain each stay
 // unaware of one another.
 package authzgate
@@ -23,10 +23,9 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/internal/caseparty"
 )
 
-// CaseRoles reports the logical roles any of parties holds on a case — in TNSW, the
-// consignment whose ID is the task's case ID. A case that does not exist, or that none
-// of parties is on, yields an empty map, not an error. *caseparty.Repository satisfies
-// it.
+// CaseRoles reports the logical roles any of parties holds on case caseID, the case a
+// task belongs to. A case that does not exist, or that none of parties is on,
+// yields an empty map, not an error. *caseparty.Repository satisfies it.
 type CaseRoles interface {
 	RolesOf(ctx context.Context, caseID string, parties ...caseparty.Ref) (map[string]bool, error)
 }

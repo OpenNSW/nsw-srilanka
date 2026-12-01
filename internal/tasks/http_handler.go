@@ -1,5 +1,4 @@
-// Package tasks hosts the HTTP surface for the core-based task orchestrator
-// (the core/taskflow port of the old internal/taskv2 HTTP handler).
+// Package tasks hosts the HTTP surface of the core/taskflow task orchestrator.
 package tasks
 
 import (
@@ -13,7 +12,7 @@ import (
 	"net/http"
 
 	"github.com/OpenNSW/core/httputil"
-	nswaudit "github.com/OpenNSW/core/platform/audit"
+	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/core/platform/filefields"
 	"github.com/OpenNSW/core/platform/payloadschema"
@@ -66,13 +65,13 @@ type HTTPHandler struct {
 	Claims    TaskClaimer
 	Store     TaskFetcher
 	Assembler *zoneview.ZoneViewAssembler
-	// AuthzCatalog names the logical roles a reader may own the task's
-	// consignment in. HandleGetTask authorizes against it.
+	// AuthzCatalog names the logical roles a reader may own the task's case
+	// in. HandleGetTask authorizes against it.
 	AuthzCatalog taskauthz.Catalog
 	// Users names a task's claim holder in the task view. When nil, the holder has
 	// no name.
 	Users           UserService
-	Audit           nswaudit.Auditor
+	Audit           audit.Auditor
 	MaxRequestBytes int64
 	// Files swaps the task's declared file fields: stored values out as
 	// references for a reader, references in as stored values on a submission.
@@ -96,7 +95,7 @@ func NewHTTPHandler(
 	files *FileBinding,
 	canAct CanAct,
 	users UserService,
-	audit nswaudit.Auditor,
+	auditor audit.Auditor,
 	maxRequestBytes int64,
 ) *HTTPHandler {
 	return &HTTPHandler{
@@ -108,13 +107,13 @@ func NewHTTPHandler(
 		Files:           files,
 		CanAct:          canAct,
 		Users:           users,
-		Audit:           audit,
+		Audit:           auditor,
 		MaxRequestBytes: maxRequestBytes,
 	}
 }
 
 // HandleGetTask returns the ZoneView payload for a single task, scoped to the
-// caller: they must own the task's consignment in a role the task's template
+// caller: they must own the task's case in a role the task's template
 // admits, and the claims resolved for them decide which sections of the
 // view they see. Where the task can be claimed, the response also says who
 // holds its claim.
@@ -151,9 +150,8 @@ func (h *HTTPHandler) HandleGetTask(w http.ResponseWriter, r *http.Request) {
 		httputil.InternalServerError(w, r, "tasks: failed to resolve read access", err, "taskId", taskID)
 		return
 	}
-	// The case ID is the consignment id, so this decides the caller's access
-	// from their role-tied ownership of the task's consignment, and returns the
-	// claims that shape their view of it.
+	// This decides the caller's access from their role-tied ownership of the
+	// task's case, and returns the claims that shape their view of it.
 	claims, err := h.resolveRead(ctx, in, record, taskTemplate)
 	if err != nil {
 		if !errors.Is(err, readauthz.ErrDenied) {
@@ -162,9 +160,9 @@ func (h *HTTPHandler) HandleGetTask(w http.ResponseWriter, r *http.Request) {
 		}
 		// Answer with the not-found status and text, so a denied read is
 		// indistinguishable from a task that does not exist and cannot be used to
-		// probe which task ids are real. Mirrors GET /api/v1/consignments/{id}.
+		// probe which task ids are real.
 		slog.WarnContext(ctx, "tasks: read authorization denied", "taskId", taskID)
-		h.auditEvent(ctx, nswaudit.TaskEvent(nswaudit.ActionRead, taskID, true, map[string]any{"error": "task read access denied"}))
+		h.auditEvent(ctx, audit.TaskEvent(audit.ActionRead, taskID, true, map[string]any{"error": "task read access denied"}))
 		httputil.Error(w, r, http.StatusNotFound, errTaskNotFound)
 		return
 	}
@@ -187,7 +185,7 @@ func (h *HTTPHandler) HandleGetTask(w http.ResponseWriter, r *http.Request) {
 	// claimed_at would repeat it, and show the holder's internal user id.
 	zv.ClaimedBy, zv.ClaimedAt = "", nil
 
-	h.auditEvent(ctx, nswaudit.TaskEvent(nswaudit.ActionRead, taskID, false, nil))
+	h.auditEvent(ctx, audit.TaskEvent(audit.ActionRead, taskID, false, nil))
 	resp := taskResponse{ZoneView: zv, Title: Title(ctx, h.RenderConfigOf, record), ManifestVersion: record.ManifestVersion}
 	if taskTemplate.Claimable {
 		// From the stored record, not the view: the view only swaps file values.
@@ -594,7 +592,7 @@ func (h *HTTPHandler) writeResolveFailure(w http.ResponseWriter, r *http.Request
 }
 
 func (h *HTTPHandler) auditTaskUpdate(ctx context.Context, taskID string, failure bool, meta map[string]any, digest any) {
-	e := nswaudit.TaskEvent(nswaudit.ActionUpdate, taskID, failure, meta)
+	e := audit.TaskEvent(audit.ActionUpdate, taskID, failure, meta)
 	if digest != nil {
 		e.Message = digest
 	}
@@ -639,7 +637,7 @@ func (h *HTTPHandler) envelopeDigest(v any) any {
 	}
 }
 
-func (h *HTTPHandler) auditEvent(ctx context.Context, e nswaudit.Event) {
+func (h *HTTPHandler) auditEvent(ctx context.Context, e audit.Event) {
 	if h.Audit != nil {
 		h.Audit.Audit(ctx, e)
 	}
