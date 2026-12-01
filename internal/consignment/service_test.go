@@ -666,33 +666,24 @@ func TestConsignmentService_GetConsignmentByID_BuildDTOError(t *testing.T) {
 	assert.Contains(t, err.Error(), "task store not initialized")
 }
 
-// createConsignment's caseparty.Assign writes on the transaction's own connection: inside
-// gorm's Transaction, tx.Statement.ConnPool is the *sql.Tx.
-func TestCreateConsignmentTransactionConnIsTheTx(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	sqlMock.ExpectBegin()
-	sqlMock.ExpectCommit()
-
-	err := db.WithContext(context.Background()).Transaction(func(tx *gorm.DB) error {
-		_, ok := tx.Statement.ConnPool.(*sql.Tx)
-		assert.True(t, ok, "ConnPool = %T, want *sql.Tx", tx.Statement.ConnPool)
-		return nil
-	})
-	require.NoError(t, err)
-	require.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-// A failed trader party write rolls back the consignment's insert with it.
+// A failed trader party write rolls back the consignment's insert with it. The pool holds one
+// connection, which the transaction takes, so a party write on the pool instead of the
+// transaction waits for it and times out.
 func TestCreateConsignmentRollsBackWhenThePartyFails(t *testing.T) {
 	db, sqlMock := setupTestDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
 	sqlMock.ExpectBegin()
 	sqlMock.ExpectExec(`(?i)INSERT INTO "consignments"`).WillReturnResult(sqlmock.NewResult(1, 1))
 	sqlMock.ExpectExec(`INSERT INTO case_parties`).WillReturnError(sql.ErrConnDone)
 	sqlMock.ExpectRollback()
 
 	c := &Consignment{ID: "C1", TraderID: "trader-1"}
-	err := db.WithContext(context.Background()).Transaction(func(tx *gorm.DB) error {
-		return createConsignment(context.Background(), tx, c, "acme")
+	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return createConsignment(ctx, tx, c, "acme")
 	})
 	require.ErrorIs(t, err, sql.ErrConnDone)
 	require.NoError(t, sqlMock.ExpectationsWereMet())

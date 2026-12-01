@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/OpenNSW/core/taskflow/plugins"
@@ -287,25 +288,14 @@ func TestCHAPersistEmitsNothingWhenTheWriteFails(t *testing.T) {
 	assert.NotContains(t, ctx.Record.Data, "cha")
 }
 
-// assignCHA's caseparty.Assign writes on the transaction's own connection: inside gorm's
-// Transaction, tx.Statement.ConnPool is the *sql.Tx.
-func TestCHAPersistTransactionConnIsTheTx(t *testing.T) {
-	p, mock := newCHAPersist(t)
-	mock.ExpectBegin()
-	mock.ExpectCommit()
-
-	err := p.db.WithContext(context.Background()).Transaction(func(tx *gorm.DB) error {
-		_, ok := tx.Statement.ConnPool.(*sql.Tx)
-		assert.True(t, ok, "ConnPool = %T, want *sql.Tx", tx.Statement.ConnPool)
-		return nil
-	})
-	require.NoError(t, err)
-	require.NoError(t, mock.ExpectationsWereMet())
-}
-
-// A failed party write rolls back the consignment's update with it.
+// A failed party write rolls back the consignment's update with it. The pool holds one
+// connection, which the transaction takes, so a party write on the pool instead of the
+// transaction waits for it and times out.
 func TestCHAPersistRollsBackWhenThePartyFails(t *testing.T) {
 	p, mock := newCHAPersist(t)
+	sqlDB, err := p.db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 	mock.ExpectBegin()
 	mock.ExpectExec(`UPDATE "consignments" SET "cha_company_id"`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -313,6 +303,9 @@ func TestCHAPersistRollsBackWhenThePartyFails(t *testing.T) {
 	mock.ExpectRollback()
 
 	ctx := pluginContext(map[string]any{"cha_company_id": "cha-1"})
+	var cancel context.CancelFunc
+	ctx.Context, cancel = context.WithTimeout(ctx.Context, time.Second)
+	defer cancel()
 	require.ErrorIs(t, p.Execute(ctx, nil), sql.ErrConnDone)
 	assert.NotContains(t, ctx.Record.Data, "cha")
 	require.NoError(t, mock.ExpectationsWereMet())
