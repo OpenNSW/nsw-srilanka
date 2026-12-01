@@ -229,6 +229,10 @@ func (s *DashboardService) failedTaskWorkflows(ctx context.Context, workflowIDs 
 				slog.WarnContext(ctx, "workflowadmin: task workflow status unavailable for needs attention", "workflowId", workflowID, "error", err)
 				return
 			}
+			if instance == nil {
+				slog.WarnContext(ctx, "workflowadmin: task workflow status missing for needs attention", "workflowId", workflowID)
+				return
+			}
 			if instance.Status == workflow.StatusFailed {
 				mu.Lock()
 				failed[i] = struct{}{}
