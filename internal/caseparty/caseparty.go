@@ -1,12 +1,12 @@
-// Package caseparty records who holds which logical role on a case (case_parties): in
-// TNSW, the OUs of the consignment's trader company and of the CHA company it selected.
-// A role is a catalog logical role name ("trader", "cha", ...), so a new role needs no
-// schema change. A case has at most one party per role.
+// Package caseparty records who holds which logical role on a case (case_parties), such
+// as the OUs of the applicant's company and of an agent acting for it. A role is a
+// catalog logical role name ("applicant", "agent", ...), so a new role needs no schema
+// change. A case has at most one party per role.
 //
 // A party is named by its OU handle, the ouHandle claim of its users' tokens, so a
 // caller's OU is matched against it directly. Task authorization asks it which roles the
-// caller's OU holds on a task's case (internal/tasks/authzgate); the consignment reads
-// its trader and CHA companies from it, through company_records.ou_handle.
+// caller's OU holds on a task's case; the code that owns a case reads which OU holds a
+// role from it.
 package caseparty
 
 import (
@@ -19,8 +19,8 @@ import (
 
 // Party types: what party_id names.
 const (
-	TypeOU   = "ou"   // an OU handle: the ouHandle token claim, company_records.ou_handle
-	TypeUser = "user" // user_records.id
+	TypeOU   = "ou"   // an OU handle: the ouHandle token claim
+	TypeUser = "user" // a user ID
 )
 
 // Party is the holder of one role on a case: a row of case_parties.

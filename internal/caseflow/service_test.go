@@ -374,13 +374,13 @@ func TestStartFlowRecordsItsOwner(t *testing.T) {
 		if def.ID != "notice" || export.Name != "Export v2" {
 			t.Errorf("owner asked for %q with %q, want notice with Export v2", def.ID, export.Name)
 		}
-		return &Owner{OUHandle: "cda", Roles: []string{"reviewer", "officer"}}, nil
+		return &Owner{OUHandle: "office", Roles: []string{"reviewer", "officer"}}, nil
 	}
 	if _, err := newService(t, repo, &startCapture{}).StartFlow(context.Background(),
 		StartRequest{CaseID: "C1", TemplateID: "notice", Owner: ownerOf}); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"C1/reviewer/cda", "C1/officer/cda"}; !reflect.DeepEqual(repo.owners, want) {
+	if want := []string{"C1/reviewer/office", "C1/officer/office"}; !reflect.DeepEqual(repo.owners, want) {
 		t.Errorf("owners = %v, want %v", repo.owners, want)
 	}
 }
@@ -404,7 +404,7 @@ func TestStartFlowRetryRecordsNoOwner(t *testing.T) {
 	asked := false
 	ownerOf := func(context.Context, *artifact.Registry, workflow.WorkflowDefinition) (*Owner, error) {
 		asked = true
-		return &Owner{OUHandle: "cda", Roles: []string{"officer"}}, nil
+		return &Owner{OUHandle: "office", Roles: []string{"officer"}}, nil
 	}
 	if _, err := newService(t, repo, &startCapture{}).StartFlow(context.Background(),
 		StartRequest{CaseID: "C1", TemplateID: "notice", WorkflowID: "C1:notice:ev1", Owner: ownerOf}); err != nil {

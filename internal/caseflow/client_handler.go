@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -40,7 +41,7 @@ type ClientStartRequest struct {
 	// CallbackToken is the opaque token the caller expects the decision back on. It names
 	// the caller's step, so the flow hands it back unchanged.
 	CallbackToken string `json:"callbackToken"`
-	// Attributes are values about the case, such as its trader company. A new flow stores
+	// Attributes are values about the case, such as its applicant's name. A new flow stores
 	// them in cases.attributes, and fills the columns flows.clients.caseColumns maps from
 	// them.
 	Attributes map[string]any `json:"attributes,omitempty"`
@@ -53,6 +54,9 @@ type ClientHandler struct {
 	flows   *Service
 	list    ClientFlows
 	clients map[string]string // OAuth2 client id -> catalog client name
+	// vars names the variables a client flow starts with: DefaultVarNames unless
+	// WithVarNames names others.
+	vars VarNames
 	// maxRequestBytes caps a start request body, whose input carries the caller's case data.
 	maxRequestBytes int64
 }
@@ -61,14 +65,83 @@ type ClientHandler struct {
 // does not declare, and anything after the JSON value, are ignored.
 var startBodyOptions = []httputil.DecodeOption{httputil.AllowUnknownFields(), httputil.AllowTrailingData()}
 
-// NewClientHandler creates a ClientHandler. clients is the catalog's Clients map (name ->
-// client id). maxRequestBytes caps a start request body.
-func NewClientHandler(flows *Service, list ClientFlows, clients map[string]string, maxRequestBytes int64) *ClientHandler {
-	byID := make(map[string]string, len(clients))
-	for name, id := range clients {
-		byID[id] = name
+// VarNames are the names of the variables a client flow starts with, which its workflow
+// reads them by.
+type VarNames struct {
+	// FlowID holds the flow ID.
+	FlowID string
+	// WorkflowID holds the workflow the flow runs.
+	WorkflowID string
+	// CaseID holds the case ID.
+	CaseID string
+	// Input holds the input the caller handed the flow.
+	Input string
+	// CallbackToken holds the token the caller expects the decision back on, when it sent
+	// one.
+	CallbackToken string
+}
+
+// DefaultVarNames names each variable after the start request field, or path parameter,
+// that it holds.
+var DefaultVarNames = VarNames{
+	FlowID:        "flowId",
+	WorkflowID:    "workflowId",
+	CaseID:        "caseId",
+	Input:         "input",
+	CallbackToken: "callbackToken",
+}
+
+// check refuses names that are blank, that two variables share, or that start with "_":
+// the engine reserves those names for the variables it sets itself, such as
+// workflow.VarCaseID.
+func (n VarNames) check() error {
+	seen := map[string]string{}
+	for _, v := range []struct{ field, name string }{
+		{"FlowID", n.FlowID},
+		{"WorkflowID", n.WorkflowID},
+		{"CaseID", n.CaseID},
+		{"Input", n.Input},
+		{"CallbackToken", n.CallbackToken},
+	} {
+		switch {
+		case strings.TrimSpace(v.name) == "":
+			return fmt.Errorf("caseflow: the %s variable name is required", v.field)
+		case strings.HasPrefix(v.name, "_"):
+			return fmt.Errorf("caseflow: the %s variable name %q starts with _, which the workflow engine reserves", v.field, v.name)
+		case seen[v.name] != "":
+			return fmt.Errorf("caseflow: the %s and %s variables are both named %q", seen[v.name], v.field, v.name)
+		}
+		seen[v.name] = v.field
 	}
-	return &ClientHandler{flows: flows, list: list, clients: byID, maxRequestBytes: maxRequestBytes}
+	return nil
+}
+
+// ClientHandlerOption configures a ClientHandler.
+type ClientHandlerOption func(*ClientHandler)
+
+// WithVarNames names the variables a client flow starts with: the names the deployment's
+// workflows read them by. Every name must be set, differ from the others, and not start
+// with "_".
+func WithVarNames(names VarNames) ClientHandlerOption {
+	return func(h *ClientHandler) { h.vars = names }
+}
+
+// NewClientHandler creates a ClientHandler. clients is the catalog's Clients map (name ->
+// client id). maxRequestBytes caps a start request body. It returns an error when an option
+// names a variable blank, gives two variables the same name, or names one starting with "_".
+func NewClientHandler(flows *Service, list ClientFlows, clients map[string]string, maxRequestBytes int64, opts ...ClientHandlerOption) (*ClientHandler, error) {
+	h := &ClientHandler{flows: flows, list: list, vars: DefaultVarNames, maxRequestBytes: maxRequestBytes}
+	for _, opt := range opts {
+		opt(h)
+	}
+	if err := h.vars.check(); err != nil {
+		return nil, err
+	}
+	h.clients = make(map[string]string, len(clients))
+	for name, id := range clients {
+		h.clients[id] = name
+	}
+	return h, nil
 }
 
 // HandleStart handles POST /api/v1/internal/cases/{caseId}/flows. Response: Flow.
@@ -98,7 +171,7 @@ func (h *ClientHandler) HandleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vars, err := clientVars(caseID, req)
+	vars, err := clientVars(h.vars, caseID, req)
 	if err != nil {
 		httputil.Error(w, r, http.StatusBadRequest, httputil.MsgInvalidBody)
 		return
@@ -162,7 +235,7 @@ func caseInfo(attrs map[string]any, columns map[string]string) *CaseInfo {
 	}
 	info := &CaseInfo{Attributes: attrs}
 	// TODO: the name is one attribute copied as it is. Make it configurable from several,
-	// such as the trader company and the destination country.
+	// such as the applicant's name and the destination country.
 	if pointer, ok := columns[CaseColumnName]; ok {
 		if v, ok := jsonpointer.Get(attrs, pointer); ok {
 			if name, ok := v.(string); ok {
@@ -175,11 +248,10 @@ func caseInfo(attrs map[string]any, columns map[string]string) *CaseInfo {
 	return info
 }
 
-// clientVars seeds a client flow's variables under the names the agencies' workflows map
-// them by: taskId (the flow ID), taskCode (the workflow), consignmentId (the case), the
-// input as notification, and callbackToken when the caller sent one. A workflow that calls
-// back by it then fails on the missing variable at the start, not on an empty token.
-func clientVars(caseID string, req ClientStartRequest) (map[string]any, error) {
+// clientVars seeds a client flow's variables under names: the flow ID, the workflow, the case
+// ID, the input, and the callback token when the caller sent one. A workflow that calls back
+// by the token then fails on the missing variable at the start, not on an empty token.
+func clientVars(names VarNames, caseID string, req ClientStartRequest) (map[string]any, error) {
 	var input any
 	if len(req.Input) > 0 {
 		if err := json.Unmarshal(req.Input, &input); err != nil {
@@ -187,13 +259,13 @@ func clientVars(caseID string, req ClientStartRequest) (map[string]any, error) {
 		}
 	}
 	vars := map[string]any{
-		"taskId":        req.FlowID,
-		"taskCode":      req.WorkflowID,
-		"consignmentId": caseID,
-		"notification":  input,
+		names.FlowID:     req.FlowID,
+		names.WorkflowID: req.WorkflowID,
+		names.CaseID:     caseID,
+		names.Input:      input,
 	}
 	if req.CallbackToken != "" {
-		vars["callbackToken"] = req.CallbackToken
+		vars[names.CallbackToken] = req.CallbackToken
 	}
 	return vars, nil
 }

@@ -54,8 +54,8 @@ type Flow struct {
 // Repository persists flows and keeps each case's state in step with them.
 type Repository interface {
 	// EnsureCase inserts the cases row for caseID on first sight and is a no-op
-	// afterwards, so a domain row that references the case (a consignment) can be
-	// created after it.
+	// afterwards, so a domain row that references the case (such as an application) can
+	// be created after it.
 	EnsureCase(ctx context.Context, caseID string) error
 	// Record inserts the row for f.WorkflowID, and its case if new, on first sight and is
 	// a no-op afterwards, so the first payload and manifest version are the ones the
