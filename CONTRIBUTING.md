@@ -206,9 +206,9 @@ Fill in the PR template's **Deployment Notes** whenever a deployer has to do som
    The **Release version** check confirms the version is valid, higher than the base branch's and not yet released, that the PR writes its CHANGELOG section, and that the section links only merged pull requests and existing issues and commits.
 
 2. **Merge it.** That is the release: the merge commit is tagged and released. Merge it only when you mean to ship, and if the PR has waited, update the heading's date to today first. The release run warns when the date and the merge day differ.
-3. **If the release fails at "Release Notes"**, nothing was built. Fix the cause in a new release PR; the tag is only created once the checks pass. To retry a release that failed later on, re-run the failed run of `release.yml`.
+3. **If the release fails at "Release Notes"**, nothing was built. Fix the cause in a new release PR; the tag is only created once the checks pass. To retry a release that failed later on, re-run the failed jobs of its `release.yml` run. Once **Tag Images** has run, re-running all jobs builds new images, and **Tag Images** then refuses to move the version tags.
 
-   A failure at **Gate on image CVEs** means that image has a fixable CRITICAL CVE. The image is in the registry only under its `sha-` tag; no version or `latest` tag, chart or GitHub Release is created. See [Image CVEs](#image-cves) for the fix.
+   A failure at **Gate on image CVEs** means that image has a fixable CRITICAL CVE. No image gets the version or `latest` tag, and no chart or GitHub Release is created; the images are in the registry under their `sha-` tags only. See [Image CVEs](#image-cves) for the fix.
 
 A tag pushed by hand still starts `release.yml`, but only releases if `version.txt` and CHANGELOG.md at that commit agree with it. Never use `git push --tags`.
 
@@ -249,7 +249,7 @@ Report vulnerabilities privately via GitHub's Security tab (see [SECURITY.md](SE
 Trivy checks the images in three places, all through [`.github/scripts/trivy-image.sh`](.github/scripts/trivy-image.sh):
 
 - **Pull requests:** Docker Validation scans each image it builds.
-- **Releases:** `release.yml` pushes each image under its `sha-` tag only, scans that digest, and adds the version and `latest` tags only if the scan passes.
+- **Releases:** `release.yml` pushes each image under its `sha-` tag only, scans that digest, and adds the version and `latest` tags once every image has passed. A version tag never moves.
 - **Weekly:** [`image-scan.yml`](.github/workflows/image-scan.yml) scans the published `latest` images, so a CVE published after a release still shows up. It blocks nothing; the run fails.
 
 Only findings with a fix available count. A fixable CRITICAL fails the check, and so does a platform Trivy cannot scan. Fixable HIGH findings are reported in the job summary, and in Security → Code scanning for releases and the weekly scan, without failing anything.
