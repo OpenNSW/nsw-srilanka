@@ -54,9 +54,9 @@ type ClientHandler struct {
 	flows   *Service
 	list    ClientFlows
 	clients map[string]string // OAuth2 client id -> catalog client name
-	// caseIDVar is the variable a client flow gets its case ID under: DefaultCaseIDVar unless
-	// WithCaseIDVar names another.
-	caseIDVar string
+	// vars names the variables a client flow starts with: DefaultVarNames unless
+	// WithVarNames names others.
+	vars VarNames
 	// maxRequestBytes caps a start request body, whose input carries the caller's case data.
 	maxRequestBytes int64
 }
@@ -65,35 +65,53 @@ type ClientHandler struct {
 // does not declare, and anything after the JSON value, are ignored.
 var startBodyOptions = []httputil.DecodeOption{httputil.AllowUnknownFields(), httputil.AllowTrailingData()}
 
-// The variables every client flow starts with, under the names client flows' workflows map
-// them by.
-const (
-	// VarFlowID holds the flow ID.
-	VarFlowID = "taskId"
-	// VarWorkflowID holds the workflow the flow runs.
-	VarWorkflowID = "taskCode"
-	// VarNotification holds the input the caller handed the flow.
-	VarNotification = "notification"
-	// VarCallbackToken holds the token the caller expects the decision back on, when it sent
+// VarNames are the names of the variables a client flow starts with, which its workflow
+// reads them by.
+type VarNames struct {
+	// FlowID holds the flow ID.
+	FlowID string
+	// WorkflowID holds the workflow the flow runs.
+	WorkflowID string
+	// CaseID holds the case ID.
+	CaseID string
+	// Input holds the input the caller handed the flow.
+	Input string
+	// CallbackToken holds the token the caller expects the decision back on, when it sent
 	// one.
-	VarCallbackToken = "callbackToken"
-)
+	CallbackToken string
+}
 
-// DefaultCaseIDVar is the variable a client flow gets its case ID under unless WithCaseIDVar
-// names another.
-const DefaultCaseIDVar = "caseId"
+// DefaultVarNames names each variable after the start request field, or path parameter,
+// that it holds.
+var DefaultVarNames = VarNames{
+	FlowID:        "flowId",
+	WorkflowID:    "workflowId",
+	CaseID:        "caseId",
+	Input:         "input",
+	CallbackToken: "callbackToken",
+}
 
-// checkCaseIDVar refuses a case ID variable name that is empty or only spaces, that another
-// client flow variable already uses, or that starts with "_": the engine reserves those names
-// for the variables it sets itself, such as workflow.VarCaseID.
-func checkCaseIDVar(name string) error {
-	switch {
-	case strings.TrimSpace(name) == "":
-		return errors.New("caseflow: the case ID variable name is required")
-	case name == VarFlowID, name == VarWorkflowID, name == VarNotification, name == VarCallbackToken:
-		return fmt.Errorf("caseflow: the case ID variable name %q is taken by another client flow variable", name)
-	case strings.HasPrefix(name, "_"):
-		return fmt.Errorf("caseflow: the case ID variable name %q starts with _, which the workflow engine reserves", name)
+// check refuses names that are blank, that two variables share, or that start with "_":
+// the engine reserves those names for the variables it sets itself, such as
+// workflow.VarCaseID.
+func (n VarNames) check() error {
+	seen := map[string]string{}
+	for _, v := range []struct{ field, name string }{
+		{"FlowID", n.FlowID},
+		{"WorkflowID", n.WorkflowID},
+		{"CaseID", n.CaseID},
+		{"Input", n.Input},
+		{"CallbackToken", n.CallbackToken},
+	} {
+		switch {
+		case strings.TrimSpace(v.name) == "":
+			return fmt.Errorf("caseflow: the %s variable name is required", v.field)
+		case strings.HasPrefix(v.name, "_"):
+			return fmt.Errorf("caseflow: the %s variable name %q starts with _, which the workflow engine reserves", v.field, v.name)
+		case seen[v.name] != "":
+			return fmt.Errorf("caseflow: the %s and %s variables are both named %q", seen[v.name], v.field, v.name)
+		}
+		seen[v.name] = v.field
 	}
 	return nil
 }
@@ -101,23 +119,22 @@ func checkCaseIDVar(name string) error {
 // ClientHandlerOption configures a ClientHandler.
 type ClientHandlerOption func(*ClientHandler)
 
-// WithCaseIDVar names the variable a client flow gets its case ID under: the name the
-// deployment's workflows read it by. It must not be one of the other variables a client flow
-// starts with, or start with "_".
-func WithCaseIDVar(name string) ClientHandlerOption {
-	return func(h *ClientHandler) { h.caseIDVar = name }
+// WithVarNames names the variables a client flow starts with: the names the deployment's
+// workflows read them by. Every name must be set, differ from the others, and not start
+// with "_".
+func WithVarNames(names VarNames) ClientHandlerOption {
+	return func(h *ClientHandler) { h.vars = names }
 }
 
 // NewClientHandler creates a ClientHandler. clients is the catalog's Clients map (name ->
-// client id). maxRequestBytes caps a start request body. It returns an error when the case ID
-// variable an option names is blank, is the name of another variable a client flow starts
-// with, or starts with "_".
+// client id). maxRequestBytes caps a start request body. It returns an error when an option
+// names a variable blank, gives two variables the same name, or names one starting with "_".
 func NewClientHandler(flows *Service, list ClientFlows, clients map[string]string, maxRequestBytes int64, opts ...ClientHandlerOption) (*ClientHandler, error) {
-	h := &ClientHandler{flows: flows, list: list, caseIDVar: DefaultCaseIDVar, maxRequestBytes: maxRequestBytes}
+	h := &ClientHandler{flows: flows, list: list, vars: DefaultVarNames, maxRequestBytes: maxRequestBytes}
 	for _, opt := range opts {
 		opt(h)
 	}
-	if err := checkCaseIDVar(h.caseIDVar); err != nil {
+	if err := h.vars.check(); err != nil {
 		return nil, err
 	}
 	h.clients = make(map[string]string, len(clients))
@@ -154,7 +171,7 @@ func (h *ClientHandler) HandleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vars, err := clientVars(h.caseIDVar, caseID, req)
+	vars, err := clientVars(h.vars, caseID, req)
 	if err != nil {
 		httputil.Error(w, r, http.StatusBadRequest, httputil.MsgInvalidBody)
 		return
@@ -231,11 +248,10 @@ func caseInfo(attrs map[string]any, columns map[string]string) *CaseInfo {
 	return info
 }
 
-// clientVars seeds a client flow's variables: the flow ID, the workflow, the case ID under
-// caseIDVar, the input, and the callback token when the caller sent one. A workflow that
-// calls back by the token then fails on the missing variable at the start, not on an empty
-// token.
-func clientVars(caseIDVar, caseID string, req ClientStartRequest) (map[string]any, error) {
+// clientVars seeds a client flow's variables under names: the flow ID, the workflow, the case
+// ID, the input, and the callback token when the caller sent one. A workflow that calls back
+// by the token then fails on the missing variable at the start, not on an empty token.
+func clientVars(names VarNames, caseID string, req ClientStartRequest) (map[string]any, error) {
 	var input any
 	if len(req.Input) > 0 {
 		if err := json.Unmarshal(req.Input, &input); err != nil {
@@ -243,13 +259,13 @@ func clientVars(caseIDVar, caseID string, req ClientStartRequest) (map[string]an
 		}
 	}
 	vars := map[string]any{
-		VarFlowID:       req.FlowID,
-		VarWorkflowID:   req.WorkflowID,
-		caseIDVar:       caseID,
-		VarNotification: input,
+		names.FlowID:     req.FlowID,
+		names.WorkflowID: req.WorkflowID,
+		names.CaseID:     caseID,
+		names.Input:      input,
 	}
 	if req.CallbackToken != "" {
-		vars[VarCallbackToken] = req.CallbackToken
+		vars[names.CallbackToken] = req.CallbackToken
 	}
 	return vars, nil
 }

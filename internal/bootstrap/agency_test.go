@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -15,9 +16,9 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
 )
 
-// A client flow started on the agency's route gets its case ID as consignmentId, the name
-// released artifact workflows read it by.
-func TestMountAgencyClientFlowCaseIDVar(t *testing.T) {
+// A client flow started on the agency's route gets its variables under the names released
+// artifact workflows read them by.
+func TestMountAgencyClientFlowVarNames(t *testing.T) {
 	set, err := artifact.LoadSet(context.Background(), testutil.MemLoader{
 		"notice.json":        []byte(`{"id":"notice","nodes":[{"id":"review","type":"TASK","task_template_id":"notice-review"}],"edges":[]}`),
 		"notice-review.json": []byte(`{"id":"notice-review","read":{"roles":["officer"]}}`),
@@ -42,7 +43,7 @@ func TestMountAgencyClientFlowCaseIDVar(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/internal/cases/C1/flows", strings.NewReader(`{"workflowId":"notice","flowId":"flow-1"}`))
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/internal/cases/C1/flows", strings.NewReader(`{"workflowId":"notice","flowId":"flow-1","input":{"hs":"0801"},"callbackToken":"tok-1"}`))
 	r = r.WithContext(authn.ContextWithPrincipal(r.Context(), &authn.Principal{Kind: authn.KindClient, ClientID: "INTAKE_CLIENT"}))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, r)
@@ -52,12 +53,22 @@ func TestMountAgencyClientFlowCaseIDVar(t *testing.T) {
 	if len(wm.vars) != 1 {
 		t.Fatalf("starts = %d, want 1", len(wm.vars))
 	}
-	vars := wm.vars[0]
-	if vars["consignmentId"] != "C1" {
-		t.Errorf("consignmentId = %v, want C1", vars["consignmentId"])
+	want := map[string]any{
+		"taskId":        "flow-1",
+		"taskCode":      "notice",
+		"consignmentId": "C1",
+		"notification":  map[string]any{"hs": "0801"},
+		"callbackToken": "tok-1",
 	}
-	if _, ok := vars[caseflow.DefaultCaseIDVar]; ok {
-		t.Errorf("vars hold %s, want only consignmentId", caseflow.DefaultCaseIDVar)
+	// The engine's own variables, whose names start with "_", are set beside these.
+	got := map[string]any{}
+	for name, v := range wm.vars[0] {
+		if !strings.HasPrefix(name, "_") {
+			got[name] = v
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("vars = %v, want %v", got, want)
 	}
 }
 

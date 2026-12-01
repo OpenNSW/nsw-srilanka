@@ -27,14 +27,14 @@ const testMaxRequestBytes = 1 << 20
 // catalogClients is the catalog's Clients map: intake calls as INTAKE_CLIENT.
 var catalogClients = map[string]string{"intake": "INTAKE_CLIENT", "lab": "LAB_CLIENT"}
 
-// testCaseIDVar is the variable the tests' handlers give a client flow its case ID under.
-const testCaseIDVar = "caseRef"
+// testVarNames are the names the tests' handlers give a client flow's variables.
+var testVarNames = VarNames{FlowID: "flowRef", WorkflowID: "flowKind", CaseID: "caseRef", Input: "payload", CallbackToken: "replyToken"}
 
 // mustClientHandler builds a handler for list over flows, with the catalog's clients and
-// testCaseIDVar.
+// testVarNames.
 func mustClientHandler(t *testing.T, flows *Service, list ClientFlows, maxRequestBytes int64) *ClientHandler {
 	t.Helper()
-	h, err := NewClientHandler(flows, list, catalogClients, maxRequestBytes, WithCaseIDVar(testCaseIDVar))
+	h, err := NewClientHandler(flows, list, catalogClients, maxRequestBytes, WithVarNames(testVarNames))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,15 +79,15 @@ func TestClientHandlerStartsTheFlow(t *testing.T) {
 	if len(wm.starts) != 1 || wm.starts[0].id != "task-1" {
 		t.Fatalf("starts = %+v", wm.starts)
 	}
-	// Client flows' workflows map these names; the case ID is under the handler's name.
+	// Each variable is under the handler's name for it.
 	vars := wm.starts[0].vars
-	for name, want := range map[string]any{"taskId": "task-1", "taskCode": "notice", testCaseIDVar: "C1", "callbackToken": "tok-1"} {
+	for name, want := range map[string]any{"flowRef": "task-1", "flowKind": "notice", "caseRef": "C1", "replyToken": "tok-1"} {
 		if vars[name] != want {
 			t.Errorf("vars[%q] = %v, want %v", name, vars[name], want)
 		}
 	}
-	if n, ok := vars["notification"].(map[string]any); !ok || n["hs"] != "0801" {
-		t.Errorf("notification = %v, want the input", vars["notification"])
+	if n, ok := vars["payload"].(map[string]any); !ok || n["hs"] != "0801" {
+		t.Errorf("payload = %v, want the input", vars["payload"])
 	}
 	if !reflect.DeepEqual(repo.owners, noticeOwners) {
 		t.Errorf("owners = %v, want %v", repo.owners, noticeOwners)
@@ -160,7 +160,7 @@ func TestClientHandlerWithoutCallbackToken(t *testing.T) {
 	if rec := post(h, intake, `{"workflowId":"notice","flowId":"task-1"}`); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
-	if _, ok := wm.starts[0].vars["callbackToken"]; ok {
+	if _, ok := wm.starts[0].vars[testVarNames.CallbackToken]; ok {
 		t.Error("callbackToken seeded without one in the request")
 	}
 }
@@ -249,8 +249,8 @@ func TestClientHandlerIgnoresUnknownFieldsAndTrailingData(t *testing.T) {
 	}
 }
 
-// Without WithCaseIDVar, a client flow gets its case ID under DefaultCaseIDVar.
-func TestClientHandlerDefaultCaseIDVar(t *testing.T) {
+// Without WithVarNames, a client flow's variables are under DefaultVarNames.
+func TestClientHandlerDefaultVarNames(t *testing.T) {
 	repo, wm := newMemRepo(), &startCapture{}
 	h, err := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes)
 	if err != nil {
@@ -259,63 +259,81 @@ func TestClientHandlerDefaultCaseIDVar(t *testing.T) {
 	if rec := post(h, intake, startBody); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
 	}
-	if len(wm.starts) != 1 || wm.starts[0].vars[DefaultCaseIDVar] != "C1" {
-		t.Errorf("starts = %+v, want the case ID under %q", wm.starts, DefaultCaseIDVar)
+	if len(wm.starts) != 1 {
+		t.Fatalf("starts = %+v, want one", wm.starts)
+	}
+	vars := wm.starts[0].vars
+	for name, want := range map[string]any{"flowId": "task-1", "workflowId": "notice", "caseId": "C1", "callbackToken": "tok-1"} {
+		if vars[name] != want {
+			t.Errorf("vars[%q] = %v, want %v", name, vars[name], want)
+		}
+	}
+	if _, ok := vars["input"].(map[string]any); !ok {
+		t.Errorf("input = %v, want the input", vars["input"])
 	}
 }
 
-// WithCaseIDVar may not leave the case ID variable empty or give it the name of another
-// variable a client flow is seeded with.
-func TestNewClientHandlerChecksCaseIDVar(t *testing.T) {
-	refused := []string{
-		"", "   ", VarFlowID, VarWorkflowID, VarNotification, VarCallbackToken,
+// Each variable is named after the start request field, or path parameter, it holds.
+func TestDefaultVarNames(t *testing.T) {
+	want := VarNames{FlowID: "flowId", WorkflowID: "workflowId", CaseID: "caseId", Input: "input", CallbackToken: "callbackToken"}
+	if DefaultVarNames != want {
+		t.Errorf("DefaultVarNames = %+v, want %+v", DefaultVarNames, want)
+	}
+}
+
+// WithVarNames may not name a variable blank, give two variables one name, or start a name
+// with "_".
+func TestNewClientHandlerChecksVarNames(t *testing.T) {
+	with := func(set func(*VarNames)) VarNames {
+		n := testVarNames
+		set(&n)
+		return n
+	}
+	refused := map[string]VarNames{
+		"blank flow ID":        with(func(n *VarNames) { n.FlowID = "" }),
+		"spaces workflow ID":   with(func(n *VarNames) { n.WorkflowID = "   " }),
+		"blank case ID":        with(func(n *VarNames) { n.CaseID = "" }),
+		"blank input":          with(func(n *VarNames) { n.Input = "" }),
+		"blank callback token": with(func(n *VarNames) { n.CallbackToken = "" }),
+		"case ID as flow ID":   with(func(n *VarNames) { n.CaseID = n.FlowID }),
+		"input as callback":    with(func(n *VarNames) { n.Input = n.CallbackToken }),
+		"underscore":           with(func(n *VarNames) { n.Input = "_anything" }),
+	}
+	for _, name := range []string{
 		workflow.VarCaseID, workflow.VarManifestVersion, workflow.VarSplitNodeID,
-		workflow.VarParentWorkflowID, workflow.VarBranchID, "_anything",
-	}
-	for _, name := range refused {
-		repo, wm := newMemRepo(), &startCapture{}
-		if h, err := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes, WithCaseIDVar(name)); err == nil || h != nil {
-			t.Errorf("NewClientHandler(%q) = %v, %v; want an error", name, h, err)
-		}
-	}
-	for _, name := range []string{"orderId", "applicationId", "case_id"} {
-		repo, wm := newMemRepo(), &startCapture{}
-		if _, err := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes, WithCaseIDVar(name)); err != nil {
-			t.Errorf("NewClientHandler(%q): %v", name, err)
-		}
-	}
-}
-
-// Client flows' workflows read their variables by these names, so they must not change.
-func TestClientFlowVarNames(t *testing.T) {
-	for got, want := range map[string]string{
-		VarFlowID:        "taskId",
-		VarWorkflowID:    "taskCode",
-		VarNotification:  "notification",
-		VarCallbackToken: "callbackToken",
-		DefaultCaseIDVar: "caseId",
+		workflow.VarParentWorkflowID, workflow.VarBranchID,
 	} {
-		if got != want {
-			t.Errorf("variable name = %q, want %q", got, want)
+		refused["engine's "+name] = with(func(n *VarNames) { n.CaseID = name })
+	}
+	for label, names := range refused {
+		repo, wm := newMemRepo(), &startCapture{}
+		if h, err := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes, WithVarNames(names)); err == nil || h != nil {
+			t.Errorf("%s: NewClientHandler(%+v) = %v, %v; want an error", label, names, h, err)
+		}
+	}
+	for _, names := range []VarNames{DefaultVarNames, testVarNames, with(func(n *VarNames) { n.CaseID = "case_id" })} {
+		repo, wm := newMemRepo(), &startCapture{}
+		if _, err := NewClientHandler(newService(t, repo, wm), clientFlows, catalogClients, testMaxRequestBytes, WithVarNames(names)); err != nil {
+			t.Errorf("NewClientHandler(%+v): %v", names, err)
 		}
 	}
 }
 
-// clientVars puts the case ID under the name it is given, beside the variables every client
-// flow gets, and leaves callbackToken out when the caller sent none.
+// clientVars puts each value under the name it is given, and leaves the callback token out
+// when the caller sent none.
 func TestClientVars(t *testing.T) {
 	req := ClientStartRequest{WorkflowID: "notice", FlowID: "task-1", Input: json.RawMessage(`{"hs":"0801"}`)}
-	for _, name := range []string{"caseRef", "applicationId"} {
-		vars, err := clientVars(name, "C1", req)
+	for _, names := range []VarNames{DefaultVarNames, testVarNames} {
+		vars, err := clientVars(names, "C1", req)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]any{"taskId": "task-1", "taskCode": "notice", name: "C1", "notification": map[string]any{"hs": "0801"}}
+		want := map[string]any{names.FlowID: "task-1", names.WorkflowID: "notice", names.CaseID: "C1", names.Input: map[string]any{"hs": "0801"}}
 		if !reflect.DeepEqual(vars, want) {
-			t.Errorf("clientVars(%q) = %v, want %v", name, vars, want)
+			t.Errorf("clientVars(%+v) = %v, want %v", names, vars, want)
 		}
 	}
-	if _, err := clientVars("caseRef", "C1", ClientStartRequest{Input: json.RawMessage(`{`)}); err == nil {
+	if _, err := clientVars(testVarNames, "C1", ClientStartRequest{Input: json.RawMessage(`{`)}); err == nil {
 		t.Error("clientVars with malformed input: want an error")
 	}
 }

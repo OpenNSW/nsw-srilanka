@@ -15,9 +15,15 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 )
 
-// clientFlowCaseIDVar is the variable a client flow gets its case ID under. Released
-// artifact workflows read the case ID by this name.
-const clientFlowCaseIDVar = "consignmentId"
+// clientFlowVarNames are the names a client flow's variables start under: the names
+// released artifact workflows read them by.
+var clientFlowVarNames = caseflow.VarNames{
+	FlowID:        "taskId",
+	WorkflowID:    "taskCode",
+	CaseID:        "consignmentId",
+	Input:         "notification",
+	CallbackToken: "callbackToken",
+}
 
 // mountAgency registers the agency's own routes: the route the systems flows.clients
 // lists start flows on, gated by a scope only they hold, and the officer case views. Its
@@ -35,7 +41,7 @@ func mountAgency(
 	withAuth func(http.Handler) http.Handler,
 	withScope func(string) func(http.Handler) http.Handler,
 ) error {
-	start, err := caseflow.NewClientHandler(flows, clientFlows, cat.Clients, maxRequestBytes, caseflow.WithCaseIDVar(clientFlowCaseIDVar))
+	start, err := caseflow.NewClientHandler(flows, clientFlows, cat.Clients, maxRequestBytes, caseflow.WithVarNames(clientFlowVarNames))
 	if err != nil {
 		return fmt.Errorf("failed to build the client flow handler: %w", err)
 	}
