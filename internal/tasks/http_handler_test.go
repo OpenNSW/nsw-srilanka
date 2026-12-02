@@ -900,7 +900,7 @@ func TestHandleGetTask_UnknownClaimInConfigIsAnError(t *testing.T) {
 	    "workspace": {
 	      "templateId": "form",
 	      "projector": "MARKDOWN",
-	      "visibleWhen": { "requireClaim": "role:chaa" }
+	      "visibleWhen": { "requireClaim": "role:unknown" }
 	    }
 	  }
 	}`

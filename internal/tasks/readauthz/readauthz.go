@@ -14,7 +14,7 @@
 // that a read selects *content* rather than deciding one yes/no question, so it
 // cannot simply take any match.
 //
-// One caller can be eligible for more than one role: a company acting as its
+// One caller can be eligible for more than one role: an organization acting as its
 // own agent, whose user holds both the applicant and the agent role, is eligible
 // for both on its own cases. Since visibility rules only ever AND, two true claims
 // would render two mutually contradictory sections at once ("here is the form"

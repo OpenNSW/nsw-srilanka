@@ -167,7 +167,7 @@ func authorizeSystem(allowed []string) error {
 }
 
 // authorizeUser allows the call iff the caller may act as some allowed name —
-// they hold its token role and their company owns the task's case in
+// they hold its token role and their organization owns the task's case in
 // that role. Because a write is one yes/no decision, any single match suffices;
 // the read path, which selects content rather than deciding, instead resolves a
 // single acting role.
@@ -189,7 +189,7 @@ func (e *Extension) authorizeUser(ctx context.Context, record *store.TaskRecord,
 	if eligible.Any(allowed) {
 		return nil
 	}
-	return fmt.Errorf("%w: caller's company does not own this task in the required role", ErrForbidden)
+	return fmt.Errorf("%w: caller's organization does not own this task in the required role", ErrForbidden)
 }
 
 // authorizeClient allows the call iff some allowed name is a catalog client whose

@@ -50,7 +50,7 @@ func NewHandler(svc *Service, cases *CaseService, auditor audit.Auditor, maxRequ
 }
 
 // HandleGetCase returns the case its {id} path value names: any case, with no ownership
-// check, whichever mode opened it, since every case shares the one ID space.
+// check, whichever service opened it, since every case shares the one ID space.
 // Every task on it is listed whatever its read roles, and its flows by workflow ID, which
 // an admin opens with HandleGetWorkflowEngineStatus.
 //
