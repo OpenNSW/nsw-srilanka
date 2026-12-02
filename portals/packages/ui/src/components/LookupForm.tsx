@@ -16,6 +16,11 @@ export interface LookupFormCopy {
 
 export type LookupStatus = 'idle' | 'notFound' | 'error'
 
+// The theme's font families: sans is the app's font (Inter), mono suits IDs and codes.
+export type LookupFont = 'sans' | 'mono' | 'serif'
+
+const FONT_CLASS: Record<LookupFont, string> = { sans: 'font-sans', mono: 'font-mono', serif: 'font-serif' }
+
 interface LookupFormProps {
   copy: LookupFormCopy
   // Called with the trimmed value. The caller runs the lookup and reports the
@@ -26,11 +31,24 @@ interface LookupFormProps {
   onRetry?: () => void
   // Called when the value is edited, so the caller can clear a not-found message.
   onChange?: () => void
+  // Focuses the field on mount, for a page whose only job is the lookup.
+  autoFocus?: boolean
+  // The field's font.
+  font?: LookupFont
 }
 
 // A single exact-match lookup: one value in, and a not-found or error message
 // when the caller reports one.
-export function LookupForm({ copy, onSearch, pending = false, status = 'idle', onRetry, onChange }: LookupFormProps) {
+export function LookupForm({
+  copy,
+  onSearch,
+  pending = false,
+  status = 'idle',
+  onRetry,
+  onChange,
+  autoFocus = false,
+  font = 'sans',
+}: LookupFormProps) {
   const labels = useUiLabels()
   const [value, setValue] = useState('')
   const inputId = useId()
@@ -59,9 +77,9 @@ export function LookupForm({ copy, onSearch, pending = false, status = 'idle', o
             <TextField.Root
               id={inputId}
               size="3"
-              className="font-mono"
+              className={FONT_CLASS[font]}
               placeholder={copy.placeholder}
-              autoFocus
+              autoFocus={autoFocus}
               autoComplete="off"
               spellCheck={false}
               value={value}

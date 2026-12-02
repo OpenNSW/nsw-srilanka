@@ -113,6 +113,34 @@ describe('LookupForm', () => {
     expect(screen.queryByRole('button', { name: 'Try Again' })).toBeNull()
   })
 
+  it("doesn't focus the field by default, and sets it in the app's sans font", () => {
+    renderForm()
+    expect(document.activeElement).not.toBe(input())
+    expect(input().closest('.font-sans')).not.toBeNull()
+  })
+
+  it('focuses the field when asked', () => {
+    render(
+      <Theme>
+        <LookupForm copy={COPY} onSearch={vi.fn()} autoFocus />
+      </Theme>,
+    )
+    expect(document.activeElement).toBe(input())
+  })
+
+  it.each([
+    ['mono', 'font-mono'],
+    ['serif', 'font-serif'],
+    ['sans', 'font-sans'],
+  ] as const)('sets the field in the %s font', (font, className) => {
+    render(
+      <Theme>
+        <LookupForm copy={COPY} onSearch={vi.fn()} font={font} />
+      </Theme>,
+    )
+    expect(input().closest(`.${className}`)).not.toBeNull()
+  })
+
   it('shows no message while idle', () => {
     renderForm()
     expect(screen.queryByRole('alert')).toBeNull()

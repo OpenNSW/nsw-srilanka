@@ -56,6 +56,8 @@ export function AdminDashboardScreen() {
         <p className="mt-1 mb-4 text-sm text-foreground-muted">{SEARCH_COPY.subtitle}</p>
         <LookupForm
           copy={SEARCH_COPY.lookup}
+          autoFocus
+          font="mono"
           onSearch={lookup.search}
           pending={lookup.isPending}
           status={lookup.status}
