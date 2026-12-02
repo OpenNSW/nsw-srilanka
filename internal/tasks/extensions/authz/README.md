@@ -1,16 +1,17 @@
 # Task-step authorization extension
 
 A `PRE_RESUME` task extension that decides whether the caller may run a command on
-a task at its current state. It is the enforcement point behind both task-write
-handlers, `HandleCompleteTaskStep` and `HandleCompleteTaskStepByToken`:
-both complete a step through core's `CompleteTaskStep`, which runs this extension.
+a task at its current state. It is the enforcement point behind the task-write
+handlers, `HandleCompleteTaskStep`, `HandleCompleteTaskStepByToken` and
+`HandleSaveDraft`: each goes through core's task manager, which runs this extension.
 
-Every step a caller completes or drafts must declare it. The task manager is built
-with core's `WithRequiredPreResumeExtensions("authz")`, so a step whose template has no
-`authz` extension is refused to everyone (`ErrStepNotGuarded`, answered with `403`)
-rather than open to anyone. Nothing turns that off.
+A host makes every step a caller completes or drafts declare it by building the task
+manager with core's `WithRequiredPreResumeExtensions("authz")`. A step whose template
+then has no `authz` extension is refused to everyone (`ErrStepNotGuarded`, answered
+with `403`) rather than open to anyone. Without that option, such a step runs no
+authorization check.
 
-It is a **pure evaluator**: the API layer (a task-write middleware) resolves the
+It is a **pure evaluator**: the API layer (the `authzgate` middleware) resolves the
 caller's identity and their ownership of the task's case and attaches an
 `Input` to the request context. This extension only matches that `Input` against
 the per-task policy and the global catalog — it never touches the case or
@@ -37,8 +38,8 @@ with no rule is rejected):
 
 ## Catalog
 
-The logical names resolve through the global catalog, the `catalog` section of
-the server config: `roles` maps a name to an IdP token role, `clients` maps a name to an
+The logical names resolve through the global catalog, the catalog the host loads
+(`core/platform/catalog`): `roles` maps a name to an IdP token role, `clients` maps a name to an
 OAuth2 client id.
 
 ```yaml
@@ -90,8 +91,9 @@ a client, and the catalog can't define `system`, so neither can match it.
 `MayAct` asks the same rules whether the caller may run **any** command on the
 task in its current state, without running one. `MayActOnStep` asks it of every
 `PRE_RESUME` `authz` extension on the active step's template, all of which must
-allow it, as core runs them all. A step with none is one no reader may act on,
-since the task manager refuses it (see above).
+allow it, as core runs them all. A step with none is one no reader may act on:
+`MayActOnStep` answers `ErrStepNotGuarded` for it, whether or not the host makes
+the task manager refuse it (see above).
 
 `HandleGetTask` uses `MayActOnStep` to decide whether the reader's file
 references can be submitted back: a reader who may act gets `read` and `submit`,
