@@ -11,6 +11,18 @@ import { ROUTES } from '@/constants'
 import { ConsignmentStateBadge } from '@/features/consignment/components/ConsignmentStateBadge'
 import { TradeFlowBadge } from '@/features/consignment/components/TradeFlowBadge'
 
+// Returns to the admin search the debugger was opened from.
+function BackToSearch({ variant }: { variant: 'soft' | 'ghost' }) {
+  return (
+    <Button variant={variant} color="gray" asChild>
+      <Link to={ROUTES.ADMIN}>
+        <ArrowLeftIcon />
+        Back to search
+      </Link>
+    </Button>
+  )
+}
+
 // Internal ops view of a consignment or case: its flows, each with its raw engine state — the
 // same picture you'd otherwise need the Temporal UI for. Backend gates this behind the
 // ConsignmentAdminRead scope (see internal/workflowadmin.CaseService and
@@ -19,7 +31,6 @@ import { TradeFlowBadge } from '@/features/consignment/components/TradeFlowBadge
 //
 // The flow on screen is ?flow=<workflowId> (so a link can point at one), else the first flow,
 // which in TNSW is the export flow.
-const BACK_LABEL = 'Back to search'
 
 export function AdminConsignmentEngineStatusScreen() {
   const { consignmentId } = useParams<{ consignmentId: string }>()
@@ -57,14 +68,7 @@ export function AdminConsignmentEngineStatusScreen() {
                   ? 'Failed to load case'
                   : 'Failed to load consignment'
             }
-            actions={
-              <Button variant="soft" color="gray" asChild>
-                <Link to={ROUTES.ADMIN}>
-                  <ArrowLeftIcon />
-                  {BACK_LABEL}
-                </Link>
-              </Button>
-            }
+            actions={<BackToSearch variant="soft" />}
             onRetry={refetch}
           />
         </div>
@@ -81,12 +85,7 @@ export function AdminConsignmentEngineStatusScreen() {
   return (
     <div className="p-4 md:p-6">
       <div className="mb-4">
-        <Button variant="ghost" color="gray" asChild>
-          <Link to={ROUTES.ADMIN}>
-            <ArrowLeftIcon />
-            {BACK_LABEL}
-          </Link>
-        </Button>
+        <BackToSearch variant="ghost" />
       </div>
 
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
