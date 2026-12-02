@@ -156,6 +156,9 @@ export type AttentionReason = 'ON_HOLD' | 'TASK_FAILED' | 'ASYCUDA_REJECTED'
 export interface AttentionItem {
   reason: AttentionReason
   caseId: string
+  // Unique to the row among items of its reason: the task's id, or the rejected document's. A
+  // case can have several rejected dispatch notes, one per CDN workflow, so key rows on this.
+  itemId: string
   // The task on hold or failed; absent for an ASYCUDA rejection.
   taskId?: string
   // The task's title, or the ASYCUDA document that was rejected.

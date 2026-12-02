@@ -30,6 +30,7 @@ describe('NeedsAttentionCard in an agency', () => {
                   {
                     reason: 'ON_HOLD',
                     caseId: 'case-1',
+                    itemId: 't-1',
                     taskId: 't-1',
                     taskName: 'Inspection booking',
                     since: new Date().toISOString(),
