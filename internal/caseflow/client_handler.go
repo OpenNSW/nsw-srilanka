@@ -16,11 +16,6 @@ import (
 	"github.com/OpenNSW/core/platform/authn"
 )
 
-// ScopeFlowStart gates POST /api/v1/internal/cases/{caseId}/flows. Starting a client flow
-// creates the case if it is new, so only a system trusted to do that holds it. It is an M2M
-// permission, kept apart from the officer's task:* scopes.
-const ScopeFlowStart = "workflow:inject"
-
 const (
 	errWorkflowIDReq   = "workflowId is required"
 	errFlowIDReq       = "flowId is required"
@@ -49,7 +44,9 @@ type ClientStartRequest struct {
 
 // ClientHandler serves the route another system starts a flow on: it creates the case if it
 // is new, starts the flow, and records this deployment's own OU as an owner of the case.
-// Only the flows flows.clients lists for the calling client can be started.
+// Only the flows flows.clients lists for the calling client can be started. Starting a flow
+// creates the case if it is new, so the route must be gated on a permission that only systems
+// trusted to do that hold.
 type ClientHandler struct {
 	flows   *Service
 	list    ClientFlows

@@ -33,6 +33,12 @@ const (
 	TaskRead  = "task:read"
 	TaskWrite = "task:write"
 
+	// Workflow resource.
+	// WorkflowInject grants starting a client flow on an agency's case, which creates the case
+	// if it is new, so only a system trusted to do that holds it. It is an M2M permission, kept
+	// apart from the officer's task:* scopes.
+	WorkflowInject = "workflow:inject"
+
 	// Reference data (read-only).
 	CompanyRead = "company:read"
 
