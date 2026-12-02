@@ -11,6 +11,8 @@
 #         the local Docker daemon, written as trivy-NAME-local.sarif. Findings
 #         never fail it. The platforms it could not scan go to GITHUB_OUTPUT as
 #         failed_platforms.
+#         It downloads Trivy's vulnerability DB once, retrying a failed
+#         download, and the scans then skip the DB update.
 #   gate  Summarises the SARIF files `scan` wrote. Fails on a fixable CRITICAL,
 #         on a platform `scan` could not scan (UNSCANNED, from failed_platforms),
 #         and when nothing was scanned.
@@ -31,6 +33,18 @@ scan() {
     platforms=("")
   fi
 
+  # One DB download, retried: parallel jobs fetch it at the same moment, and
+  # the mirror sometimes answers 429 Too Many Requests. If it never succeeds,
+  # each scan below fails, and so does the gate.
+  local attempt
+  for attempt in 1 2 3; do
+    if trivy image --download-db-only --no-progress; then break; fi
+    if [ "$attempt" -lt 3 ]; then
+      echo "::warning::Trivy could not download its vulnerability DB (attempt ${attempt} of 3); retrying in $((attempt * 30))s."
+      sleep $((attempt * 30))
+    fi
+  done
+
   for platform in "${platforms[@]}"; do
     if [ -n "$platform" ]; then
       slug="${platform//\//-}"
@@ -48,6 +62,7 @@ scan() {
 
     echo "::group::Trivy ${name} ${platform:-local image}"
     if trivy image "${source[@]}" \
+         --skip-db-update \
          --severity "$SEVERITIES" \
          --ignore-unfixed \
          --format sarif \
@@ -56,6 +71,7 @@ scan() {
          "$ref"; then
       # Same scan again as a readable table; caches are warm, so it is cheap.
       trivy image "${source[@]}" \
+        --skip-db-update \
         --severity "$SEVERITIES" \
         --ignore-unfixed \
         --format table \
