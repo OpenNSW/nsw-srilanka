@@ -45,7 +45,7 @@ func mountAgency(
 	if err != nil {
 		return fmt.Errorf("failed to build the client flow handler: %w", err)
 	}
-	mux.Handle("POST /api/v1/internal/cases/{caseId}/flows", withAuth(withScope(caseflow.ScopeFlowStart)(http.HandlerFunc(start.HandleStart))))
+	mux.Handle("POST /api/v1/internal/cases/{caseId}/flows", withAuth(withScope(scopes.WorkflowInject)(http.HandlerFunc(start.HandleStart))))
 
 	// ConsignmentRead is the read scope the portal's token already carries; the
 	// handler additionally requires the token role of any catalog role.
