@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Ability } from '@/hooks/useCan'
-import { NAV_STRUCTURE, homePath, isNavGroup, permittedNav } from '@/navigation/navItems'
+import { NAV_STRUCTURE, firstPermittedPath, isNavGroup, permittedNav, type NavItem } from '@/navigation/navItems'
 
 // An agency deployment searches cases. isAgencyMode is read once as the nav module loads, so
 // this case gets a file of its own.
@@ -16,18 +16,27 @@ const granting =
   (ability: Ability) =>
     granted.includes(ability)
 
+const navPaths = (can: (ability: Ability) => boolean) =>
+  permittedNav(NAV_STRUCTURE, can).flatMap((item) =>
+    isNavGroup(item) ? item.items.map((child) => child.route.path) : [item.route.path],
+  )
+
 describe('the nav in an agency', () => {
-  it('leaves the admin dashboard out of the nav, even for an admin', () => {
-    const paths = permittedNav(NAV_STRUCTURE, granting('consignment.view', 'admin.view')).flatMap((item) =>
-      isNavGroup(item) ? item.items.map((child) => child.route.path) : [item.route.path],
-    )
-    expect(paths).toEqual(['/cases'])
+  it('lists the cases for an officer, and lands them there', () => {
+    expect(navPaths(granting('consignment.view'))).toEqual(['/cases'])
+    expect(firstPermittedPath(NAV_STRUCTURE, granting('consignment.view'))).toBe('/cases')
   })
 
-  it('sends an admin to the admin dashboard and anyone else to the cases', () => {
+  it('lists the case search for an admin, and lands them there', () => {
     // An agency's admin role grants only the admin scopes (onboarding-agency-mode-agencies.md).
-    expect(homePath(NAV_STRUCTURE, granting('admin.view'))).toBe('/admin')
-    expect(homePath(NAV_STRUCTURE, granting('consignment.view', 'admin.view'))).toBe('/admin')
-    expect(homePath(NAV_STRUCTURE, granting('consignment.view'))).toBe('/cases')
+    expect(navPaths(granting('admin.view'))).toEqual(['/admin'])
+    expect(firstPermittedPath(NAV_STRUCTURE, granting('admin.view'))).toBe('/admin')
+    const search = permittedNav(NAV_STRUCTURE, granting('admin.view'))[0] as NavItem
+    expect(search.labelKey).toBe('nav.caseSearch')
+  })
+
+  it('lists both for a user with both roles, and lands them on the cases', () => {
+    expect(navPaths(granting('consignment.view', 'admin.view'))).toEqual(['/cases', '/admin'])
+    expect(firstPermittedPath(NAV_STRUCTURE, granting('consignment.view', 'admin.view'))).toBe('/cases')
   })
 })

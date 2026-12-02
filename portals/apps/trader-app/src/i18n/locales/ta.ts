@@ -30,6 +30,8 @@ const ta: Locale = {
       consignments: 'அனுப்புப்பொருள்',
       cases: 'விடயங்கள்',
       verifiedDocs: 'சரிபார்க்கப்பட்ட ஆவணங்கள்',
+      consignmentSearch: 'அனுப்புப்பொருள் தேடல்',
+      caseSearch: 'விடயத் தேடல்',
     },
     cases: {
       list: {

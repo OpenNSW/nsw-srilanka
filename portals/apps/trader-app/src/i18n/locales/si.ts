@@ -30,6 +30,8 @@ const si: Locale = {
       consignments: 'භාණ්ඩ තොග',
       cases: 'ගොනු',
       verifiedDocs: 'තහවුරු කළ ලේඛන',
+      consignmentSearch: 'භාණ්ඩ තොග සෙවීම',
+      caseSearch: 'ගොනු සෙවීම',
     },
     cases: {
       list: {

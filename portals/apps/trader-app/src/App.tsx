@@ -20,7 +20,7 @@ import { useAuthContext } from './hooks/useAuthContext'
 import { ZonePreviewScreen } from '@/features/zone/ZonePreviewScreen.tsx'
 import { AccessRestrictedScreen } from '@/screens/AccessRestrictedScreen'
 import { Can } from '@/components/Can'
-import { NAV_STRUCTURE, homePath } from '@/navigation/navItems'
+import { NAV_STRUCTURE, firstPermittedPath } from '@/navigation/navItems'
 import { APP_ROUTES, type AppRoute } from '@/navigation/routes'
 import { useAbilities } from '@/hooks/useCan'
 import { appConfig, displayName } from './config'
@@ -59,11 +59,10 @@ function restrictTo(route: AppRoute, screen: ReactNode) {
   )
 }
 
-// Sends / to the admin dashboard for an admin, else to the first nav destination the user may
-// open (see homePath).
+// Sends / to the first nav destination the user may open.
 function HomeRedirect() {
   const { can } = useAbilities()
-  const path = homePath(NAV_STRUCTURE, can)
+  const path = firstPermittedPath(NAV_STRUCTURE, can)
   return path ? <Navigate to={path} replace /> : <AccessRestrictedScreen />
 }
 
