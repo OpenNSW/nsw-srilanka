@@ -209,6 +209,58 @@ func TestBuildPayload_CarriesEveryAnnexAField(t *testing.T) {
 	assert.Equal(t, "USD", value["currencyID"], "the remittance carries its own currency")
 }
 
+// The second and third unit of measure travel as tariffQuantity1 and
+// tariffQuantity2, and are left out of the payload when the form has none.
+func TestBuildPayload_OptionalUnitsOfMeasure(t *testing.T) {
+	second := map[string]any{"code": "LTR", "quantity": float64(100)}
+	third := map[string]any{"code": "NMB", "quantity": float64(12000)}
+
+	tests := []struct {
+		name       string
+		tarif      map[string]any
+		wantSecond bool
+		wantThird  bool
+	}{
+		{"first unit only", map[string]any{}, false, false},
+		{"first and second", map[string]any{"supplementaryUnit1": second}, true, false},
+		{"all three", map[string]any{"supplementaryUnit1": second, "supplementaryUnit2": third}, true, true},
+		{"empty second unit", map[string]any{"supplementaryUnit1": map[string]any{}}, false, false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			form := sampleForm()
+			tarif := form["items"].([]any)[0].(map[string]any)["tarification"].(map[string]any)
+			for key, unit := range tc.tarif {
+				tarif[key] = unit
+			}
+
+			sub, _, err := BuildPayload(form, "")
+			require.NoError(t, err)
+			encoded, err := json.Marshal(sub)
+			require.NoError(t, err)
+
+			var wire map[string]any
+			require.NoError(t, json.Unmarshal(encoded, &wire))
+			measure := wire["goodsShipments"].([]any)[0].(map[string]any)["commodity"].(map[string]any)["goodsMeasure"].(map[string]any)
+
+			// The first unit is unchanged.
+			assert.Equal(t, map[string]any{"value": float64(125), "unitCode": "KGM"}, measure["tariffQuantity"])
+
+			if tc.wantSecond {
+				assert.Equal(t, map[string]any{"value": float64(100), "unitCode": "LTR"}, measure["tariffQuantity1"])
+			} else {
+				assert.NotContains(t, measure, "tariffQuantity1")
+			}
+			if tc.wantThird {
+				assert.Equal(t, map[string]any{"value": float64(12000), "unitCode": "NMB"}, measure["tariffQuantity2"])
+			} else {
+				assert.NotContains(t, measure, "tariffQuantity2")
+			}
+		})
+	}
+}
+
 // chargeAmount (Box 22) is read from totalAmountInvoiced.
 func TestBuildPayload_HeaderValuationMapsTotalCustomsValuation(t *testing.T) {
 	form := minimalForm()
