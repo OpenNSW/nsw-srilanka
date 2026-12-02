@@ -881,6 +881,16 @@ func contextStepNamespace(artifacts *artifact.Set) payloadschema.NamespaceOf {
 	}
 }
 
+// searchValidators returns the validators of the search services the trader portal
+// offers form values from (portals/apps/trader-app/src/services/searchService.ts).
+// A form naming any other service fails every submission on its step.
+func searchValidators(artifacts *artifact.Set, companies company.Service) payloadschema.SearchValidators {
+	return payloadschema.SearchValidators{
+		"static-data": registryStaticData{artifacts: artifacts}.Offers,
+		"cha":         trade.CHASearchValidator(companies),
+	}
+}
+
 // taskManagerOptions makes the task manager refuse to complete or draft a step whose
 // template declares no authz extension, so a step that forgets its rule is closed to
 // everyone rather than open to anyone.
@@ -978,10 +988,22 @@ func (p registryHTMLTemplates) HTMLTemplate(ctx context.Context, id string) ([]b
 }
 
 // registryStaticData adapts static_data artifacts to the HTML document
-// generator's StaticData. Each call reads the artifact through the registry,
+// generator's StaticData and to the payload schema check's validator of
+// static-data search fields. Each call reads the artifact through the registry,
 // so an edited artifact is seen on the next render, as everywhere else.
 type registryStaticData struct {
 	artifacts *artifact.Set
+}
+
+// Offers reports whether q's value is the const of a row of the static_data
+// artifact q's params.id names, as q's manifest version lists it.
+func (s registryStaticData) Offers(ctx context.Context, q payloadschema.SearchQuery) (bool, error) {
+	id, _ := q.Params["id"].(string)
+	if id == "" {
+		return false, errors.New(`static data: x-search params name no "id"`)
+	}
+	_, found, err := s.Title(ctx, q.ManifestVersion, id, q.Value)
+	return found, err
 }
 
 // Title returns the title of the row whose const is value in static_data
@@ -1161,7 +1183,7 @@ func initTask(
 	if err := taskauthzext.Register(extensionsRegistry, taskCatalog(globalCatalog)); err != nil {
 		return nil, nil, fmt.Errorf("register authz extension: %w", err)
 	}
-	if err := payloadschema.Register(extensionsRegistry, registryTemplateProvider{artifacts: artifacts}.GetTemplate, contextStepNamespace(artifacts)); err != nil {
+	if err := payloadschema.Register(extensionsRegistry, registryTemplateProvider{artifacts: artifacts}.GetTemplate, contextStepNamespace(artifacts), searchValidators(artifacts, companyService)); err != nil {
 		return nil, nil, fmt.Errorf("register payload schema extension: %w", err)
 	}
 	tm = orchestrator.NewTaskManager(taskStore, artifacts, pluginsRegistry, extensionsRegistry, workflowRunner, onTaskCompleted, taskRenderer, taskManagerOptions()...)
