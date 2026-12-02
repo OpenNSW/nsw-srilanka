@@ -129,6 +129,30 @@ Give each choice as a `const` with the `title` the user sees:
 
 Only those values are accepted. The field shows as a dropdown; to show radio buttons instead, set `"options": { "format": "radio" }` on its control. An `enum` (`"enum": ["approve", "reject"]`) works too, but shows the values themselves.
 
+### A choice from a search field
+
+A field with `x-search` offers the values of a search service, and stores the one the user picks:
+
+```json
+"currency": {
+  "type": "string",
+  "title": "Currency",
+  "x-search": {
+    "service": "static-data",
+    "mode": "large-searchable-list",
+    "displayTemplate": "{name}",
+    "params": { "id": "customs-cusdec--currencies" }
+  }
+}
+```
+
+The server accepts only a value the service offers, so a list needs no `oneOf` copy in the schema:
+
+- **`static-data`**: the `const` of a row of the static data `params.id` names, as the manifest version the task started on lists it.
+- **`cha`**: the id of a company enabled as a CHA.
+
+A field of type `object` stores `{"value": …, "label": …}`; the server checks its `value`, not its label. It checks these values on every submission, drafts included. It doesn't check read-only values, or `dependsOn`: a value any row of the list has is accepted, whatever the sibling field holds. A form whose `x-search` names any other service makes every submission on its step fail with a `500`.
+
 ### Dates and times
 
 ```json
@@ -239,11 +263,11 @@ Keep to those. In particular:
 
 The button's `element` in the render config decides what is checked:
 
-| `element`                         | Browser        | Server                     |
-| --------------------------------- | -------------- | -------------------------- |
-| `primary_action`, `danger_action` | the whole form | the whole form             |
-| `draft_action` (and the autosave) | nothing        | only the `readOnly` values |
-| `secondary_action`                | nothing        | the whole form             |
+| `element`                         | Browser        | Server                                           |
+| --------------------------------- | -------------- | ------------------------------------------------ |
+| `primary_action`, `danger_action` | the whole form | the whole form                                   |
+| `draft_action` (and the autosave) | nothing        | only the `readOnly` values and the search fields |
+| `secondary_action`                | nothing        | the whole form                                   |
 
 A `secondary_action` is sent unchecked by the browser but checked in full on the server, so it suits a button that sends a complete form. On a button meant to send a form part-filled, the server refuses the submission.
 
@@ -251,7 +275,7 @@ A `secondary_action` is sent unchecked by the browser but checked in full on the
 
 - **The browser** doesn't send the form, and shows the errors on the fields.
 - **The server** answers `400`. Which fields failed, and why, is in the backend's warn log.
-- A form the server can't read, such as one with an unsupported `pattern` or a `form` that doesn't exist, makes every submission on its step fail with a `500`.
+- A form the server can't read, such as one with an unsupported `pattern`, a `form` that doesn't exist, or an `x-search` service the server doesn't check, makes every submission on its step fail with a `500`. So does a search field's value the server can't look up, such as one from static data the task's manifest version doesn't list.
 
 ## Artifacts CI
 
