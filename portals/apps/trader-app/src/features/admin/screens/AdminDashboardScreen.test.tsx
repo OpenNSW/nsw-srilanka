@@ -159,7 +159,7 @@ describe('AdminDashboardScreen', () => {
     expect(input().getAttribute('aria-invalid')).toBeNull()
   })
 
-  it('reports a failed lookup, and Retry looks the same ID up again', async () => {
+  it('reports a failed lookup, and Try Again looks the same ID up again', async () => {
     mockGetConsignment.mockRejectedValueOnce(new Error('network down'))
     mockGetConsignment.mockResolvedValueOnce(makeConsignment('abc-123'))
     const router = renderScreen()
@@ -167,7 +167,7 @@ describe('AdminDashboardScreen', () => {
     expect(await screen.findByText(ERROR)).toBeTruthy()
     expect(router.state.location.pathname).toBe('/admin')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }))
     expect(await screen.findByText('Debugger')).toBeTruthy()
     expect(mockGetConsignment).toHaveBeenCalledTimes(2)
     expect(mockGetConsignment).toHaveBeenLastCalledWith('abc-123')

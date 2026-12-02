@@ -1,40 +1,37 @@
 import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Button, Callout, Text, TextField } from '@radix-ui/themes'
 import { ExclamationTriangleIcon, MagnifyingGlassIcon } from '@radix-ui/react-icons'
+import { useUiLabels } from '../labels'
+import { Surface } from './Surface'
 
-// The wording for one mode (TNSW consignments or agency cases). The screen picks it, so the
-// card has no mode logic of its own.
-export interface SearchCopy {
-  title: string
-  subtitle: string
-  idLabel: string
+// The words that depend on what is looked up. The fixed ones (Search, Searching…,
+// Try Again) come from UiLabels.
+export interface LookupFormCopy {
+  label: string
+  placeholder: string
   helper: string
   notFound: string
   error: string
 }
 
-export type SearchStatus = 'idle' | 'notFound' | 'error'
+export type LookupStatus = 'idle' | 'notFound' | 'error'
 
-interface ConsignmentSearchCardProps {
-  copy: SearchCopy
-  onSearch: (id: string) => void
+interface LookupFormProps {
+  copy: LookupFormCopy
+  // Called with the trimmed value. The caller runs the lookup and reports the
+  // result back through pending and status.
+  onSearch: (value: string) => void
   pending?: boolean
-  status?: SearchStatus
+  status?: LookupStatus
   onRetry?: () => void
-  // Called when the ID is edited, so the screen can clear a not-found message.
+  // Called when the value is edited, so the caller can clear a not-found message.
   onChange?: () => void
 }
 
-// A single exact-match ID lookup. Admins can't browse consignments or cases: every lookup
-// starts from an ID someone gave them.
-export function ConsignmentSearchCard({
-  copy,
-  onSearch,
-  pending = false,
-  status = 'idle',
-  onRetry,
-  onChange,
-}: ConsignmentSearchCardProps) {
+// A single exact-match lookup: one value in, and a not-found or error message
+// when the caller reports one.
+export function LookupForm({ copy, onSearch, pending = false, status = 'idle', onRetry, onChange }: LookupFormProps) {
+  const labels = useUiLabels()
   const [value, setValue] = useState('')
   const inputId = useId()
   const helperId = useId()
@@ -52,10 +49,10 @@ export function ConsignmentSearchCard({
   }
 
   return (
-    <div className="bg-app-surface rounded-lg shadow p-5">
+    <Surface className="p-5">
       <form onSubmit={handleSubmit} noValidate>
         <label htmlFor={inputId} className="mb-2 block text-sm font-medium text-foreground">
-          {copy.idLabel}
+          {copy.label}
         </label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="flex-1">
@@ -63,7 +60,7 @@ export function ConsignmentSearchCard({
               id={inputId}
               size="3"
               className="font-mono"
-              placeholder="e.g. 0b6f3c2e-…"
+              placeholder={copy.placeholder}
               autoFocus
               autoComplete="off"
               spellCheck={false}
@@ -84,7 +81,7 @@ export function ConsignmentSearchCard({
             aria-busy={pending || undefined}
           >
             <MagnifyingGlassIcon />
-            {pending ? 'Searching…' : 'Search'}
+            {pending ? labels.searching : labels.search}
           </Button>
         </div>
 
@@ -111,12 +108,12 @@ export function ConsignmentSearchCard({
             <Callout.Text>{copy.error}</Callout.Text>
             {onRetry && (
               <Button type="button" variant="outline" color="gray" size="1" onClick={onRetry}>
-                Retry
+                {labels.tryAgain}
               </Button>
             )}
           </div>
         </Callout.Root>
       )}
-    </div>
+    </Surface>
   )
 }

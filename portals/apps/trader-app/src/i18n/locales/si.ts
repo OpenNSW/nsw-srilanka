@@ -325,6 +325,8 @@ const si: Locale = {
       copyNamed: 'පිටපත් කරන්න {{name}}',
       dateTimeAt: '{{date}} {{time}}',
       poweredBy: '<1>Lanka Software Foundation</1> හි <0>OpenNSW</0> මගින් ක්‍රියාත්මක වේ',
+      search: 'සොයන්න',
+      searching: 'සොයමින්…',
       pagination: {
         total: 'එකතුව: {{count}}',
         page: '{{totalPages}} න් {{page}} වැනි පිටුව',

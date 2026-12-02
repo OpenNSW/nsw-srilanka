@@ -339,6 +339,8 @@ const en = {
       copyNamed: 'Copy {{name}}',
       dateTimeAt: '{{date}} at {{time}}',
       poweredBy: 'Powered by <0>OpenNSW</0> from the <1>Lanka Software Foundation</1>',
+      search: 'Search',
+      searching: 'Searching…',
       pagination: {
         total: 'Total: {{count}}',
         page: 'Page {{page}} of {{totalPages}}',

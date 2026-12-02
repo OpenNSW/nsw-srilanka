@@ -7,6 +7,8 @@ export interface UiLabels {
   copied: string
   copyNamed: (name: string) => string
   tryAgain: string
+  search: string
+  searching: string
   pagination: {
     total: (count: number) => string
     page: (page: number, totalPages: number) => string
@@ -21,6 +23,8 @@ export const defaultUiLabels: UiLabels = {
   copied: 'Copied',
   copyNamed: (name) => `Copy ${name}`,
   tryAgain: 'Try Again',
+  search: 'Search',
+  searching: 'Searching…',
   pagination: {
     total: (count) => `Total: ${count}`,
     page: (page, totalPages) => `Page ${page} of ${totalPages}`,

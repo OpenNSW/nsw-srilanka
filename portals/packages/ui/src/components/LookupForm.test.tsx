@@ -1,40 +1,36 @@
 import { Theme } from '@radix-ui/themes'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import {
-  ConsignmentSearchCard,
-  type SearchCopy,
-  type SearchStatus,
-} from '@/features/admin/components/search/ConsignmentSearchCard'
+import { defaultUiLabels, UiLabelsProvider } from '../labels'
+import { LookupForm, type LookupFormCopy, type LookupStatus } from './LookupForm'
 
-const COPY: SearchCopy = {
-  title: 'Thing search',
-  subtitle: 'Open a thing.',
-  idLabel: 'Thing ID',
+const COPY: LookupFormCopy = {
+  label: 'Thing ID',
+  placeholder: 'e.g. T-123',
   helper: 'Find the ID somewhere.',
   notFound: 'Thing not found.',
   error: "Couldn't look up the thing.",
 }
 
 interface Props {
-  onSearch?: (id: string) => void
+  onSearch?: (value: string) => void
   pending?: boolean
-  status?: SearchStatus
+  status?: LookupStatus
   onRetry?: () => void
   onChange?: () => void
 }
 
-function renderCard(props: Props = {}) {
+function renderForm(props: Props = {}) {
   const onSearch = props.onSearch ?? vi.fn()
   const result = render(
     <Theme>
-      <ConsignmentSearchCard copy={COPY} {...props} onSearch={onSearch} />
+      <LookupForm copy={COPY} {...props} onSearch={onSearch} />
     </Theme>,
   )
   const rerender = (next: Props) =>
     result.rerender(
       <Theme>
-        <ConsignmentSearchCard copy={COPY} {...next} onSearch={onSearch} />
+        <LookupForm copy={COPY} {...next} onSearch={onSearch} />
       </Theme>,
     )
   return { onSearch, rerender }
@@ -48,16 +44,16 @@ function button() {
   return screen.getByRole<HTMLButtonElement>('button', { name: /Search/ })
 }
 
-describe('ConsignmentSearchCard', () => {
+describe('LookupForm', () => {
   it('shows the copy it is given', () => {
-    renderCard()
-    expect(input().placeholder).toBe('e.g. 0b6f3c2e-…')
+    renderForm()
+    expect(input().placeholder).toBe('e.g. T-123')
     expect(screen.getByText('Find the ID somewhere.')).toBeTruthy()
     expect(input().getAttribute('aria-describedby')).toBe(screen.getByText('Find the ID somewhere.').id)
   })
 
-  it('searches the trimmed ID on click and on Enter', () => {
-    const { onSearch } = renderCard()
+  it('searches the trimmed value on click and on Enter', () => {
+    const { onSearch } = renderForm()
     fireEvent.change(input(), { target: { value: '  abc  ' } })
     fireEvent.click(button())
     expect(onSearch).toHaveBeenLastCalledWith('abc')
@@ -66,8 +62,8 @@ describe('ConsignmentSearchCard', () => {
     expect(onSearch).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps Search disabled and searches nothing while the ID is blank', () => {
-    const { onSearch } = renderCard()
+  it('keeps Search disabled and searches nothing while the value is blank', () => {
+    const { onSearch } = renderForm()
     fireEvent.change(input(), { target: { value: '   ' } })
     expect(button().disabled).toBe(true)
     fireEvent.submit(input().closest('form')!)
@@ -75,7 +71,7 @@ describe('ConsignmentSearchCard', () => {
   })
 
   it('locks the field and button while a search is pending', () => {
-    const { onSearch, rerender } = renderCard()
+    const { onSearch, rerender } = renderForm()
     fireEvent.change(input(), { target: { value: 'abc' } })
     rerender({ pending: true })
 
@@ -88,29 +84,58 @@ describe('ConsignmentSearchCard', () => {
   })
 
   it('shows a not-found message and marks the field invalid', () => {
-    renderCard({ status: 'notFound' })
+    renderForm({ status: 'notFound' })
     expect(screen.getByRole('alert').textContent).toContain('Thing not found.')
     expect(input().getAttribute('aria-invalid')).toBe('true')
   })
 
-  it('reports edits, so the screen can clear a message', () => {
+  it('reports edits, so the caller can clear a message', () => {
     const onChange = vi.fn()
-    renderCard({ status: 'notFound', onChange })
+    renderForm({ status: 'notFound', onChange })
     fireEvent.change(input(), { target: { value: 'abd' } })
     expect(onChange).toHaveBeenCalledTimes(1)
   })
 
-  it('shows the error with a Retry button', () => {
+  it('shows the error with a Try Again button', () => {
     const onRetry = vi.fn()
-    renderCard({ status: 'error', onRetry })
+    renderForm({ status: 'error', onRetry })
     expect(screen.getByRole('alert').textContent).toContain("Couldn't look up the thing.")
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }))
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
+  it('shows the error without a button when there is no retry', () => {
+    renderForm({ status: 'error' })
+    expect(screen.getByRole('alert').textContent).toContain("Couldn't look up the thing.")
+    expect(screen.queryByRole('button', { name: 'Try Again' })).toBeNull()
+  })
+
   it('shows no message while idle', () => {
-    renderCard()
+    renderForm()
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Try Again' })).toBeNull()
+  })
+
+  it('takes its fixed words from the labels the app set', () => {
+    const onRetry = vi.fn()
+    const labels = { ...defaultUiLabels, search: 'Find', searching: 'Finding…', tryAgain: 'Again' }
+    const { rerender } = render(
+      <Theme>
+        <UiLabelsProvider labels={labels}>
+          <LookupForm copy={COPY} onSearch={vi.fn()} status="error" onRetry={onRetry} />
+        </UiLabelsProvider>
+      </Theme>,
+    )
+    expect(screen.getByRole('button', { name: /Find/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Again' })).toBeTruthy()
+
+    rerender(
+      <Theme>
+        <UiLabelsProvider labels={labels}>
+          <LookupForm copy={COPY} onSearch={vi.fn()} pending />
+        </UiLabelsProvider>
+      </Theme>,
+    )
+    expect(screen.getByRole('button', { name: /Finding…/ })).toBeTruthy()
   })
 })
