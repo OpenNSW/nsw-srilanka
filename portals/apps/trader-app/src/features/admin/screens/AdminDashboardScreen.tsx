@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { isAgencyMode } from '@/features/case/mode'
 import { ROUTES } from '@/constants'
 import { useAdminConsignmentLookup } from '@/features/admin/hooks'
-import { LookupForm, type LookupFormCopy, type LookupStatus } from '@portals/ui'
+import { LookupForm, type LookupFormCopy } from '@portals/ui'
 
 // The screen's heading and the lookup's wording, per mode.
 interface SearchCopy {
@@ -45,37 +44,8 @@ const SEARCH_COPY = isAgencyMode ? CASE_COPY : CONSIGNMENT_COPY
 // agency.
 export function AdminDashboardScreen() {
   const navigate = useNavigate()
-  const { lookup, isPending } = useAdminConsignmentLookup()
-  const [status, setStatus] = useState<LookupStatus>('idle')
-  const lastIdRef = useRef('')
-  // Set while a lookup runs, so a second submit before the re-render can't start another.
-  const inFlightRef = useRef(false)
-  // False once the screen unmounts, so a lookup that settles later leaves it alone.
-  const mountedRef = useRef(true)
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
-
-  async function search(id: string) {
-    if (inFlightRef.current) return
-    inFlightRef.current = true
-    lastIdRef.current = id
-    setStatus('idle')
-    try {
-      const found = await lookup(id)
-      if (!mountedRef.current) return
-      // Encoded so an ID like "a/b" can't open another route.
-      if (found) void navigate(ROUTES.ADMIN_CONSIGNMENT(encodeURIComponent(id)))
-      else setStatus('notFound')
-    } catch {
-      if (mountedRef.current) setStatus('error')
-    } finally {
-      inFlightRef.current = false
-    }
-  }
+  // Encoded so an ID like "a/b" can't open another route.
+  const lookup = useAdminConsignmentLookup((id) => void navigate(ROUTES.ADMIN_CONSIGNMENT(encodeURIComponent(id))))
 
   return (
     <div className="p-4 md:p-6">
@@ -84,11 +54,11 @@ export function AdminDashboardScreen() {
         <p className="mt-1 mb-4 text-sm text-foreground-muted">{SEARCH_COPY.subtitle}</p>
         <LookupForm
           copy={SEARCH_COPY.lookup}
-          onSearch={(id) => void search(id.trim())}
-          pending={isPending}
-          status={status}
-          onRetry={() => void search(lastIdRef.current)}
-          onChange={() => setStatus('idle')}
+          onSearch={lookup.search}
+          pending={lookup.isPending}
+          status={lookup.status}
+          onRetry={lookup.retry}
+          onChange={lookup.clear}
         />
       </div>
     </div>

@@ -81,7 +81,7 @@ describe('AdminDashboardScreen in an agency', () => {
     search('  abc-123  ')
     expect(await screen.findByText('Debugger')).toBeTruthy()
     expect(router.state.location.pathname).toBe('/admin/cases/abc-123')
-    expect(mockGetCase).toHaveBeenCalledWith('abc-123')
+    expect(mockGetCase).toHaveBeenCalledWith('abc-123', expect.any(AbortSignal))
     expect(getConsignmentForAdmin).not.toHaveBeenCalled()
   })
 

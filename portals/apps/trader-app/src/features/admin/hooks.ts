@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { LookupStatus } from '@portals/ui'
 import { useMutation } from '@/hooks/useMutation'
 import { useQuery, type UseQueryResult } from '@/hooks/useQuery'
 import { isAgencyMode } from '@/features/case/mode'
@@ -103,15 +105,57 @@ export function useResolveAdminIntervention() {
 }
 
 export interface UseAdminConsignmentLookupResult {
-  // Resolves to the consignment (a case in agency mode), or null when there is none with that
-  // ID; rejects when the lookup fails.
-  lookup: (id: string) => Promise<AdminConsignmentDetail | null>
+  // Looks the ID up; onFound runs if it exists, else status reports why not.
+  search: (id: string) => void
+  // Looks the last ID up again.
+  retry: () => void
+  // Back to idle, e.g. once the ID is edited.
+  clear: () => void
+  status: LookupStatus
   isPending: boolean
 }
 
-// A one-off lookup by ID, for the admin search to check an ID exists before opening the
-// debugger.
-export function useAdminConsignmentLookup(): UseAdminConsignmentLookupResult {
-  const { mutate, isPending } = useMutation((id: string) => fetchAdminDetail(id))
-  return { lookup: mutate, isPending }
+// The admin search: looks an ID up before the debugger opens, so a missing ID or a failed
+// lookup is reported on the search screen. A new search cancels the one before it, and leaving
+// the screen cancels the one in flight, so onFound only ever runs for the latest search while
+// the screen is open.
+export function useAdminConsignmentLookup(
+  onFound: (id: string, detail: AdminConsignmentDetail) => void,
+): UseAdminConsignmentLookupResult {
+  const [status, setStatus] = useState<LookupStatus>('idle')
+  const [isPending, setIsPending] = useState(false)
+  const controllerRef = useRef<AbortController | null>(null)
+  const lastIdRef = useRef('')
+  const onFoundRef = useRef(onFound)
+  useEffect(() => {
+    onFoundRef.current = onFound
+  })
+  useEffect(() => () => controllerRef.current?.abort(), [])
+
+  const search = useCallback((id: string) => {
+    controllerRef.current?.abort()
+    const controller = new AbortController()
+    controllerRef.current = controller
+    lastIdRef.current = id
+    setStatus('idle')
+    setIsPending(true)
+
+    void fetchAdminDetail(id, controller.signal)
+      .then((detail) => {
+        if (controller.signal.aborted) return
+        if (detail) onFoundRef.current(id, detail)
+        else setStatus('notFound')
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setStatus('error')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsPending(false)
+      })
+  }, [])
+
+  const retry = useCallback(() => search(lastIdRef.current), [search])
+  const clear = useCallback(() => setStatus('idle'), [])
+
+  return { search, retry, clear, status, isPending }
 }

@@ -109,7 +109,7 @@ describe('AdminDashboardScreen', () => {
     search('  abc-123  ')
     expect(await screen.findByText('Debugger')).toBeTruthy()
     expect(router.state.location.pathname).toBe('/admin/consignments/abc-123')
-    expect(mockGetConsignment).toHaveBeenCalledWith('abc-123')
+    expect(mockGetConsignment).toHaveBeenCalledWith('abc-123', expect.any(AbortSignal))
     expect(getCaseForAdmin).not.toHaveBeenCalled()
   })
 
@@ -170,7 +170,7 @@ describe('AdminDashboardScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try Again' }))
     expect(await screen.findByText('Debugger')).toBeTruthy()
     expect(mockGetConsignment).toHaveBeenCalledTimes(2)
-    expect(mockGetConsignment).toHaveBeenLastCalledWith('abc-123')
+    expect(mockGetConsignment).toHaveBeenLastCalledWith('abc-123', expect.any(AbortSignal))
     expect(router.state.location.pathname).toBe('/admin/consignments/abc-123')
   })
 
@@ -193,7 +193,7 @@ describe('AdminDashboardScreen', () => {
     expect(input().readOnly).toBe(false)
   })
 
-  it('ignores a lookup that settles after the screen has gone', async () => {
+  it('cancels the lookup when the screen goes, and ignores its result', async () => {
     const pending = deferred<AdminConsignmentDetail | null>()
     mockGetConsignment.mockReturnValue(pending.promise)
     const router = renderScreen()
@@ -203,6 +203,7 @@ describe('AdminDashboardScreen', () => {
     await act(async () => {
       await router.navigate('/admin/consignments/other')
     })
+    expect(mockGetConsignment.mock.calls[0][1]?.aborted).toBe(true)
     await act(async () => {
       pending.resolve(makeConsignment('abc-123'))
       await pending.promise

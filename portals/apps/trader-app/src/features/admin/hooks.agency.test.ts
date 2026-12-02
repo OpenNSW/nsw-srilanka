@@ -30,11 +30,10 @@ describe('useAdminConsignment in an agency', () => {
   it('looks a case up through the admin cases endpoint', async () => {
     vi.mocked(getCaseForAdmin).mockResolvedValue(null)
 
-    const { result } = renderHook(() => useAdminConsignmentLookup())
-    await act(async () => {
-      await result.current.lookup('case-2')
-    })
-    expect(getCaseForAdmin).toHaveBeenCalledWith('case-2')
+    const { result } = renderHook(() => useAdminConsignmentLookup(vi.fn()))
+    act(() => result.current.search('case-2'))
+    await waitFor(() => expect(result.current.status).toBe('notFound'))
+    expect(getCaseForAdmin).toHaveBeenCalledWith('case-2', expect.any(AbortSignal))
     expect(getConsignmentForAdmin).not.toHaveBeenCalled()
   })
 })

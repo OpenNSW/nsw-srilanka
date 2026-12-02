@@ -229,60 +229,125 @@ describe('useAdminConsignmentLookup', () => {
     vi.clearAllMocks()
   })
 
-  it('looks the consignment up through the admin endpoint', async () => {
+  // A lookup the test settles itself, with the signal it was given.
+  function deferredLookup() {
+    let resolve!: (value: AdminConsignmentDetail | null) => void
+    let reject!: (error: Error) => void
+    mockGetConsignment.mockReturnValueOnce(
+      new Promise((res, rej) => {
+        resolve = res
+        reject = rej
+      }),
+    )
+    const signal = () => mockGetConsignment.mock.calls.at(-1)![1]!
+    return { resolve, reject, signal }
+  }
+
+  it('looks the consignment up through the admin endpoint and reports it found', async () => {
     mockGetConsignment.mockResolvedValue(makeConsignment('c-1'))
-    const { result } = renderHook(() => useAdminConsignmentLookup())
+    const onFound = vi.fn()
+    const { result } = renderHook(() => useAdminConsignmentLookup(onFound))
 
-    let found: AdminConsignmentDetail | null = null
-    await act(async () => {
-      found = await result.current.lookup('c-1')
-    })
-    expect(found).toEqual(makeConsignment('c-1'))
-    expect(mockGetConsignment).toHaveBeenCalledWith('c-1')
+    act(() => result.current.search('c-1'))
+    await waitFor(() => expect(onFound).toHaveBeenCalledWith('c-1', makeConsignment('c-1')))
+    expect(mockGetConsignment).toHaveBeenCalledWith('c-1', expect.any(AbortSignal))
     expect(mockGetCase).not.toHaveBeenCalled()
+    expect(result.current.status).toBe('idle')
   })
 
-  it('resolves to null when there is no such consignment', async () => {
+  it('reports notFound when there is no such consignment', async () => {
     mockGetConsignment.mockResolvedValue(null)
-    const { result } = renderHook(() => useAdminConsignmentLookup())
+    const onFound = vi.fn()
+    const { result } = renderHook(() => useAdminConsignmentLookup(onFound))
 
-    let found: AdminConsignmentDetail | null | undefined
-    await act(async () => {
-      found = await result.current.lookup('missing')
-    })
-    expect(found).toBeNull()
+    act(() => result.current.search('missing'))
+    await waitFor(() => expect(result.current.status).toBe('notFound'))
+    expect(onFound).not.toHaveBeenCalled()
+    expect(result.current.isPending).toBe(false)
   })
 
-  it('rejects when the lookup fails', async () => {
-    mockGetConsignment.mockRejectedValue(new Error('network down'))
-    const { result } = renderHook(() => useAdminConsignmentLookup())
+  it('reports error when the lookup fails, and retry looks the same ID up again', async () => {
+    mockGetConsignment.mockRejectedValueOnce(new Error('network down'))
+    mockGetConsignment.mockResolvedValueOnce(makeConsignment('c-1'))
+    const onFound = vi.fn()
+    const { result } = renderHook(() => useAdminConsignmentLookup(onFound))
 
-    await act(async () => {
-      await expect(result.current.lookup('c-1')).rejects.toThrow('network down')
-    })
+    act(() => result.current.search('c-1'))
+    await waitFor(() => expect(result.current.status).toBe('error'))
     expect(result.current.isPending).toBe(false)
+
+    act(() => result.current.retry())
+    expect(result.current.status).toBe('idle')
+    await waitFor(() => expect(onFound).toHaveBeenCalledWith('c-1', makeConsignment('c-1')))
+    expect(mockGetConsignment).toHaveBeenCalledTimes(2)
+    expect(mockGetConsignment).toHaveBeenLastCalledWith('c-1', expect.any(AbortSignal))
   })
 
   it('is pending while the lookup runs', async () => {
-    let resolve!: (value: AdminConsignmentDetail | null) => void
-    mockGetConsignment.mockReturnValue(
-      new Promise((r) => {
-        resolve = r
-      }),
-    )
-    const { result } = renderHook(() => useAdminConsignmentLookup())
+    const lookup = deferredLookup()
+    const { result } = renderHook(() => useAdminConsignmentLookup(vi.fn()))
     expect(result.current.isPending).toBe(false)
 
-    let lookup!: Promise<AdminConsignmentDetail | null>
-    act(() => {
-      lookup = result.current.lookup('c-1')
-    })
+    act(() => result.current.search('c-1'))
     expect(result.current.isPending).toBe(true)
 
     await act(async () => {
-      resolve(null)
-      await lookup
+      lookup.resolve(null)
+      await Promise.resolve()
     })
+    expect(result.current.isPending).toBe(false)
+  })
+
+  it('clears a status back to idle', async () => {
+    mockGetConsignment.mockResolvedValue(null)
+    const { result } = renderHook(() => useAdminConsignmentLookup(vi.fn()))
+
+    act(() => result.current.search('missing'))
+    await waitFor(() => expect(result.current.status).toBe('notFound'))
+    act(() => result.current.clear())
+    expect(result.current.status).toBe('idle')
+  })
+
+  it('cancels the lookup on unmount and never reports it', async () => {
+    const lookup = deferredLookup()
+    const onFound = vi.fn()
+    const { result, unmount } = renderHook(() => useAdminConsignmentLookup(onFound))
+
+    act(() => result.current.search('c-1'))
+    unmount()
+    expect(lookup.signal().aborted).toBe(true)
+
+    await act(async () => {
+      lookup.resolve(makeConsignment('c-1'))
+      await Promise.resolve()
+    })
+    expect(onFound).not.toHaveBeenCalled()
+  })
+
+  it('cancels an earlier search when a new one starts, and reports only the new one', async () => {
+    const first = deferredLookup()
+    const onFound = vi.fn()
+    const { result } = renderHook(() => useAdminConsignmentLookup(onFound))
+    act(() => result.current.search('c-1'))
+    const firstSignal = first.signal()
+
+    const second = deferredLookup()
+    act(() => result.current.search('c-2'))
+    expect(firstSignal.aborted).toBe(true)
+
+    await act(async () => {
+      first.reject(new Error('aborted'))
+      await Promise.resolve()
+    })
+    expect(result.current.status).toBe('idle')
+    expect(result.current.isPending).toBe(true)
+
+    await act(async () => {
+      second.resolve(makeConsignment('c-2'))
+      await Promise.resolve()
+    })
+    expect(onFound).toHaveBeenCalledTimes(1)
+    expect(onFound).toHaveBeenCalledWith('c-2', makeConsignment('c-2'))
     expect(result.current.isPending).toBe(false)
   })
 })
