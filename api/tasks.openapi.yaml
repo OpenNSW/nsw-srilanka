@@ -165,6 +165,10 @@ paths:
           description: |
             `{stepId}` is not the task's active step: the task has moved on (or
             completed) since the caller read it. Refetch the task.
+
+            Also returned when a plugin refuses the call because the step's state
+            has moved on, such as a `cancel` for a payment that already settled.
+            Nothing is written. Refetch the task.
           content:
             application/json:
               schema:
