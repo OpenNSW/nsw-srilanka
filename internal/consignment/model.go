@@ -6,7 +6,7 @@ import (
 
 	"github.com/OpenNSW/core/pagination"
 
-	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
+	"github.com/OpenNSW/core/platform/caseflow"
 )
 
 // ── Domain types ──────────────────────────────────────────────────────────────
@@ -50,7 +50,7 @@ type Consignment struct {
 	// Core attributes
 	Flow Flow `gorm:"type:varchar(50);column:flow;not null" json:"flow"` // IMPORT or EXPORT
 
-	// Name and State live on the consignment's cases row (see internal/caseflow), which
+	// Name and State live on the consignment's cases row (see core/platform/caseflow), which
 	// shares its ID. They are read through a join (Service.withCase) and never written
 	// through this struct; caseflow keeps State in step with the consignment's flows.
 	Name  *string `gorm:"->;column:name" json:"name,omitempty"`
@@ -58,7 +58,7 @@ type Consignment struct {
 
 	// The trader and CHA are read from the case: TraderID from cases.created_by, the two
 	// companies from the case's "trader" and "cha" parties (case_parties, see
-	// internal/caseparty), through Service.withCase. The consignments columns of the same
+	// core/platform/caseparty), through Service.withCase. The consignments columns of the same
 	// names are still written, so a deployment rolled back reads them correctly, until a
 	// later migration drops them.
 	TraderID        string `gorm:"type:varchar(100);column:trader_id;not null" json:"traderId"`                // Trader user who created the consignment
@@ -143,7 +143,7 @@ type AdminDetailDTO struct {
 	Flows []FlowDTO `json:"flows"`
 }
 
-// FlowDTO is one flow (top-level workflow) of a consignment, see internal/caseflow.
+// FlowDTO is one flow (top-level workflow) of a consignment, see core/platform/caseflow.
 type FlowDTO = caseflow.View
 
 // WorkflowNodeResponseDTO represents a workflow node in the response.

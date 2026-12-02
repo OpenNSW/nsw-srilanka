@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	nswaudit "github.com/OpenNSW/core/platform/audit"
-	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
+	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 )
 

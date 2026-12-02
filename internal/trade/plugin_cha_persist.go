@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/OpenNSW/core/platform/caseparty"
 	"github.com/OpenNSW/core/taskflow/plugins"
-	"github.com/OpenNSW/nsw-srilanka/internal/caseparty"
 	"github.com/OpenNSW/nsw-srilanka/internal/consignment"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 	"gorm.io/gorm"
@@ -82,7 +82,7 @@ func (p *CHAPersistPlugin) Execute(ctx plugins.PluginContext, config json.RawMes
 		return plugins.Permanent(plugins.ErrorTypeInput, fmt.Errorf("cha_persist: task record is nil"))
 	}
 	// Every flow of a consignment runs with the consignment ID as its case ID, at any depth
-	// of nesting (see internal/caseflow).
+	// of nesting (see core/platform/caseflow).
 	consignmentID := ctx.Record.CaseID
 	if consignmentID == "" {
 		return plugins.Permanent(plugins.ErrorTypeInput, fmt.Errorf("cha_persist: case id is empty"))

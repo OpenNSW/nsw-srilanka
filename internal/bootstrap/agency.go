@@ -9,9 +9,9 @@ import (
 	"net/http"
 
 	"github.com/OpenNSW/core/artifact"
+	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/catalog"
 	"github.com/OpenNSW/nsw-srilanka/internal/agency"
-	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 )
 

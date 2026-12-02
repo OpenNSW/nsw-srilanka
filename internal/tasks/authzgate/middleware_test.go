@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/OpenNSW/core/platform/authn"
+	"github.com/OpenNSW/core/platform/caseparty"
 	"github.com/OpenNSW/core/platform/taskauthz"
-	"github.com/OpenNSW/nsw-srilanka/internal/caseparty"
 )
 
 // fakeOwnership stands in for *caseparty.Repository: holders maps an OU handle to the
