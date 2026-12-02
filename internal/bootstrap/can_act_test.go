@@ -11,7 +11,7 @@ import (
 	"github.com/OpenNSW/core/taskflow/store"
 
 	"github.com/OpenNSW/core/platform/taskauthz"
-	taskauthzext "github.com/OpenNSW/nsw-srilanka/internal/tasks/extensions/authz"
+	taskauthzext "github.com/OpenNSW/core/platform/tasks/extensions/authz"
 )
 
 // stepCanAct loads the active step's template and leaves the decision to the

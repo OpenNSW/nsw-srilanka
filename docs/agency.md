@@ -5,7 +5,7 @@ in `config.yaml`. The modes are exclusive: a deployment is one or the other, nev
 both. Both share the task engine, Temporal, renderers, plugins, storage,
 `/api/v1/tasks/{id}`, and the admin routes (engine status, resolve,
 force-park, and the generic `GET /api/v1/admin/cases/{id}` —
-`internal/workflowadmin`), gated on the admin scopes rather than ownership.
+[`core/platform/workflowadmin`](https://github.com/OpenNSW/core/tree/main/platform/workflowadmin)), gated on the admin scopes rather than ownership.
 They differ at the edges:
 
 |                      | TNSW (`mode: tnsw`)                                                         | Agency (`mode: agency`)                  |
@@ -31,7 +31,7 @@ without conflicts. Main-branch files touched:
   consignment service and router, the trader/CHA task gate and its integration
   handlers, and mounts their routes with `mountTNSW` (`internal/bootstrap/tnsw.go`).
   An agency builds none of those, and instead gets `mountAgency` from
-  `internal/bootstrap/agency.go`. Both build `internal/caseflow` and the task gate. Most of
+  `internal/bootstrap/agency.go`. Both build [`core/platform/caseflow`](https://github.com/OpenNSW/core/tree/main/platform/caseflow) and the task gate. Most of
   the diff is indentation (`git diff -w`). Routes both modes serve stay in `Build`.
 - `portals/apps/trader-app/src/App.tsx`, one import plus the `/consignments` and
   `/consignments/:consignmentId` routes choosing the agency screen when `isAgencyMode`.
@@ -252,7 +252,7 @@ and lets it open the task. The agency's artifacts declare, for every task:
 A step without an `authz` block is refused on writes, so every step must declare one. The
 case detail lists a task only when its `read.roles` name a role the officer holds. For the
 syntax see [`WORKFLOW_GUIDE.md`](WORKFLOW_GUIDE.md) (read authorization) and the
-[authz extension](../internal/tasks/extensions/authz/README.md).
+[authz extension](https://github.com/OpenNSW/core/blob/main/platform/tasks/extensions/authz/README.md).
 
 A flow keeps the templates of the manifest version it started on, and its case the roles
 recorded then. A change to a task's `read.roles` or `authz` therefore applies to flows
@@ -293,7 +293,7 @@ column. In TNSW the OU of a consignment's trader company holds `trader` and the 
 CHA company it selected holds `cha`. A user owns a task in every role their OU (their
 token's `ouHandle`) holds on the task's case. An agency's own OU owns the cases its client
 flows start, in each role their tasks read, and the case list and detail show an officer
-only those (see [Roles per task](#roles-per-task)). Code: `internal/caseparty`.
+only those (see [Roles per task](#roles-per-task)). Code: [`core/platform/caseparty`](https://github.com/OpenNSW/core/tree/main/platform/caseparty).
 
 `state` is `IN_PROGRESS` on creation and becomes `FINISHED` once **every** workflow of
 the case has completed. A new flow started on a finished case reopens it
@@ -310,7 +310,7 @@ name, are never written. An agency merges the attributes a new flow
 starts with into its own case, by top-level key. A new key needs no migration and no
 agency change. Cases created before this have none, and keep showing their id.
 
-Both modes start and complete flows through `internal/caseflow` (`case_flows`): its
+Both modes start and complete flows through [`core/platform/caseflow`](https://github.com/OpenNSW/core/tree/main/platform/caseflow) (`case_flows`): its
 completion callback marks the flow `COMPLETED`, and its case finished if it was the
 last. The case row is locked while deciding, so two flows completing at once cannot
 both leave it `IN_PROGRESS`. In TNSW a consignment is a case with the same id, and

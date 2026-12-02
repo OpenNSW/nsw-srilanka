@@ -23,6 +23,8 @@ import (
 	"github.com/OpenNSW/core/payment"
 	nswaudit "github.com/OpenNSW/core/platform/audit"
 	nswauthn "github.com/OpenNSW/core/platform/authn"
+	"github.com/OpenNSW/core/platform/caseflow"
+	"github.com/OpenNSW/core/platform/caseparty"
 	"github.com/OpenNSW/core/platform/catalog"
 	"github.com/OpenNSW/core/platform/payloadschema"
 	nswpayment "github.com/OpenNSW/core/platform/payment"
@@ -32,7 +34,13 @@ import (
 	"github.com/OpenNSW/core/platform/storage/filetoken"
 	"github.com/OpenNSW/core/platform/systemlog"
 	"github.com/OpenNSW/core/platform/taskauthz"
+	"github.com/OpenNSW/core/platform/tasks"
+	"github.com/OpenNSW/core/platform/tasks/authzgate"
+	taskauthzext "github.com/OpenNSW/core/platform/tasks/extensions/authz"
+	"github.com/OpenNSW/core/platform/tasks/extensions/notify"
+	"github.com/OpenNSW/core/platform/tasks/systemcaller"
 	"github.com/OpenNSW/core/platform/tasktypes"
+	"github.com/OpenNSW/core/platform/workflowadmin"
 	"github.com/OpenNSW/core/refid"
 	"github.com/OpenNSW/core/remote"
 	sharedaudit "github.com/OpenNSW/core/shared/audit"
@@ -54,8 +62,6 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/external-integration/customs/asycuda/parkedtask"
 	"github.com/OpenNSW/nsw-srilanka/external-integration/payment/govpay"
 	slpawebhook "github.com/OpenNSW/nsw-srilanka/external-integration/slpa/webhook"
-	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
-	"github.com/OpenNSW/nsw-srilanka/internal/caseparty"
 	"github.com/OpenNSW/nsw-srilanka/internal/consignment"
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile"
@@ -63,17 +69,11 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
-	"github.com/OpenNSW/nsw-srilanka/internal/tasks"
-	"github.com/OpenNSW/nsw-srilanka/internal/tasks/authzgate"
-	taskauthzext "github.com/OpenNSW/nsw-srilanka/internal/tasks/extensions/authz"
-	"github.com/OpenNSW/nsw-srilanka/internal/tasks/extensions/notify"
 	taskplugins "github.com/OpenNSW/nsw-srilanka/internal/tasks/plugins"
 	taskrenderer "github.com/OpenNSW/nsw-srilanka/internal/tasks/renderer"
-	"github.com/OpenNSW/nsw-srilanka/internal/tasks/systemcaller"
 	"github.com/OpenNSW/nsw-srilanka/internal/telemetry"
 	"github.com/OpenNSW/nsw-srilanka/internal/trade"
 	"github.com/OpenNSW/nsw-srilanka/internal/version"
-	"github.com/OpenNSW/nsw-srilanka/internal/workflowadmin"
 
 	"go.temporal.io/sdk/client"
 	"gorm.io/gorm"
@@ -477,7 +477,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	fileHandler := newFileHandler(storageStack, fileAccess, auditor)
 	// The catalog is Layer 2 of task authorization on the read path: HandleGetTask
 	// decides access from the role-tied ownership of the task's consignment.
-	taskFiles := tasks.NewFileBinding(fileAccess, stepNamespace(artifacts), tasks.RenderConfigs(artifacts))
+	taskFiles := taskFileBinding(cfg.Storage, fileAccess, artifacts)
 	canAct := stepCanAct(artifacts, taskauthzext.NewExtension(taskCatalog(globalCatalog)))
 	logRequestLimit(cfg.Server)
 	taskHandler := tasks.NewHTTPHandler(tm, task.Store, task.Assembler, taskCatalog(globalCatalog), taskFiles, canAct, userDisplayNames{svc: userProfileService}, auditor, cfg.Server.MaxRequestBytes)

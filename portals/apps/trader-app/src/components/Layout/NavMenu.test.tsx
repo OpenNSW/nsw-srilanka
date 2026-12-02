@@ -14,7 +14,7 @@ vi.hoisted(() => {
 const auth = vi.hoisted(() => ({ scope: '' }))
 vi.mock('react-oidc-context', () => ({ useAuth: () => ({ user: { scope: auth.scope } }) }))
 
-// The app's nav has a single destination; a test that needs more sets this.
+// The app's nav, which gives each default user one destination; a test that needs a group sets this.
 const nav = vi.hoisted(() => ({ structure: undefined as NavItemOrGroup[] | undefined }))
 vi.mock('@/navigation/navItems', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/navigation/navItems')>()
@@ -39,7 +39,8 @@ describe('NavMenu', () => {
   })
 
   it('lists nothing for a user granted none of its destinations', () => {
-    auth.scope = 'openid consignment:adminread'
+    // profile:read opens no nav destination.
+    auth.scope = 'openid profile:read'
     const { container } = render(
       <MemoryRouter>
         <NavMenu />
@@ -47,6 +48,20 @@ describe('NavMenu', () => {
     )
 
     expect(container.innerHTML).toBe('')
+  })
+
+  it('links the consignment search for an admin, highlighted on the debugger beneath it', () => {
+    auth.scope = 'openid consignment:adminread'
+    render(
+      <MemoryRouter initialEntries={['/admin/consignments/c-1']}>
+        <NavMenu layout="list" />
+      </MemoryRouter>,
+    )
+
+    const link = screen.getByRole('link', { name: 'Consignment search' })
+    expect(link.getAttribute('href')).toBe('/admin')
+    expect(link.getAttribute('aria-current')).toBe('page')
+    expect(screen.queryByRole('link', { name: 'Consignments' })).toBeNull()
   })
 
   describe('with a group and a second destination', () => {

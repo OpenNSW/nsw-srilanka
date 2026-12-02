@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Ability } from '@/hooks/useCan'
-import { firstPermittedPath, permittedNav, type NavItem, type NavItemOrGroup } from '@/navigation/navItems'
+import {
+  NAV_STRUCTURE,
+  firstPermittedPath,
+  isNavGroup,
+  permittedNav,
+  type NavItem,
+  type NavItemOrGroup,
+} from '@/navigation/navItems'
 
 // config.js sets this in the app; @/constants reads it as it loads.
 vi.hoisted(() => {
@@ -44,5 +51,37 @@ describe('firstPermittedPath', () => {
 
   it('is null when the user may open none', () => {
     expect(firstPermittedPath(structure, granting('task.view'))).toBeNull()
+  })
+})
+
+const navPaths = (can: (ability: Ability) => boolean) =>
+  permittedNav(NAV_STRUCTURE, can).flatMap((item) =>
+    isNavGroup(item) ? item.items.map((child) => child.route.path) : [item.route.path],
+  )
+
+describe('NAV_STRUCTURE', () => {
+  it('lists the consignments for a trader, CHA or officer, and lands them there', () => {
+    expect(navPaths(granting('consignment.view'))).toEqual(['/consignments'])
+    expect(firstPermittedPath(NAV_STRUCTURE, granting('consignment.view'))).toBe('/consignments')
+  })
+
+  it('lists the consignment search for an admin, and lands them there', () => {
+    expect(navPaths(granting('admin.view'))).toEqual(['/admin'])
+    expect(firstPermittedPath(NAV_STRUCTURE, granting('admin.view'))).toBe('/admin')
+  })
+
+  it('lists both for a user with both roles, and lands them on the consignments', () => {
+    expect(navPaths(granting('consignment.view', 'admin.view'))).toEqual(['/consignments', '/admin'])
+    expect(firstPermittedPath(NAV_STRUCTURE, granting('consignment.view', 'admin.view'))).toBe('/consignments')
+  })
+
+  it('labels the search entry for consignments', () => {
+    const search = permittedNav(NAV_STRUCTURE, granting('admin.view'))[0] as NavItem
+    expect(search.labelKey).toBe('nav.consignmentSearch')
+  })
+
+  it('lists nothing, and has no landing page, for a user with neither', () => {
+    expect(navPaths(granting('profile.view'))).toEqual([])
+    expect(firstPermittedPath(NAV_STRUCTURE, granting('profile.view'))).toBeNull()
   })
 })

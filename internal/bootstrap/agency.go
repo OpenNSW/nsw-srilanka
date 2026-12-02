@@ -1,7 +1,7 @@
 package bootstrap
 
 // Agency mode wiring. Build calls into this file when config.yaml sets mode: agency,
-// in place of TNSW's consignment stack. See internal/agency and docs/agency.md.
+// in place of TNSW's consignment stack. See core/platform/agency and docs/agency.md.
 
 import (
 	"database/sql"
@@ -9,9 +9,9 @@ import (
 	"net/http"
 
 	"github.com/OpenNSW/core/artifact"
+	"github.com/OpenNSW/core/platform/agency"
+	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/catalog"
-	"github.com/OpenNSW/nsw-srilanka/internal/agency"
-	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 )
 
@@ -45,7 +45,7 @@ func mountAgency(
 	if err != nil {
 		return fmt.Errorf("failed to build the client flow handler: %w", err)
 	}
-	mux.Handle("POST /api/v1/internal/cases/{caseId}/flows", withAuth(withScope(caseflow.ScopeFlowStart)(http.HandlerFunc(start.HandleStart))))
+	mux.Handle("POST /api/v1/internal/cases/{caseId}/flows", withAuth(withScope(scopes.WorkflowInject)(http.HandlerFunc(start.HandleStart))))
 
 	// ConsignmentRead is the read scope the portal's token already carries; the
 	// handler additionally requires the token role of any catalog role.

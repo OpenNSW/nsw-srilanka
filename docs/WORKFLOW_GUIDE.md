@@ -251,7 +251,7 @@ In the same `PENDING_USER` state the CHA gets the form and its submit button, wh
 > Claim names are matched **exactly and case-sensitively**, and a `requireClaim` naming a claim the backend does not produce fails the whole request with a `500` rather than silently hiding the section. Only use names of the form `role:<key>` where `<key>` is a role in the catalog (`catalog.roles` in `config.yaml`).
 
 > [!IMPORTANT]
-> This is presentation-layer scoping and the read gate — it does not authorize _writes_. Who may run a command is a separate, deny-by-default rule in the subtask template's `authz` extension (see [`internal/tasks/extensions/authz/README.md`](../internal/tasks/extensions/authz/README.md)). A section hidden here still needs its command denied there.
+> This is presentation-layer scoping and the read gate — it does not authorize _writes_. Who may run a command is a separate, deny-by-default rule in the subtask template's `authz` extension (see [`core/platform/tasks/extensions/authz/README.md`](https://github.com/OpenNSW/core/blob/main/platform/tasks/extensions/authz/README.md)). A section hidden here still needs its command denied there.
 
 ### Claiming a task
 
@@ -307,7 +307,7 @@ So declare every field a file upload writes: one missing from `files` reaches th
 A `MARKDOWN` section's template is a Go `text/template` filled with the section's data, and the portal renders the result as markdown. Two kinds of link mean something of their own there:
 
 - `[label](files:{{.path}})` links a file in the task's data. The path must be one of the render config's [`files`](#file-fields), so that the value the template prints is a reference issued to the reader. Clicking it opens the file in a new tab. A field with no file shows the label as plain text.
-- `` [`{{.reference_number}}`](copy:) `` shows a value as code with a copy button inside it, for a value the reader quotes elsewhere, such as a reference, certificate or invoice number. Keep the value inside the code, so an `_` or `*` in it stays as written. A value that comes out empty or blank shows nothing. Code outside a `copy:` link has no button.
+- ``[`{{.reference_number}}`](copy:)`` shows a value as code with a copy button inside it, for a value the reader quotes elsewhere, such as a reference, certificate or invoice number. Keep the value inside the code, so an `_` or `*` in it stays as written. A value that comes out empty or blank shows nothing. Code outside a `copy:` link has no button.
 
 ### Interactive Form Template Example (`render.json`)
 
@@ -371,6 +371,19 @@ The step **replies** instead of dispatching when its inputs carry a `replyToken`
 "input_mapping":  { "userform": "submission", "agency_token?": "replyToken" },
 "output_mapping": { "verification_outcome": "verificationform.verification_outcome", "callbackToken?": "agency_token" }
 ```
+
+### Calling a service (`AUTH_API_CALL`)
+
+Sends one request to a service from the `services` list and completes. `plugin_properties` takes `service_id` and `path`, both required, and `method` (default `POST`). `{name}` in `path` is filled from the step's input of that name, e.g. `/api/v1/callbacks/{callbackToken}`. The body is the step's `payload` input as it is, or all its mapped inputs when it maps no `payload`. The service's base URL and authentication come from its `services` entry.
+
+| Response                               | Step                                                                                                             | Output               |
+|----------------------------------------|------------------------------------------------------------------------------------------------------------------|----------------------|
+| 2xx                                    | Completes                                                                                                        | `{status, response}` |
+| 409                                    | Completes: what the call addresses is no longer waiting for it, typically because an earlier attempt got through | `{status, response}` |
+| 408, 429, 5xx, no answer               | Fails and is retried for about a day, then parks for an admin                                                    | None                 |
+| Any other status, 401 and 403 included | Parks for an admin                                                                                               | None                 |
+
+`response` is the decoded JSON body, or its text when it isn't JSON, and is left out when the body is empty. A `service_id` not in `services`, or a `{name}` in `path` with no value, also parks the step. A step that parks writes no output, so a workflow never routes on a failed call: an admin retries, completes or aborts the step.
 
 ### Reference IDs (`REFID_GENERATOR`)
 

@@ -40,9 +40,9 @@ import (
 
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
 
+	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/nsw-srilanka/cmd/server/config"
 	"github.com/OpenNSW/nsw-srilanka/internal/bootstrap"
-	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
 )
 
 // TestMain changes the working directory to the repo root so bootstrap.Build's

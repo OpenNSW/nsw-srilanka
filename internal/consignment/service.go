@@ -17,12 +17,12 @@ import (
 	"github.com/OpenNSW/core/taskflow/store"
 
 	"github.com/OpenNSW/core/pagination"
-	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
-	"github.com/OpenNSW/nsw-srilanka/internal/caseparty"
+	"github.com/OpenNSW/core/platform/caseflow"
+	"github.com/OpenNSW/core/platform/caseparty"
+	nswtasks "github.com/OpenNSW/core/platform/tasks"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
-	nswtasks "github.com/OpenNSW/nsw-srilanka/internal/tasks"
 )
 
 // TaskStore is the narrow interface needed from taskv2 package to load task records.
@@ -42,7 +42,7 @@ type CaseFlows interface {
 }
 
 // Service handles consignment-related operations. A consignment is a case (see
-// internal/caseflow): its flows are started through flows, which also keeps the case's
+// core/platform/caseflow): its flows are started through flows, which also keeps the case's
 // state in step with them.
 type Service struct {
 	db             *gorm.DB
