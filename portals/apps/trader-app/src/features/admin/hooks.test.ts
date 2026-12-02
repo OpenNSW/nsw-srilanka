@@ -249,7 +249,7 @@ describe('useAdminConsignmentLookup', () => {
     const { result } = renderHook(() => useAdminConsignmentLookup(onFound))
 
     act(() => result.current.search('c-1'))
-    await waitFor(() => expect(onFound).toHaveBeenCalledWith('c-1', makeConsignment('c-1')))
+    await waitFor(() => expect(onFound).toHaveBeenCalledWith(makeConsignment('c-1')))
     expect(mockGetConsignment).toHaveBeenCalledWith('c-1', expect.any(AbortSignal))
     expect(mockGetCase).not.toHaveBeenCalled()
     expect(result.current.status).toBe('idle')
@@ -278,7 +278,7 @@ describe('useAdminConsignmentLookup', () => {
 
     act(() => result.current.retry())
     expect(result.current.status).toBe('idle')
-    await waitFor(() => expect(onFound).toHaveBeenCalledWith('c-1', makeConsignment('c-1')))
+    await waitFor(() => expect(onFound).toHaveBeenCalledWith(makeConsignment('c-1')))
     expect(mockGetConsignment).toHaveBeenCalledTimes(2)
     expect(mockGetConsignment).toHaveBeenLastCalledWith('c-1', expect.any(AbortSignal))
   })
@@ -347,7 +347,7 @@ describe('useAdminConsignmentLookup', () => {
       await Promise.resolve()
     })
     expect(onFound).toHaveBeenCalledTimes(1)
-    expect(onFound).toHaveBeenCalledWith('c-2', makeConsignment('c-2'))
+    expect(onFound).toHaveBeenCalledWith(makeConsignment('c-2'))
     expect(result.current.isPending).toBe(false)
   })
 })

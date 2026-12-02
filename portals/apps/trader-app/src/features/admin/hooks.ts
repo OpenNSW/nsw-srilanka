@@ -105,7 +105,8 @@ export function useResolveAdminIntervention() {
 }
 
 export interface UseAdminConsignmentLookupResult {
-  // Looks the ID up; onFound runs if it exists, else status reports why not.
+  // Looks the ID up; onFound gets what the server returned if it exists, else status reports
+  // why not.
   search: (id: string) => void
   // Looks the last ID up again.
   retry: () => void
@@ -120,7 +121,7 @@ export interface UseAdminConsignmentLookupResult {
 // the screen cancels the one in flight, so onFound only ever runs for the latest search while
 // the screen is open.
 export function useAdminConsignmentLookup(
-  onFound: (id: string, detail: AdminConsignmentDetail) => void,
+  onFound: (detail: AdminConsignmentDetail) => void,
 ): UseAdminConsignmentLookupResult {
   const [status, setStatus] = useState<LookupStatus>('idle')
   const [isPending, setIsPending] = useState(false)
@@ -143,7 +144,7 @@ export function useAdminConsignmentLookup(
     void fetchAdminDetail(id, controller.signal)
       .then((detail) => {
         if (controller.signal.aborted) return
-        if (detail) onFoundRef.current(id, detail)
+        if (detail) onFoundRef.current(detail)
         else setStatus('notFound')
       })
       .catch(() => {

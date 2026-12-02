@@ -44,8 +44,10 @@ const SEARCH_COPY = isAgencyMode ? CASE_COPY : CONSIGNMENT_COPY
 // agency.
 export function AdminDashboardScreen() {
   const navigate = useNavigate()
-  // Encoded so an ID like "a/b" can't open another route.
-  const lookup = useAdminConsignmentLookup((id) => void navigate(ROUTES.ADMIN_CONSIGNMENT(encodeURIComponent(id))))
+  // Opens the ID the server returned, encoded so an ID like "a/b" can't open another route.
+  const lookup = useAdminConsignmentLookup(
+    (found) => void navigate(ROUTES.ADMIN_CONSIGNMENT(encodeURIComponent(found.id))),
+  )
 
   return (
     <div className="p-4 md:p-6">

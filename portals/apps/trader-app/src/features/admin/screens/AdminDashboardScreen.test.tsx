@@ -113,6 +113,15 @@ describe('AdminDashboardScreen', () => {
     expect(getCaseForAdmin).not.toHaveBeenCalled()
   })
 
+  it('opens the ID the server returned, not the one typed', async () => {
+    mockGetConsignment.mockResolvedValue(makeConsignment('abc-123'))
+    const router = renderScreen()
+    search('ABC-123')
+    expect(await screen.findByText('Debugger')).toBeTruthy()
+    expect(mockGetConsignment).toHaveBeenCalledWith('ABC-123', expect.any(AbortSignal))
+    expect(router.state.location.pathname).toBe('/admin/consignments/abc-123')
+  })
+
   it('submits on Enter', async () => {
     mockGetConsignment.mockResolvedValue(makeConsignment('abc-123'))
     const router = renderScreen()
