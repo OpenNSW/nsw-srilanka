@@ -70,6 +70,9 @@ var agencyLabels = map[string]string{
 type AttentionItem struct {
 	Reason string `json:"reason"`
 	CaseID string `json:"caseId"`
+	// ItemID is unique to the row among items of its reason: the task's id, or the rejected
+	// document's. A case can have several rejected dispatch notes, one per CDN workflow.
+	ItemID string `json:"itemId"`
 	// TaskID is the parked task; empty for an ASYCUDA rejection.
 	TaskID string `json:"taskId,omitempty"`
 	// TaskName is the task's title, or the ASYCUDA document that was rejected.
@@ -153,10 +156,11 @@ func (s *DashboardService) Attention(ctx context.Context, offset, limit int) ([]
 		TaskTemplateID  sql.NullString
 		ManifestVersion int
 		Since           time.Time
+		ItemID          string
 		WorkflowID      sql.NullString
 	}
 	if err := s.db.WithContext(ctx).Raw(
-		`SELECT reason, case_id, task_id, task_template_id, manifest_version, since, workflow_id FROM (`+q+`) a`+
+		`SELECT reason, case_id, task_id, task_template_id, manifest_version, since, item_id, workflow_id FROM (`+q+`) a`+
 			` ORDER BY since DESC, case_id, item_id OFFSET ? LIMIT ?`,
 		append(args, offset, limit)...,
 	).Scan(&rows).Error; err != nil {
@@ -172,6 +176,7 @@ func (s *DashboardService) Attention(ctx context.Context, offset, limit int) ([]
 		item := AttentionItem{
 			Reason: r.Reason,
 			CaseID: r.CaseID,
+			ItemID: r.ItemID,
 			TaskID: r.TaskID.String,
 			Since:  r.Since.Format(time.RFC3339),
 		}

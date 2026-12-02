@@ -874,7 +874,7 @@ components:
 
     DashboardAttentionItem:
       type: object
-      required: [reason, caseId, taskName, since]
+      required: [reason, caseId, itemId, taskName, since]
       properties:
         reason:
           type: string
@@ -886,6 +886,12 @@ components:
             rejected (TNSW only).
         caseId:
           type: string
+        itemId:
+          type: string
+          description: >-
+            Unique to the row among items of its reason: the task's id, or the
+            rejected document's. A case can have several rejected dispatch
+            notes, one per dispatch-note workflow.
         taskId:
           type: string
           description: The task on hold or failed; absent for an ASYCUDA rejection.
