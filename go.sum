@@ -1,7 +1,7 @@
 github.com/DATA-DOG/go-sqlmock v1.5.2 h1:OcvFkGmslmlZibjAjaHm3L//6LiuBgolP7OputlJIzU=
 github.com/DATA-DOG/go-sqlmock v1.5.2/go.mod h1:88MAG/4G7SMwSE3CeA0ZKzrT5CiOU3OJ+JlNzwDqpNU=
-github.com/OpenNSW/core v0.0.0-20261127100659-eece68cefc36 h1:IpBFEquM7YGtKnnrGJx6seK1pG/na2OE0MpKwEdbiDE=
-github.com/OpenNSW/core v0.0.0-20261127100659-eece68cefc36/go.mod h1:4h6sKjwyWrvy+ErAbt3+Mr4gWyrFenfbJKUYN3uqTwc=
+github.com/OpenNSW/core v0.0.0-20261201081741-5471ef155aad h1:TZmU9HeJWyPU388pp6NjiiWMkV5EyTfH828uFZ7WdfE=
+github.com/OpenNSW/core v0.0.0-20261201081741-5471ef155aad/go.mod h1:4h6sKjwyWrvy+ErAbt3+Mr4gWyrFenfbJKUYN3uqTwc=
 github.com/OpenNSW/core/authn v0.4.0 h1:kZNUGp49aAZ1ui19soMKF2qGVOc2os1PyS6UuRpT7UY=
 github.com/OpenNSW/core/authn v0.4.0/go.mod h1:9/yGWkx5t5u0+YBUH4FsaZO6wpq/5WK5tdyOD+yL2Ek=
 github.com/OpenNSW/core/authz v0.1.0 h1:qWM+NObLNEaG6GZ2ZnKYmtkwrtlAmEzIljfpiQw2vbo=
@@ -22,10 +22,10 @@ github.com/OpenNSW/core/notification v0.3.0 h1:8Sl5ig9IFUfnewkzO+6bWI6iCgbJF28aG
 github.com/OpenNSW/core/notification v0.3.0/go.mod h1:EFAFS7uwe2BwW1n2G2sFjvZNAZG4T6B1NOQk2Mpi1xo=
 github.com/OpenNSW/core/pagination v0.1.0 h1:xLpgHAdgYxzJkXXBtQoTMxMxsjZZ9RNYvJOoQC0oddA=
 github.com/OpenNSW/core/pagination v0.1.0/go.mod h1:UdpPJO/wMu2mv1nCJ1G1X0WEvFso8hh9OpDz2meA/Ts=
-github.com/OpenNSW/core/payment v0.5.0 h1:Xt5qPsEMNXQuyzcL/lR+QVkKmLvyJyHy/x+nMpLYDaU=
-github.com/OpenNSW/core/payment v0.5.0/go.mod h1:pg2hsryKmPVkiN42MWHEpwaPIuVGG5M32QUegd1AE+g=
-github.com/OpenNSW/core/platform v0.0.0-20261202060248-582aa41a5215 h1:ymKpTVtgBDU0ykc7YFP6T4Mi2EpKYxUcIL0dVxIctpM=
-github.com/OpenNSW/core/platform v0.0.0-20261202060248-582aa41a5215/go.mod h1:EsfGpg+Ro9l7D+UY6p9HEYzmA5MNCjcvvHBxHbH8EWg=
+github.com/OpenNSW/core/payment v0.6.0 h1:z5/MA9qUUxToEgECDHO6BhkDMBI0w9G0vhtTY87a4w4=
+github.com/OpenNSW/core/payment v0.6.0/go.mod h1:7UWYN+iinloF6pNDM6D6e9/+1mEwaqYuxv8tw8m42zg=
+github.com/OpenNSW/core/platform v0.0.0-20261202103417-9e2c8b7b7ed7 h1:eS+GmqaePQih5sez0kwkSUyPlYBbMAuPq/C7CyW/KGI=
+github.com/OpenNSW/core/platform v0.0.0-20261202103417-9e2c8b7b7ed7/go.mod h1:tOL/xZrjMoT3syeLK62PI5ptSuSRCVEjeTsyL5gdHIQ=
 github.com/OpenNSW/core/refid v0.5.0 h1:dEOimyV5tHrlmF+9RFMwH/MwPd9aKT0AkDm3JUc07mo=
 github.com/OpenNSW/core/refid v0.5.0/go.mod h1:XAsH8UTKJU4Zu6d9WcqBUP21xqmi8afqxAOH9T2pph4=
 github.com/OpenNSW/core/remote v0.9.0 h1:vwmzRZTvYqDkHW4hDX641TD6nNvLjykpWe6v5Xe0coU=

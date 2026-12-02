@@ -14,7 +14,7 @@ import (
 	"github.com/OpenNSW/core/taskflow/store"
 
 	"github.com/OpenNSW/core/platform/authn"
-	"github.com/OpenNSW/nsw-srilanka/internal/tasks"
+	"github.com/OpenNSW/core/platform/tasks"
 )
 
 const (

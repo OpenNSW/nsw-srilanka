@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
-	github.com/OpenNSW/core v0.0.0-20261127100659-eece68cefc36
+	github.com/OpenNSW/core v0.0.0-20261201081741-5471ef155aad
 	github.com/OpenNSW/core/authz v0.1.0
 	github.com/OpenNSW/core/configyaml v0.0.0-20260921095813-be9ef41509ea
 	github.com/OpenNSW/core/cors v0.1.0
@@ -13,8 +13,8 @@ require (
 	github.com/OpenNSW/core/json v0.0.0-20260917101529-36df0ddf30e0
 	github.com/OpenNSW/core/notification v0.3.0
 	github.com/OpenNSW/core/pagination v0.1.0
-	github.com/OpenNSW/core/payment v0.5.0
-	github.com/OpenNSW/core/platform v0.0.0-20261202060248-582aa41a5215
+	github.com/OpenNSW/core/payment v0.6.0
+	github.com/OpenNSW/core/platform v0.0.0-20261202103417-9e2c8b7b7ed7
 	github.com/OpenNSW/core/refid v0.5.0
 	github.com/OpenNSW/core/remote v0.9.0
 	github.com/OpenNSW/core/replay v0.0.0-20261119070135-f8da807a00b9

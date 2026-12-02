@@ -7,7 +7,7 @@ import (
 	nswaudit "github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/catalog"
 	nswstorage "github.com/OpenNSW/core/platform/storage"
-	"github.com/OpenNSW/nsw-srilanka/internal/tasks"
+	"github.com/OpenNSW/core/platform/tasks"
 )
 
 // newFileHandler builds the storage HTTP handler wired with the deployment's
