@@ -335,7 +335,8 @@ func createConsignment(ctx context.Context, tx *gorm.DB, c *Consignment, traderO
 	if err := tx.WithContext(ctx).Create(c).Error; err != nil {
 		return fmt.Errorf("failed to create consignment: %w", err)
 	}
-	if err := caseparty.Assign(ctx, tx, caseparty.Party{
+	// tx.Statement.ConnPool is the transaction's *sql.Tx, so the party commits with the consignment.
+	if err := caseparty.Assign(ctx, tx.Statement.ConnPool, caseparty.Party{
 		CaseID:     c.ID,
 		Role:       partyRoleTrader,
 		Type:       caseparty.TypeOU,

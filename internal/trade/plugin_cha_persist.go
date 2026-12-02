@@ -120,7 +120,8 @@ func (p *CHAPersistPlugin) assignCHA(ctx context.Context, consignmentID, chaComp
 		if result.RowsAffected == 0 {
 			return plugins.Permanent(plugins.ErrorTypeInput, fmt.Errorf("cha_persist: consignment %q not found", consignmentID))
 		}
-		if err := caseparty.Assign(ctx, tx, caseparty.Party{
+		// tx.Statement.ConnPool is the transaction's *sql.Tx, so the party commits with the update.
+		if err := caseparty.Assign(ctx, tx.Statement.ConnPool, caseparty.Party{
 			CaseID: consignmentID,
 			Role:   "cha",
 			Type:   caseparty.TypeOU,

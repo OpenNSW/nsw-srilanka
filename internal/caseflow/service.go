@@ -1,5 +1,5 @@
 // Package caseflow runs the top-level workflows (flows) of a case. A case is a
-// long-lived row in cases (in TNSW, a consignment); every flow on it is a finite,
+// long-lived row in cases, such as one application; every flow on it is a finite,
 // standalone workflow started through StartFlow and recorded in case_flows. Nothing
 // stays open in the engine, so a case can take new flows at any time. Every flow is
 // started with the case ID as its engine case (workflow.VarCaseID), so its tasks are
@@ -10,8 +10,8 @@
 // IN_PROGRESS again when a new one starts. It is a label, never a gate: nothing here
 // refuses a flow because its case finished.
 //
-// This package knows nothing of consignments or agencies; callers supply the case ID
-// and the template.
+// This package knows nothing of what a case is for or who reviews it; callers supply
+// the case ID and the template.
 //
 // The repository uses database/sql with plain SQL and no ORM: its correctness rests on
 // statement order and row locks (see Record and MarkCompleted), which the SQL states
@@ -280,8 +280,9 @@ func (s *Service) start(ctx context.Context, f *Flow, def workflow.WorkflowDefin
 }
 
 // EnsureCase creates the cases row for caseID if it does not exist yet, so a domain row
-// that references the case (a consignment) can be inserted after it. It runs on its own:
-// if the domain insert then fails, the empty case is left behind, which is harmless.
+// that references the case (such as an application) can be inserted after it. It runs on
+// its own: if the domain insert then fails, the empty case is left behind, which is
+// harmless.
 func (s *Service) EnsureCase(ctx context.Context, caseID string) error {
 	return s.repo.EnsureCase(ctx, caseID)
 }

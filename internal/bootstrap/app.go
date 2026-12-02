@@ -394,8 +394,9 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// in TNSW and in an agency alike.
 	workflowAdmin := workflowadmin.NewHandler(
 		workflowadmin.NewService(parentRunner, task.Runner, tm, task.Store),
-		workflowadmin.NewCaseService(db, task.Store, flowService, artifacts),
+		workflowadmin.NewCaseService(sqlDB, task.Store, flowService, artifacts),
 		auditor,
+		cfg.Server.MaxRequestBytes,
 	)
 
 	// -------------------------------------------------------------------
@@ -473,8 +474,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// The storage service behind this handler is built in Stage 2 — task
 	// plugins that attach uploaded files to an outbound call read through the
 	// service, so it has to exist before the task stack (Stage 4).
-	fileHandler := nswstorage.NewFileHandler(storageStack.Service, fileAccess,
-		nswstorage.WithUploads(storageStack.Uploads), nswstorage.WithMachineUploads(storageStack.MachineUploads))
+	fileHandler := newFileHandler(storageStack, fileAccess, auditor)
 	// The catalog is Layer 2 of task authorization on the read path: HandleGetTask
 	// decides access from the role-tied ownership of the task's consignment.
 	taskFiles := tasks.NewFileBinding(fileAccess, stepNamespace(artifacts), tasks.RenderConfigs(artifacts))
@@ -489,7 +489,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// extension and the read evaluator to consume. A user owns a task in every role
 	// their OU holds on the task's case (case_parties): in TNSW the OUs of the
 	// consignment's trader and CHA companies; in an agency, the agency's own OU.
-	taskAuthzGate, err := authzgate.NewMiddleware(caseparty.NewRepository(db))
+	taskAuthzGate, err := authzgate.NewMiddleware(caseparty.NewRepository(sqlDB))
 	if err != nil {
 		_ = stopParentRunner()
 		_ = stopTask()
@@ -596,7 +596,14 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// Mode-specific routes: TNSW's consignment, company, payment and webhook
 	// routes, or the agency's inject and case routes. The shared routes above serve both.
 	if agencyMode {
-		mountAgency(mux, db, artifacts, flowService, cfg.Flows.Clients, task.Store, globalCatalog, withAuth, withScope)
+		if err := mountAgency(mux, sqlDB, artifacts, flowService, cfg.Flows.Clients, task.Store, globalCatalog, cfg.Server.MaxRequestBytes, withAuth, withScope); err != nil {
+			_ = stopParentRunner()
+			_ = stopTask()
+			temporalClient.Close()
+			_ = authnManager.Close()
+			_ = database.Close(db)
+			return nil, err
+		}
 	} else {
 		mountTNSW(mux, tnswHandlers{
 			consignment: consignmentRouter,
@@ -1036,11 +1043,11 @@ func registerFlowPlugins(reg *plugins.Registry, db *gorm.DB, companyService comp
 		taskType string
 		plugin   plugins.TaskPlugin
 	}{
-		{"HSCODE_SPLIT_BUILDER", trade.NewGenericExecutorPlugin(trade.HscodeSplitBuilderFunc)},
-		{taskplugins.TaskTypeCDNSplitBuilder, trade.NewGenericExecutorPlugin(taskplugins.CDNSplitBuilderFunc)},
-		{taskplugins.TaskTypeSLPAContainerSplitBuilder, trade.NewGenericExecutorPlugin(taskplugins.SLPAContainerSplitBuilderFunc)},
-		{taskplugins.TaskTypeSLPAConsolidationResolve, trade.NewGenericExecutorPlugin(taskplugins.SLPAConsolidationResolveFunc)},
-		{taskplugins.TaskTypeCDNResultsCollector, trade.NewGenericExecutorPlugin(taskplugins.CDNResultsCollectorFunc)},
+		{"HSCODE_SPLIT_BUILDER", plugins.NewComputePlugin(trade.HscodeSplitBuilderFunc)},
+		{taskplugins.TaskTypeCDNSplitBuilder, plugins.NewComputePlugin(taskplugins.CDNSplitBuilderFunc)},
+		{taskplugins.TaskTypeSLPAContainerSplitBuilder, plugins.NewComputePlugin(taskplugins.SLPAContainerSplitBuilderFunc)},
+		{taskplugins.TaskTypeSLPAConsolidationResolve, plugins.NewComputePlugin(taskplugins.SLPAConsolidationResolveFunc)},
+		{taskplugins.TaskTypeCDNResultsCollector, plugins.NewComputePlugin(taskplugins.CDNResultsCollectorFunc)},
 		{"CHA_PERSIST_WRITER", trade.NewCHAPersistPlugin(db, companyService)},
 		{tasktypes.TaskTypeRefIDGenerator, tasktypes.NewRefIDGeneratorPlugin(refIDs)},
 		{tasktypes.TaskTypeHTMLDocumentGenerator, tasktypes.NewHTMLDocumentGeneratorPlugin(htmlTemplates, files, staticData)},

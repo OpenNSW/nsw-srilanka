@@ -19,7 +19,7 @@ func TestTaskTemplates(t *testing.T) {
 			{"id":"bad","kind":"task_template","path":"bad.json"},
 			{"id":"yes","kind":"task_template","path":"yes.json"}
 		]}`),
-		"t.json":     []byte(`{"id":"t","workflow_id":"t-flow","render_config_id":"t:render","claimable":true,"read":{"roles":["cha","trader"]}}`),
+		"t.json":     []byte(`{"id":"t","workflow_id":"t-flow","render_config_id":"t:render","claimable":true,"read":{"roles":["agent","applicant"]}}`),
 		"plain.json": []byte(`{"id":"plain","workflow_id":"p-flow","render_config_id":"p:render"}`),
 		"bad.json":   []byte(`{"id":`),
 		"yes.json":   []byte(`{"id":"yes","workflow_id":"y-flow","render_config_id":"y:render","claimable":"yes"}`),
@@ -33,7 +33,7 @@ func TestTaskTemplates(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "t-flow", template.WorkflowID)
 		assert.True(t, template.Claimable)
-		assert.Equal(t, []string{"cha", "trader"}, template.Read.Roles)
+		assert.Equal(t, []string{"agent", "applicant"}, template.Read.Roles)
 	})
 	t.Run("a template without claimable or read.roles has no claims and no read roles", func(t *testing.T) {
 		template, err := of(ctx, store.TaskRecord{TaskID: "1", TaskTemplateID: "plain", ManifestVersion: 1})

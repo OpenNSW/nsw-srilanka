@@ -10,7 +10,7 @@ import (
 
 	"github.com/OpenNSW/core/artifact/adapter/types"
 	"github.com/OpenNSW/core/httputil"
-	nswaudit "github.com/OpenNSW/core/platform/audit"
+	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/taskauthz"
 	"github.com/OpenNSW/core/taskflow/orchestrator"
 	"github.com/OpenNSW/core/taskflow/renderer/zoneview"
@@ -324,5 +324,5 @@ func (h *HTTPHandler) auditClaim(ctx context.Context, taskID, op string, tk *tak
 	if failure != "" {
 		metadata["error"] = failure
 	}
-	h.auditEvent(ctx, nswaudit.TaskEvent(nswaudit.ActionUpdate, taskID, failure != "", metadata))
+	h.auditEvent(ctx, audit.TaskEvent(audit.ActionUpdate, taskID, failure != "", metadata))
 }

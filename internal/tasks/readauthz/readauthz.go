@@ -4,23 +4,23 @@
 // It is the read-side counterpart of the task-step authorization extension, and
 // exists as its own package rather than a task extension because core has no read
 // hook — extensions only fire on CompleteTaskStep. Like the write-side evaluator
-// it is pure: Layer 1 (internal/tasks/authzgate) resolves the caller's identity
+// it is pure: Layer 1 (the authzgate package) resolves the caller's identity
 // and a lazy ownership resolver into a taskauthz.Input, and this package matches
 // that against the catalog and the task's template. It touches no domain
 // service and reads no configuration file.
 //
-// Eligibility — holding a role and owning the task's consignment in it — is
+// Eligibility — holding a role and owning the task's case in it — is
 // decided by taskauthz, shared with the write path. What this package adds is
 // that a read selects *content* rather than deciding one yes/no question, so it
 // cannot simply take any match.
 //
-// One caller can be eligible for more than one role: a self-clearing company
-// whose user holds both Trader and CHA is eligible for both on its own
-// consignments. Since visibility rules only ever AND, two true claims would
-// render two mutually contradictory sections at once ("here is the form" beside
-// "waiting for your CHA"). So when a task template declares read.roles, that list
-// is a precedence order: the caller acts as the first role in it they are
-// eligible for, and exactly one claim is true. A template that declares no
+// One caller can be eligible for more than one role: a company acting as its
+// own agent, whose user holds both the applicant and the agent role, is eligible
+// for both on its own cases. Since visibility rules only ever AND, two true claims
+// would render two mutually contradictory sections at once ("here is the form"
+// beside "waiting for your agent"). So when a task template declares read.roles,
+// that list is a precedence order: the caller acts as the first role in it they
+// are eligible for, and exactly one claim is true. A template that declares no
 // read.roles has expressed no precedence, so every eligible role's claim is
 // reported — safe only when its render config has no per-role sections to
 // disagree.
@@ -51,24 +51,20 @@ var ErrDenied = errors.New("task read authz: denied")
 // single place the spelling is decided.
 func ClaimKey(role string) string { return ClaimPrefix + role }
 
-// Resolve decides whether the caller may read a task of case caseID, which is the
-// id of the consignment the task belongs to, and if so returns the
-// claims that shape their view of it. readRoles is the task template's read.roles:
-// the logical catalog roles allowed to read the task, in precedence order (a caller
-// eligible for several acts as the first one listed). An empty list means any role
-// that owns the consignment may read it, with no precedence applied. It returns
-// ErrDenied when they may not; any other error is a real failure, not a denial, and
-// must not be answered as one.
+// Resolve decides whether the caller may read a task of case caseID, and if so
+// returns the claims that shape their view of it. readRoles is the task template's
+// read.roles: the logical catalog roles allowed to read the task, in precedence
+// order (a caller eligible for several acts as the first one listed). An empty list
+// means any role that owns the case may read it, with no precedence applied. It
+// returns ErrDenied when they may not; any other error is a real failure, not a
+// denial, and must not be answered as one.
 //
 // The returned map always carries one entry per catalog role, denials included as
 // false: uiprojector treats a claim a blueprint references but the caller never
 // populated as a caller bug and fails the whole render, so a partially populated
 // map would turn a policy decision into a 500.
 //
-// A catalog defining no roles denies every caller. That is the fail-closed
-// answer, and it cannot arise in the wiring anyway: the read route is served
-// through the authz gate, whose construction already requires the catalog to
-// define both owner roles.
+// A catalog defining no roles denies every caller: the fail-closed answer.
 func Resolve(ctx context.Context, cat taskauthz.Catalog, in taskauthz.Input, readRoles []string, caseID string) (map[string]bool, error) {
 	allowed, declared := allowedRoles(ctx, cat, readRoles)
 
@@ -118,8 +114,7 @@ func Resolve(ctx context.Context, cat taskauthz.Catalog, in taskauthz.Input, rea
 // order; when it did not, every catalog role is admitted in no meaningful order.
 //
 // A name the catalog does not define cannot be owned by anyone, so it is dropped
-// and logged — the artifacts' CI (check_agency_authz.py) is the place that
-// rejects it.
+// and logged — the artifacts' CI is the place that rejects it.
 func allowedRoles(ctx context.Context, cat taskauthz.Catalog, readRoles []string) ([]string, bool) {
 	if len(readRoles) == 0 {
 		return cat.RoleNames(), false
