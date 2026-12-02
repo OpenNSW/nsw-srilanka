@@ -147,7 +147,10 @@ In the agency's folder (for example `dea-v2/`), for each kind of review:
   ```
 
   TNSW's input is the workflow's `notification` variable, and `callbackToken` is set from
-  the request. List the workflow in the agency's `flows.clients` (Step 4b). The decision's `command` must be one TNSW's step allows (Step 6).
+  the request. If TNSW can't be reached or answers 408, 429 or 5xx, the step retries for
+  about a day, then parks for an admin; any other refusal parks it at once. A 409 means
+  TNSW's step is no longer waiting, usually because an earlier attempt got through, and
+  completes the step (see `docs/WORKFLOW_GUIDE.md`, "Calling a service"). List the workflow in the agency's `flows.clients` (Step 4b). The decision's `command` must be one TNSW's step allows (Step 6).
 
 - On every officer step, the roles that may act: the step's `authz` extension (for example
   `"PENDING_USER": { "submit": ["officer"] }`) and the task template's `read.roles` (for
@@ -701,7 +704,7 @@ through: the officer sees the case, decides, and the trader's consignment moves 
 | Flow start `404` `flow not found`                       | The agency's `flows.clients` doesn't list the `service_workflow_id` for TNSW's client, or is off. The agency's log says which                                                                                                                               |
 | Flow start `409`                                        | The same TNSW task started a flow before on another case or workflow                                                                                                                                                                                        |
 | Officer can't open or upload documents                  | The agency-to-TNSW client lacks its role (Step 2f), or `M2M_DEA_TO_NSW_SECRET` is wrong                                                                                                                                                                     |
-| Officer decides, but TNSW's consignment doesn't move    | The `notify_decision` call failed; see the agency backend's logs. A callback `401` means the token's `aud` isn't TNSW's `authn.audience`; a `403`, that it lacks `task:write` or isn't the agency's client in TNSW's catalog (6b)                           |
+| Officer decides, but TNSW's consignment doesn't move    | The `notify_decision` step is retrying or parked; see the agency's logs (`api_call: call refused`). A callback `401`: the token's `aud` isn't TNSW's `authn.audience`; a `403`: it lacks `task:write` or isn't the agency's client in TNSW's catalog (6b)   |
 
 ## Local development
 

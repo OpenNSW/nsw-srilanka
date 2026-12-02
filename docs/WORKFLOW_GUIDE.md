@@ -372,6 +372,19 @@ The step **replies** instead of dispatching when its inputs carry a `replyToken`
 "output_mapping": { "verification_outcome": "verificationform.verification_outcome", "callbackToken?": "agency_token" }
 ```
 
+### Calling a service (`AUTH_API_CALL`)
+
+Sends one request to a service from the `services` list and completes. `plugin_properties` takes `service_id` and `path`, both required, and `method` (default `POST`). `{name}` in `path` is filled from the step's input of that name, e.g. `/api/v1/callbacks/{callbackToken}`. The body is the step's `payload` input as it is, or all its mapped inputs when it maps no `payload`. The service's base URL and authentication come from its `services` entry.
+
+| Response                               | Step                                                                                                             | Output               |
+|----------------------------------------|------------------------------------------------------------------------------------------------------------------|----------------------|
+| 2xx                                    | Completes                                                                                                        | `{status, response}` |
+| 409                                    | Completes: what the call addresses is no longer waiting for it, typically because an earlier attempt got through | `{status, response}` |
+| 408, 429, 5xx, no answer               | Fails and is retried for about a day, then parks for an admin                                                    | None                 |
+| Any other status, 401 and 403 included | Parks for an admin                                                                                               | None                 |
+
+`response` is the decoded JSON body, or its text when it isn't JSON, and is left out when the body is empty. A `service_id` not in `services`, or a `{name}` in `path` with no value, also parks the step. A step that parks writes no output, so a workflow never routes on a failed call: an admin retries, completes or aborts the step.
+
 ### Reference IDs (`REFID_GENERATOR`)
 
 Fills fields of a copy of the step's inputs with reference IDs, and writes the filled copy to `<output_namespace>`. The formats are defined in the `refid` section of `configs/config.yaml` (see `configs/config.example.yaml`). The step is synchronous. It reads only its inputs, which come through `input_mapping`, and writes only its own namespace.
