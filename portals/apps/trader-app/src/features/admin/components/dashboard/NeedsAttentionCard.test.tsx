@@ -16,6 +16,7 @@ const HOUR = 60 * 60 * 1000
 const ON_HOLD: AttentionItem = {
   reason: 'ON_HOLD',
   caseId: '0b6f3c2e-9a41-4c7d-b2e8-5d0c6a1f1f34',
+  itemId: 't-1',
   taskId: 't-1',
   taskName: 'Phytosanitary certificate review',
   agency: 'NPQS',
@@ -25,6 +26,7 @@ const ON_HOLD: AttentionItem = {
 const REJECTED: AttentionItem = {
   reason: 'ASYCUDA_REJECTED',
   caseId: 'a/b',
+  itemId: 'cusdec-1',
   taskName: 'CusDec submission',
   agency: 'Customs',
   since: new Date(Date.now() - 26 * HOUR - 60_000).toISOString(),

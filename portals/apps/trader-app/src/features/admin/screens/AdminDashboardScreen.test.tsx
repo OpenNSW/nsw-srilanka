@@ -232,6 +232,7 @@ describe('AdminDashboardScreen', () => {
     const ITEM = {
       reason: 'ON_HOLD' as const,
       caseId: 'c-1',
+      itemId: 't-1',
       taskId: 't-1',
       taskName: 'Export permit',
       agency: 'CDA',
