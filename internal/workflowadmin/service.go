@@ -1,6 +1,6 @@
-// Package workflowadmin is the ops/admin view of the workflows a deployment runs, the same
-// in TNSW and in an agency: a workflow's raw engine state, and the admin's overrides of a
-// node parked for them or forced to park (resolve, force-park). It addresses workflows by
+// Package workflowadmin is the ops/admin view of the workflows a deployment runs, whichever
+// service started them: a workflow's raw engine state, and the admin's overrides of a node
+// parked for them or forced to park (resolve, force-park). It addresses workflows by
 // ID and checks no ownership of their case: its routes are gated on the admin scopes.
 package workflowadmin
 

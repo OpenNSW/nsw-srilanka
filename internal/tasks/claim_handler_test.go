@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	nswaudit "github.com/OpenNSW/core/platform/audit"
+	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/taskauthz"
 	"github.com/OpenNSW/core/taskflow/orchestrator"
 	"github.com/OpenNSW/core/taskflow/store"
@@ -53,26 +53,26 @@ func (f *fakeClaimer) ReleaseTask(_ context.Context, taskID, holder string) erro
 
 // claimHandler is a handler over fetcher's task, made claimable, with claims sent to
 // claimer and audit events to auditor.
-func claimHandler(t *testing.T, fetcher *fakeTaskFetcher, claimer *fakeClaimer, auditor *nswaudit.CaptureSink) *HTTPHandler {
+func claimHandler(t *testing.T, fetcher *fakeTaskFetcher, claimer *fakeClaimer, auditor *audit.CaptureSink) *HTTPHandler {
 	t.Helper()
 	fetcher.claimable = true
 	return claimHandlerAsIs(t, fetcher, claimer, auditor)
 }
 
 // claimHandlerAsIs is claimHandler with fetcher's task as it is, claimable or not.
-func claimHandlerAsIs(t *testing.T, fetcher *fakeTaskFetcher, claimer *fakeClaimer, auditor *nswaudit.CaptureSink) *HTTPHandler {
+func claimHandlerAsIs(t *testing.T, fetcher *fakeTaskFetcher, claimer *fakeClaimer, auditor *audit.CaptureSink) *HTTPHandler {
 	t.Helper()
 	h := getTaskHandler(t, fetcher, &stubTemplates{})
 	h.Claims = claimer
-	client := nswaudit.New()
+	client := audit.New()
 	client.RegisterSink(auditor)
 	h.Audit = client
 	return h
 }
 
-// chaUser is a CHA user who owns the HS-code task's consignment, and so can read it.
-func chaUser() *taskauthz.Input {
-	in := ownerInput("CHA", "cha")
+// agentUser is an agent who owns the agent task's case, and so can read it.
+func agentUser() *taskauthz.Input {
+	in := ownerInput("Agent", "agent")
 	in.UserID = testUserID
 	return &in
 }
@@ -94,24 +94,24 @@ func sendClaim(h *HTTPHandler, op string, in *taskauthz.Input) *httptest.Respons
 }
 
 func TestHandleClaimTask_ClaimsForTheCaller(t *testing.T) {
-	claimer, auditor := &fakeClaimer{}, &nswaudit.CaptureSink{}
-	recorder := sendClaim(claimHandler(t, pendingHSCodeTask(), claimer, auditor), opClaim, chaUser())
+	claimer, auditor := &fakeClaimer{}, &audit.CaptureSink{}
+	recorder := sendClaim(claimHandler(t, pendingAgentTask(), claimer, auditor), opClaim, agentUser())
 
 	require.Equal(t, http.StatusNoContent, recorder.Code, recorder.Body.String())
 	assert.Equal(t, []string{"claim:" + testTaskID + ":" + testUserID}, claimer.calls)
 
 	require.Len(t, auditor.Records(), 1)
 	e := auditor.Records()[0]
-	assert.Equal(t, nswaudit.ActionUpdate, e.Action)
-	assert.Equal(t, nswaudit.TargetTask, e.TargetType)
-	assert.Equal(t, nswaudit.StatusSuccess, e.Status)
+	assert.Equal(t, audit.ActionUpdate, e.Action)
+	assert.Equal(t, audit.TargetTask, e.TargetType)
+	assert.Equal(t, audit.StatusSuccess, e.Status)
 	assert.Equal(t, "claim", e.Metadata["operation"])
 	assert.Equal(t, testTaskID, e.TargetID)
 }
 
 func TestHandleReleaseTask_ReleasesForTheCaller(t *testing.T) {
-	claimer, auditor := &fakeClaimer{}, &nswaudit.CaptureSink{}
-	recorder := sendClaim(claimHandler(t, pendingHSCodeTask(), claimer, auditor), opRelease, chaUser())
+	claimer, auditor := &fakeClaimer{}, &audit.CaptureSink{}
+	recorder := sendClaim(claimHandler(t, pendingAgentTask(), claimer, auditor), opRelease, agentUser())
 
 	require.Equal(t, http.StatusNoContent, recorder.Code, recorder.Body.String())
 	assert.Equal(t, []string{"release:" + testTaskID + ":" + testUserID}, claimer.calls)
@@ -122,12 +122,12 @@ func TestHandleReleaseTask_ReleasesForTheCaller(t *testing.T) {
 // The claim is refused before it reaches the task manager when the caller is not a
 // user who may read the task, and a read denial looks like a missing task.
 func TestHandleClaimTask_RefusedBeforeTheManager(t *testing.T) {
-	client := &taskauthz.Input{Kind: taskauthz.KindClient, ClientID: "FCAU_TO_NSW"}
-	noUserID := ownerInput("CHA", "cha")
-	notOwner := ownerInput("CHA", "trader") // a CHA token, but the company owns the consignment only as trader
+	client := &taskauthz.Input{Kind: taskauthz.KindClient, ClientID: "REVIEWER_CLIENT"}
+	noUserID := ownerInput("Agent", "agent")
+	notOwner := ownerInput("Agent", "applicant") // an Agent token, but the company owns the case only as applicant
 	notOwner.UserID = testUserID
-	// The trader-only read policy admits no CHA, so a CHA owner cannot read the task.
-	deniedByPolicy := chaUser()
+	// The applicant-only read policy admits no agent, so an agent owner cannot read the task.
+	deniedByPolicy := agentUser()
 
 	tests := []struct {
 		name       string
@@ -136,19 +136,19 @@ func TestHandleClaimTask_RefusedBeforeTheManager(t *testing.T) {
 		wantStatus int
 		wantBody   string
 	}{
-		{"unauthenticated", pendingHSCodeTask(), nil, http.StatusUnauthorized, errAuthenticationReq},
-		{"client", pendingHSCodeTask(), client, http.StatusForbidden, errClaimUsersOnly},
-		{"user without a user id", pendingHSCodeTask(), &noUserID, http.StatusUnauthorized, errAuthenticationReq},
-		{"missing task", &fakeTaskFetcher{}, chaUser(), http.StatusNotFound, errTaskNotFound},
-		{"task could not be read", &fakeTaskFetcher{err: errors.New("db down")}, chaUser(), http.StatusInternalServerError, ""},
-		{"cannot read the task", pendingHSCodeTask(), &notOwner, http.StatusNotFound, errTaskNotFound},
-		{"read policy excludes the role", traderOnlyTask(), deniedByPolicy, http.StatusNotFound, errTaskNotFound},
+		{"unauthenticated", pendingAgentTask(), nil, http.StatusUnauthorized, errAuthenticationReq},
+		{"client", pendingAgentTask(), client, http.StatusForbidden, errClaimUsersOnly},
+		{"user without a user id", pendingAgentTask(), &noUserID, http.StatusUnauthorized, errAuthenticationReq},
+		{"missing task", &fakeTaskFetcher{}, agentUser(), http.StatusNotFound, errTaskNotFound},
+		{"task could not be read", &fakeTaskFetcher{err: errors.New("db down")}, agentUser(), http.StatusInternalServerError, ""},
+		{"cannot read the task", pendingAgentTask(), &notOwner, http.StatusNotFound, errTaskNotFound},
+		{"read policy excludes the role", applicantOnlyTask(), deniedByPolicy, http.StatusNotFound, errTaskNotFound},
 	}
 	for _, tt := range tests {
 		for _, op := range []string{opClaim, opRelease} {
 			t.Run(tt.name+" "+op, func(t *testing.T) {
 				claimer := &fakeClaimer{}
-				recorder := sendClaim(claimHandler(t, tt.fetcher, claimer, &nswaudit.CaptureSink{}), op, tt.in)
+				recorder := sendClaim(claimHandler(t, tt.fetcher, claimer, &audit.CaptureSink{}), op, tt.in)
 
 				assert.Equal(t, tt.wantStatus, recorder.Code, recorder.Body.String())
 				assert.Contains(t, recorder.Body.String(), tt.wantBody)
@@ -163,10 +163,10 @@ func TestHandleClaimTask_RefusedBeforeTheManager(t *testing.T) {
 func TestHandleClaimTask_OffWhereTheTaskIsNotClaimable(t *testing.T) {
 	for _, op := range []string{opClaim, opRelease} {
 		t.Run(op, func(t *testing.T) {
-			claimer, auditor := &fakeClaimer{}, &nswaudit.CaptureSink{}
-			h := claimHandlerAsIs(t, pendingHSCodeTask(), claimer, auditor)
+			claimer, auditor := &fakeClaimer{}, &audit.CaptureSink{}
+			h := claimHandlerAsIs(t, pendingAgentTask(), claimer, auditor)
 
-			recorder := sendClaim(h, op, chaUser())
+			recorder := sendClaim(h, op, agentUser())
 
 			assert.Equal(t, http.StatusNotFound, recorder.Code, recorder.Body.String())
 			assert.Contains(t, recorder.Body.String(), errClaimsOff)
@@ -179,9 +179,9 @@ func TestHandleClaimTask_OffWhereTheTaskIsNotClaimable(t *testing.T) {
 // A caller who can't read the task is told it is not found, as for any task, and not
 // whether it can be claimed: that would tell them the task exists.
 func TestHandleClaimTask_ReadIsCheckedBeforeClaimable(t *testing.T) {
-	notOwner := ownerInput("CHA", "trader")
+	notOwner := ownerInput("Agent", "applicant")
 	notOwner.UserID = testUserID
-	h := claimHandlerAsIs(t, pendingHSCodeTask(), &fakeClaimer{}, &nswaudit.CaptureSink{})
+	h := claimHandlerAsIs(t, pendingAgentTask(), &fakeClaimer{}, &audit.CaptureSink{})
 
 	recorder := sendClaim(h, opClaim, &notOwner)
 
@@ -190,25 +190,25 @@ func TestHandleClaimTask_ReadIsCheckedBeforeClaimable(t *testing.T) {
 	assert.NotContains(t, recorder.Body.String(), errClaimsOff)
 }
 
-// traderOnlyTask is the pending HS-code task with a read policy admitting traders only.
-func traderOnlyTask() *fakeTaskFetcher {
-	f := pendingHSCodeTask()
-	f.readRoles = `["trader"]`
+// applicantOnlyTask is the pending agent task with a read policy admitting applicants only.
+func applicantOnlyTask() *fakeTaskFetcher {
+	f := pendingAgentTask()
+	f.readRoles = `["applicant"]`
 	f.renderConfig = `{"sections":{}}`
 	return f
 }
 
 // A read denial is audited as a refused claim, like a denied task read.
 func TestHandleClaimTask_ReadDenialIsAudited(t *testing.T) {
-	notOwner := ownerInput("CHA", "trader")
+	notOwner := ownerInput("Agent", "applicant")
 	notOwner.UserID = testUserID
-	auditor := &nswaudit.CaptureSink{}
+	auditor := &audit.CaptureSink{}
 
-	recorder := sendClaim(claimHandler(t, pendingHSCodeTask(), &fakeClaimer{}, auditor), opClaim, &notOwner)
+	recorder := sendClaim(claimHandler(t, pendingAgentTask(), &fakeClaimer{}, auditor), opClaim, &notOwner)
 
 	require.Equal(t, http.StatusNotFound, recorder.Code)
 	require.Len(t, auditor.Records(), 1)
-	assert.Equal(t, nswaudit.StatusFailure, auditor.Records()[0].Status)
+	assert.Equal(t, audit.StatusFailure, auditor.Records()[0].Status)
 	assert.Equal(t, "task read access denied", auditor.Records()[0].Metadata["error"])
 }
 
@@ -231,14 +231,14 @@ func TestHandleClaimTask_MapsManagerErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			auditor := &nswaudit.CaptureSink{}
-			recorder := sendClaim(claimHandler(t, pendingHSCodeTask(), &fakeClaimer{err: tt.err}, auditor), tt.op, chaUser())
+			auditor := &audit.CaptureSink{}
+			recorder := sendClaim(claimHandler(t, pendingAgentTask(), &fakeClaimer{err: tt.err}, auditor), tt.op, agentUser())
 
 			assert.Equal(t, tt.wantStatus, recorder.Code, recorder.Body.String())
 			assert.True(t, strings.Contains(recorder.Body.String(), tt.wantBody), "body = %s", recorder.Body.String())
 			if tt.wantAudit {
 				require.Len(t, auditor.Records(), 1)
-				assert.Equal(t, nswaudit.StatusFailure, auditor.Records()[0].Status)
+				assert.Equal(t, audit.StatusFailure, auditor.Records()[0].Status)
 			} else {
 				assert.Empty(t, auditor.Records())
 			}
@@ -251,14 +251,14 @@ func TestHandleClaimTask_MapsManagerErrors(t *testing.T) {
 // Claiming a task another user holds takes it over: their claim is released, then the
 // caller claims it, and the audit trail records whose claim was taken over.
 func TestHandleClaimTask_TakesOverAnotherUsersClaim(t *testing.T) {
-	claimer, auditor := &fakeClaimer{}, &nswaudit.CaptureSink{}
-	recorder := sendClaim(claimHandler(t, claimedHSCodeTask("user-2"), claimer, auditor), opClaim, chaUser())
+	claimer, auditor := &fakeClaimer{}, &audit.CaptureSink{}
+	recorder := sendClaim(claimHandler(t, claimedAgentTask("user-2"), claimer, auditor), opClaim, agentUser())
 
 	require.Equal(t, http.StatusNoContent, recorder.Code, recorder.Body.String())
 	assert.Equal(t, []string{"release:" + testTaskID + ":user-2", "claim:" + testTaskID + ":" + testUserID}, claimer.calls)
 	require.Len(t, auditor.Records(), 1)
 	e := auditor.Records()[0]
-	assert.Equal(t, nswaudit.StatusSuccess, e.Status)
+	assert.Equal(t, audit.StatusSuccess, e.Status)
 	assert.Equal(t, "takeover", e.Metadata["operation"])
 	assert.Equal(t, "user-2", e.Metadata["previous_holder"])
 	assert.Equal(t, true, e.Metadata["previous_claim_released"])
@@ -266,8 +266,8 @@ func TestHandleClaimTask_TakesOverAnotherUsersClaim(t *testing.T) {
 
 // Claiming a task you already hold is a plain claim, not a takeover.
 func TestHandleClaimTask_OwnClaimIsNotTakenOver(t *testing.T) {
-	claimer, auditor := &fakeClaimer{}, &nswaudit.CaptureSink{}
-	recorder := sendClaim(claimHandler(t, claimedHSCodeTask(testUserID), claimer, auditor), opClaim, chaUser())
+	claimer, auditor := &fakeClaimer{}, &audit.CaptureSink{}
+	recorder := sendClaim(claimHandler(t, claimedAgentTask(testUserID), claimer, auditor), opClaim, agentUser())
 
 	require.Equal(t, http.StatusNoContent, recorder.Code, recorder.Body.String())
 	assert.Equal(t, []string{"claim:" + testTaskID + ":" + testUserID}, claimer.calls)
@@ -280,17 +280,17 @@ func TestHandleClaimTask_OwnClaimIsNotTakenOver(t *testing.T) {
 // A completed task keeps its claim as the record of who worked it: it is refused
 // before the holder's claim could be released.
 func TestHandleClaimTask_CompletedTaskIsNotTakenOver(t *testing.T) {
-	fetcher := claimedHSCodeTask("user-2")
+	fetcher := claimedAgentTask("user-2")
 	fetcher.record.State = store.StateCompleted
-	claimer, auditor := &fakeClaimer{}, &nswaudit.CaptureSink{}
+	claimer, auditor := &fakeClaimer{}, &audit.CaptureSink{}
 
-	recorder := sendClaim(claimHandler(t, fetcher, claimer, auditor), opClaim, chaUser())
+	recorder := sendClaim(claimHandler(t, fetcher, claimer, auditor), opClaim, agentUser())
 
 	assert.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
 	assert.Contains(t, recorder.Body.String(), errClaimTaskComplete)
 	assert.Empty(t, claimer.calls, "the task manager must not be reached")
 	require.Len(t, auditor.Records(), 1)
-	assert.Equal(t, nswaudit.StatusFailure, auditor.Records()[0].Status)
+	assert.Equal(t, audit.StatusFailure, auditor.Records()[0].Status)
 }
 
 // When the claim or the task changes while a claim is being taken over, the takeover
@@ -330,15 +330,15 @@ func TestHandleClaimTask_TakeoverRace(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			auditor := &nswaudit.CaptureSink{}
-			recorder := sendClaim(claimHandler(t, claimedHSCodeTask("user-2"), tt.claimer, auditor), opClaim, chaUser())
+			auditor := &audit.CaptureSink{}
+			recorder := sendClaim(claimHandler(t, claimedAgentTask("user-2"), tt.claimer, auditor), opClaim, agentUser())
 
 			assert.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
 			assert.Contains(t, recorder.Body.String(), tt.wantBody)
 			assert.Equal(t, tt.wantCalls, tt.claimer.calls)
 			require.Len(t, auditor.Records(), 1)
 			e := auditor.Records()[0]
-			assert.Equal(t, nswaudit.StatusFailure, e.Status)
+			assert.Equal(t, audit.StatusFailure, e.Status)
 			assert.Equal(t, "takeover", e.Metadata["operation"])
 			assert.Equal(t, "user-2", e.Metadata["previous_holder"])
 			assert.Equal(t, tt.wantReleased, e.Metadata["previous_claim_released"])
@@ -348,9 +348,9 @@ func TestHandleClaimTask_TakeoverRace(t *testing.T) {
 
 // --- tasks with a claim --------------------------------------------------------
 
-// claimedHSCodeTask is the pending HS-code task, claimed by holder ("" for unclaimed).
-func claimedHSCodeTask(holder string) *fakeTaskFetcher {
-	f := pendingHSCodeTask()
+// claimedAgentTask is the pending agent task, claimed by holder ("" for unclaimed).
+func claimedAgentTask(holder string) *fakeTaskFetcher {
+	f := pendingAgentTask()
 	f.record.ClaimedBy = holder
 	return f
 }
@@ -388,13 +388,13 @@ func TestHandleGetTask_ShowsTheClaim(t *testing.T) {
 		wantHolder *claimHolder
 		wantMine   bool
 	}{
-		{"unclaimed", "", chaUser(), nil, false},
-		{"claimed by the caller", testUserID, chaUser(), &claimHolder{Name: "me@example.com"}, true},
-		{"claimed by another user", "user-2", chaUser(), &claimHolder{Name: "other@example.com"}, false},
+		{"unclaimed", "", agentUser(), nil, false},
+		{"claimed by the caller", testUserID, agentUser(), &claimHolder{Name: "me@example.com"}, true},
+		{"claimed by another user", "user-2", agentUser(), &claimHolder{Name: "other@example.com"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fetcher := claimedHSCodeTask(tt.holder)
+			fetcher := claimedAgentTask(tt.holder)
 			fetcher.claimable = true
 			if tt.holder != "" {
 				fetcher.record.ClaimedAt = &at
@@ -421,13 +421,13 @@ func TestHandleGetTask_ShowsTheClaim(t *testing.T) {
 // in core's top-level claimed_by and claimed_at, nor on the holder.
 func TestHandleGetTask_ClaimIsReportedOnlyUnderClaim(t *testing.T) {
 	at := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
-	fetcher := claimedHSCodeTask("user-secret-2")
+	fetcher := claimedAgentTask("user-secret-2")
 	fetcher.claimable = true
 	fetcher.record.ClaimedAt = &at
 	h := getTaskHandler(t, fetcher, &stubTemplates{})
 	h.Users = fakeUserService{names: map[string]string{"user-secret-2": "other@example.com"}}
 
-	recorder := getTask(t, h, chaUser())
+	recorder := getTask(t, h, agentUser())
 
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	var body map[string]json.RawMessage
@@ -446,12 +446,12 @@ func TestHandleGetTask_ClaimHolderNameIsBestEffort(t *testing.T) {
 		"no lookup":    nil,
 	} {
 		t.Run(name, func(t *testing.T) {
-			fetcher := claimedHSCodeTask("user-2")
+			fetcher := claimedAgentTask("user-2")
 			fetcher.claimable = true
 			h := getTaskHandler(t, fetcher, &stubTemplates{})
 			h.Users = users
 
-			got := viewTask(t, h, chaUser()).Claim
+			got := viewTask(t, h, agentUser()).Claim
 			require.NotNil(t, got)
 
 			assert.Equal(t, &claimHolder{}, got.Holder)
@@ -462,9 +462,9 @@ func TestHandleGetTask_ClaimHolderNameIsBestEffort(t *testing.T) {
 // Where the task's template doesn't make it claimable, the task view carries no claim,
 // not even a stored one, so a client shows no claim controls.
 func TestHandleGetTask_NoClaimWhereTheTaskIsNotClaimable(t *testing.T) {
-	h := getTaskHandler(t, claimedHSCodeTask("user-2"), &stubTemplates{})
+	h := getTaskHandler(t, claimedAgentTask("user-2"), &stubTemplates{})
 
-	recorder := getTask(t, h, chaUser())
+	recorder := getTask(t, h, agentUser())
 
 	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 	var body map[string]json.RawMessage
@@ -476,7 +476,7 @@ func TestHandleGetTask_NoClaimWhereTheTaskIsNotClaimable(t *testing.T) {
 // The other user's id is not revealed in the conflict response.
 func TestHandleClaimTask_ConflictDoesNotRevealTheHolderID(t *testing.T) {
 	claimer := &fakeClaimer{err: &orchestrator.ClaimHeldError{Holder: "user-secret-2"}}
-	recorder := sendClaim(claimHandler(t, pendingHSCodeTask(), claimer, &nswaudit.CaptureSink{}), opClaim, chaUser())
+	recorder := sendClaim(claimHandler(t, pendingAgentTask(), claimer, &audit.CaptureSink{}), opClaim, agentUser())
 
 	require.Equal(t, http.StatusConflict, recorder.Code)
 	assert.NotContains(t, recorder.Body.String(), "user-secret-2")

@@ -1,48 +1,21 @@
 # Notifications
 
-Send an **email or SMS** when a workflow step completes — e.g. "trader selects
-a customs house agent → confirmation email is sent".
+Send an **email or SMS** when a workflow step completes — e.g. "applicant submits
+an application → confirmation email is sent".
 
-Two things to configure: **where to send** (gateway credentials) and **when to
-send** (an `extensions` block on a step).
+Two things to configure: **where to send** (the host's notification providers)
+and **when to send** (an `extensions` block on a step).
 
-## 1. Gateway credentials — `notification.providers` in `config.yaml`
+## 1. Providers — the `notification.Manager` the host passes in
 
-Set them under `notification.providers` in the server's `config.yaml` (see
-`configs/config.example.yaml`). Restart the server after changing it.
+The extension sends through the `*notification.Manager` it is built with
+(`NewNotificationExtension`). The host chooses the providers and their gateway
+credentials when it builds the manager: see
+[core's notification README](https://github.com/OpenNSW/core/blob/main/notification/README.md).
 
-Every provider is optional. The dev configs leave the section commented out,
-so a local stack needs no gateway credentials: the extension still runs and
-logs each notification as skipped. A channel whose block is left out has no
-provider, and a notification on it is logged as failed.
-
-Email goes out through one of two providers, never both:
-
-- `smtp` sends straight to an SMTP server, as below.
-- `email` sends through PingMailer's API (`baseURL`, an `oauth2` `auth` block,
-  `smtpHost`, `smtpPort`, `sender`). It needs a PingMailer that takes the
-  rendered `subject`, `text_body` and `html_body`.
-
-```yaml
-notification:
-  providers:
-    smtp:
-      host: smtp.example.com
-      # port: 587 # optional: 587 for starttls, 465 for tls, 25 for none
-      # tlsMode: starttls # starttls (default), tls or none
-      username: no-reply@example.com
-      password: "{{env:NOTIFICATION_SMTP_PASSWORD}}"
-      sender: no-reply@example.com
-    sms:
-      baseURL: https://smsservice.lk
-      userName: "..."
-      password: "{{env:NOTIFICATION_SMS_PASSWORD}}"
-      sidCode: "..."
-```
-
-Keep secrets out of the file: any value may be a `"{{env:NAME}}"` (environment
-variable) or `"{{file:/run/secrets/name}}"` (file contents) placeholder,
-resolved at startup.
+A host that passes no manager sends nothing: the extension still runs and logs
+each notification as skipped. A notification on a channel the manager has no
+provider for is logged as failed.
 
 ## 2. Sending on a step — the `extensions` block
 
@@ -67,13 +40,13 @@ resolved at startup.
 | `subject`     | email    | Email subject.                                |
 | `html_body`   | no       | HTML body, email only (auto-escaped).         |
 | `template_id` | no       | Personalised template instead of inline text. |
-| `task_code`   | no       | Label shown in logs.                          |
 
 \* `body`/`subject`/`html_body` may come from `template_id` instead of inline.
 
-**`phase`:** use `POST_RESUME` — sends in the background, a failure is logged but
-never blocks the workflow. (`PRE_RESUME` sends before the step finishes and a
-failure stops the step; use only if the message is required for completion.)
+**`phase`:** use `POST_RESUME`, which sends in the background. In either phase a
+template or send that fails is logged and never stops the step; only invalid
+`properties` do. (`PRE_RESUME` sends before the step finishes, so the step waits
+on the send.)
 
 ## Recipient
 
@@ -85,20 +58,20 @@ the workflow continues (logged at `Info` as a skip, not an error).
 ## Personalised messages — `template_id`
 
 Instead of static `subject`/`body`, point `template_id` at a template document
-to weave in data the trader entered. The document is JSON with up to three
+to weave in data the applicant entered. The document is JSON with up to three
 [Go template](https://pkg.go.dev/text/template) fields:
 
 ```json
 {
-  "subject":   "Application received — {{.userform.exporter_name}}",
-  "body":      "Dear {{.userform.exporter_name}}, your application is under review.",
-  "html_body": "<p>Dear {{.userform.exporter_name}}, your application is under review.</p>"
+  "subject":   "Application received — {{.userform.applicant_name}}",
+  "body":      "Dear {{.userform.applicant_name}}, your application is under review.",
+  "html_body": "<p>Dear {{.userform.applicant_name}}, your application is under review.</p>"
 }
 ```
 
 - **Data** = accumulated workflow state, namespaced by each step's
   `output_namespace`. With `"output_namespace": "userform"`,
-  `{{.userform.exporter_name}}` is the applicant's name.
+  `{{.userform.applicant_name}}` is the applicant's name.
 - **Per field, template wins over the inline fallback.** No `template_id` → the
   inline fields are used directly.
 - **A missing variable errors** (`{{.userform.typo}}` fails rather than rendering
@@ -106,16 +79,14 @@ to weave in data the trader entered. The document is JSON with up to three
 - **`html_body` is auto-escaped**; `subject` and `body` are plain text.
 
 **Register the document** in the artifacts `manifest.json` as a `generic_template`
-whose `id` matches `template_id`, then restart the server. The manifest and
-templates live in [OpenNSW/one-trade-artifacts](https://github.com/OpenNSW/one-trade-artifacts)
-under `tnsw/` (fetched at startup by the artifact loader — see `ARTIFACT_*` env in
-[`.env.example`](../../../../.env.example)), not in this repo:
+whose `id` matches `template_id`, then restart the server. The artifact loader
+fetches the manifest and templates at startup:
 
 ```json
 {
-  "id": "trade-cha-selection--notification",
+  "id": "application-received--notification",
   "kind": "generic_template",
   "loader": "local",
-  "path": "trade/1-cha_selection/notification_email.json"
+  "path": "application/notification_email.json"
 }
 ```

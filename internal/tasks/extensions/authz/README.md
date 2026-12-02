@@ -1,20 +1,21 @@
 # Task-step authorization extension
 
 A `PRE_RESUME` task extension that decides whether the caller may run a command on
-a task at its current state. It is the enforcement point behind both task-write
-routes, `POST /api/v1/tasks/{id}/steps/{stepId}` and `POST /api/v1/callbacks/{token}`:
-both complete a step through core's `CompleteTaskStep`, which runs this extension.
+a task at its current state. It is the enforcement point behind the task-write
+handlers, `HandleCompleteTaskStep`, `HandleCompleteTaskStepByToken` and
+`HandleSaveDraft`: each goes through core's task manager, which runs this extension.
 
-Every step a caller completes or drafts must declare it. The task manager is built
-with core's `WithRequiredPreResumeExtensions("authz")`, so a step whose template has no
-`authz` extension is refused to everyone (`ErrStepNotGuarded`, answered with `403`)
-rather than open to anyone. Nothing turns that off.
+A host makes every step a caller completes or drafts declare it by building the task
+manager with core's `WithRequiredPreResumeExtensions("authz")`. A step whose template
+then has no `authz` extension is refused to everyone (`ErrStepNotGuarded`, answered
+with `403`) rather than open to anyone. Without that option, such a step runs no
+authorization check.
 
-It is a **pure evaluator**: the API layer (a task-write middleware) resolves the
-caller's identity and their ownership of the task's consignment and attaches an
+It is a **pure evaluator**: the API layer (the `authzgate` middleware) resolves the
+caller's identity and their ownership of the task's case and attaches an
 `Input` to the request context. This extension only matches that `Input` against
-the per-task policy and the global catalog — it never touches the consignment or
-company services.
+the per-task policy and the global catalog — it never touches the case or
+organization services.
 
 ## Per-task config
 
@@ -28,8 +29,8 @@ with no rule is rejected):
     "id": "authz",
     "phase": "PRE_RESUME",
     "properties": {
-      "PENDING_USER":      { "submit": ["cha"] },
-      "QUEUED_EXTERNALLY": { "approve": ["fcau"], "reject": ["fcau"] }
+      "PENDING_USER":      { "submit": ["agent"] },
+      "QUEUED_EXTERNALLY": { "approve": ["reviewer"], "reject": ["reviewer"] }
     }
   }
 ]
@@ -37,18 +38,18 @@ with no rule is rejected):
 
 ## Catalog
 
-The logical names resolve through the global catalog, the `catalog` section of
-`config.yaml`: `roles` maps a name to an IdP token role, `clients` maps a name to an
+The logical names resolve through the global catalog, the catalog the host loads
+(`core/platform/catalog`): `roles` maps a name to an IdP token role, `clients` maps a name to an
 OAuth2 client id.
 
 ```yaml
 catalog:
   roles:
-    trader: Trader
-    cha: CHA
+    applicant: Applicant
+    agent: Agent
   clients:
-    fcau: FCAU_TO_NSW
-    npqs: NPQS_TO_NSW
+    reviewer: REVIEWER_CLIENT
+    lab: LAB_CLIENT
 ```
 
 The composition root decodes it with the rest of the config (`core/platform/catalog`) and
@@ -61,9 +62,9 @@ catalog that defines it as a role or a client.
 ## System
 
 Some steps are completed by this service itself, on the authority of an event it was
-told about rather than a request: the payment service settling a payment, and the
-customs and SLPA webhook handlers resuming the step a callback answers. They reach
-the task manager through `internal/tasks/systemcaller`, which attaches the **system**
+told about rather than a request: the payment service settling a payment, and webhook
+handlers resuming the step an external system's callback answers. They reach the
+task manager through the `systemcaller` package, which attaches the **system**
 principal (`taskauthz.WithSystem`). A rule names them as `system`, under the command
 each one sends:
 
@@ -79,7 +80,7 @@ a client, and the catalog can't define `system`, so neither can match it.
 ## Decision
 
 - **User** — allowed iff, for some allowed name, the caller holds that role **and**
-  their company owns the consignment in that role (ownership resolved by the API
+  their organization owns the case in that role (ownership resolved by the API
   layer, tied to the required role — holding the role is not enough).
 - **Client (M2M)** — allowed iff an allowed name maps to the caller's client id.
 - **System** — allowed iff `system` is an allowed name.
@@ -90,10 +91,11 @@ a client, and the catalog can't define `system`, so neither can match it.
 `MayAct` asks the same rules whether the caller may run **any** command on the
 task in its current state, without running one. `MayActOnStep` asks it of every
 `PRE_RESUME` `authz` extension on the active step's template, all of which must
-allow it, as core runs them all. A step with none is one no reader may act on,
-since the task manager refuses it (see above).
+allow it, as core runs them all. A step with none is one no reader may act on:
+`MayActOnStep` answers `ErrStepNotGuarded` for it, whether or not the host makes
+the task manager refuse it (see above).
 
-`GET /api/v1/tasks/{id}` uses `MayActOnStep` to decide whether the reader's file
+`HandleGetTask` uses `MayActOnStep` to decide whether the reader's file
 references can be submitted back: a reader who may act gets `read` and `submit`,
 anyone else `read` only. A draft counts as acting: core authorizes it as the
 command its step template names for drafts, so a reader who may save a draft

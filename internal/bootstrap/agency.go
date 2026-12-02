@@ -4,16 +4,26 @@ package bootstrap
 // in place of TNSW's consignment stack. See internal/agency and docs/agency.md.
 
 import (
+	"database/sql"
+	"fmt"
 	"net/http"
 
 	"github.com/OpenNSW/core/artifact"
-	"gorm.io/gorm"
-
 	"github.com/OpenNSW/core/platform/catalog"
 	"github.com/OpenNSW/nsw-srilanka/internal/agency"
 	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 )
+
+// clientFlowVarNames are the names a client flow's variables start under: the names
+// released artifact workflows read them by.
+var clientFlowVarNames = caseflow.VarNames{
+	FlowID:        "taskId",
+	WorkflowID:    "taskCode",
+	CaseID:        "consignmentId",
+	Input:         "notification",
+	CallbackToken: "callbackToken",
+}
 
 // mountAgency registers the agency's own routes: the route the systems flows.clients
 // lists start flows on, gated by a scope only they hold, and the officer case views. Its
@@ -21,21 +31,26 @@ import (
 // unconditionally for both modes, since an agency case needs no mode-specific admin code.
 func mountAgency(
 	mux *http.ServeMux,
-	db *gorm.DB,
+	db *sql.DB,
 	artifacts *artifact.Set,
 	flows *caseflow.Service,
 	clientFlows caseflow.ClientFlows,
 	tasks agency.TaskLister,
 	cat *catalog.Catalog,
+	maxRequestBytes int64,
 	withAuth func(http.Handler) http.Handler,
 	withScope func(string) func(http.Handler) http.Handler,
-) {
-	start := caseflow.NewClientHandler(flows, clientFlows, cat.Clients)
-	mux.Handle("POST /api/v1/internal/cases/{caseId}/flows", withAuth(withScope(caseflow.ScopeFlowStart)(http.HandlerFunc(start.HandleStart))))
+) error {
+	start, err := caseflow.NewClientHandler(flows, clientFlows, cat.Clients, maxRequestBytes, caseflow.WithVarNames(clientFlowVarNames))
+	if err != nil {
+		return fmt.Errorf("failed to build the client flow handler: %w", err)
+	}
+	mux.Handle("POST /api/v1/internal/cases/{caseId}/flows", withAuth(withScope(scopes.WorkflowInject)(http.HandlerFunc(start.HandleStart))))
 
 	// ConsignmentRead is the read scope the portal's token already carries; the
 	// handler additionally requires the token role of any catalog role.
 	cases := agency.NewCaseHandler(agency.NewCaseRepository(db), tasks, artifacts, cat.Roles)
 	mux.Handle("GET /api/v1/cases", withAuth(withScope(scopes.ConsignmentRead)(http.HandlerFunc(cases.HandleListCases))))
 	mux.Handle("GET /api/v1/cases/{id}", withAuth(withScope(scopes.ConsignmentRead)(http.HandlerFunc(cases.HandleGetCase))))
+	return nil
 }

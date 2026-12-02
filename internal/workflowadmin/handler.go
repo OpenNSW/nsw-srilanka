@@ -2,9 +2,7 @@ package workflowadmin
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -13,7 +11,7 @@ import (
 	"github.com/OpenNSW/core/taskflow/store"
 	workflow "github.com/OpenNSW/core/workflow"
 
-	nswaudit "github.com/OpenNSW/core/platform/audit"
+	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
 )
 
@@ -22,7 +20,6 @@ const (
 	errWorkflowIDRequired = "workflow ID is required"
 	errWorkflowNotFound   = "workflow execution not found"
 	errStepIDRequired     = "step ID is required"
-	errInvalidRequestBody = "invalid request body"
 	errInvalidAdminAction = "action must be one of RETRY, COMPLETE, ABORT"
 	errReasonRequired     = "reason is required"
 	errCaseIDRequired     = "case ID is required"
@@ -41,21 +38,23 @@ var validAdminActions = map[string]workflow.AdminResolutionAction{
 type Handler struct {
 	svc   *Service
 	cases *CaseService
-	audit nswaudit.Auditor
+	audit audit.Auditor
+	// maxRequestBytes caps a resolve or force-park request body.
+	maxRequestBytes int64
 }
 
-// NewHandler creates a Handler. A nil auditor records nothing.
-func NewHandler(svc *Service, cases *CaseService, auditor nswaudit.Auditor) *Handler {
-	return &Handler{svc: svc, cases: cases, audit: auditor}
+// NewHandler creates a Handler. A nil auditor records nothing. maxRequestBytes caps a
+// resolve or force-park request body.
+func NewHandler(svc *Service, cases *CaseService, auditor audit.Auditor, maxRequestBytes int64) *Handler {
+	return &Handler{svc: svc, cases: cases, audit: auditor, maxRequestBytes: maxRequestBytes}
 }
 
-// HandleGetCase handles GET /api/v1/admin/cases/{id}: any case, with no ownership
-// check — a consignment's or an agency case's, addressed by the one ID space they share.
+// HandleGetCase returns the case its {id} path value names: any case, with no ownership
+// check, whichever service opened it, since every case shares the one ID space.
 // Every task on it is listed whatever its read roles, and its flows by workflow ID, which
-// an admin opens on the routes above.
+// an admin opens with HandleGetWorkflowEngineStatus.
 //
-// Gated on scopes.ConsignmentAdminRead at the route (see bootstrap/app.go), the same scope
-// as the engine-status routes.
+// Gated at the route on the admin read scope, the same scope as the engine-status routes.
 func (h *Handler) HandleGetCase(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if _, ok := authn.FromContext(ctx); !ok {
@@ -77,30 +76,30 @@ func (h *Handler) HandleGetCase(w http.ResponseWriter, r *http.Request) {
 		httputil.InternalServerError(w, r, "failed to retrieve case", err)
 		return
 	}
-	h.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionRead, id, false, map[string]any{"view": "admin-case"}))
+	h.auditEvent(ctx, audit.ConsignmentEvent(audit.ActionRead, id, false, map[string]any{"view": "admin-case"}))
 	httputil.JSON(w, http.StatusOK, detail)
 }
 
-// HandleGetWorkflowEngineStatus handles GET /api/v1/admin/workflows/{id}/engine-status.
-// {id} is a workflow ID: one of a case's flows (see the flows of the
-// admin consignment and case views) or a child workflow of one (a node's child_workflow_ids).
+// HandleGetWorkflowEngineStatus serves the engine status of the workflow its {id} path
+// value names. {id} is a workflow ID: one of a case's flows (see the flows of the
+// admin case view) or a child workflow of one (a node's child_workflow_ids).
 // Returns that workflow's raw engine state (per-node status straight from the workflow
 // manager, e.g. RUNNING/COMPLETED/AWAITING_ADMIN) — an ops/admin view distinct from the
-// trader-facing GetConsignmentByID, which reflects task-store/business state instead.
+// applicant- and officer-facing case views, which reflect task-store/business state instead.
 //
-// Gated on scopes.ConsignmentAdminRead at the route (see bootstrap/app.go), not on the
-// trader/CHA consignment:read scope — this performs no per-case ownership
+// Gated at the route on the admin read scope, not on the scope applicants read their own
+// cases with — this performs no per-case ownership
 // check, so any caller holding the admin scope can view any workflow's engine state
 // by design.
 func (h *Handler) HandleGetWorkflowEngineStatus(w http.ResponseWriter, r *http.Request) {
 	h.handleEngineStatus(w, r, "engine-status", true, h.svc.GetEngineStatus)
 }
 
-// HandleGetTaskWorkflowEngineStatus handles GET /api/v1/admin/task/{id}/engine-status.
-// {id} is a task workflow's own workflow ID (see EngineNodeDTO.TaskWorkflowID, surfaced by
-// HandleGetWorkflowEngineStatus on the TASK node that spawned it) — a separate ID space and
-// workflow.Manager from the flow/child-workflow IDs HandleGetWorkflowEngineStatus
-// queries. Gated on scopes.ConsignmentAdminRead at the route (see bootstrap/app.go).
+// HandleGetTaskWorkflowEngineStatus serves the engine status of the task workflow its {id} path
+// value names. {id} is a task workflow's own workflow ID (see EngineNodeDTO.TaskWorkflowID,
+// surfaced by HandleGetWorkflowEngineStatus on the TASK node that spawned it) — a separate ID
+// space and workflow.Manager from the flow/child-workflow IDs HandleGetWorkflowEngineStatus
+// queries. Gated at the route on the admin read scope.
 func (h *Handler) HandleGetTaskWorkflowEngineStatus(w http.ResponseWriter, r *http.Request) {
 	h.handleEngineStatus(w, r, "task-workflow-engine-status", false, h.svc.GetTaskWorkflowEngineStatus)
 }
@@ -136,7 +135,7 @@ func (h *Handler) handleEngineStatus(
 		return
 	}
 
-	event := nswaudit.ConsignmentEvent(nswaudit.ActionRead, id, false, map[string]any{"view": view})
+	event := audit.ConsignmentEvent(audit.ActionRead, id, false, map[string]any{"view": view})
 	if flowAudit {
 		caseID, _ := status.GlobalVariables[workflow.VarCaseID].(string)
 		h.auditFlowEventWithCaseID(ctx, event, caseID)
@@ -159,21 +158,21 @@ type ResolveAdminInterventionRequest struct {
 	Reason               string         `json:"reason"`
 }
 
-// HandleResolveAdminIntervention handles POST /api/v1/admin/workflows/{id}/steps/{stepId}/resolve.
-// {id} is the ID of the workflow instance containing the node: one of a case's flows or a
+// HandleResolveAdminIntervention resolves the parked step its {id} and {stepId} path values
+// name. {id} is the ID of the workflow instance containing the node: one of a case's flows or a
 // child-branch workflow (a node's child_workflow_ids). {stepId}
 // is the parked node's step_id from that workflow's engine status: it names that one parking, so a
 // resolve sent after the node was resolved and parked again is rejected (409). A node inside a
 // task workflow is resolved through HandleResolveTaskWorkflowAdminIntervention instead.
 //
-// Requires scopes.ConsignmentAdminWrite (see bootstrap/app.go): resolving can change workflow data
+// Requires the admin write scope at the route: resolving can change workflow data
 // (GlobalVariablesPatch) or force a path the interpreter didn't choose (Complete/Abort).
 func (h *Handler) HandleResolveAdminIntervention(w http.ResponseWriter, r *http.Request) {
 	h.handleResolveAdminIntervention(w, r, "admin-resolve", h.svc.ResolveAdminIntervention, h.auditFlowEvent)
 }
 
-// HandleResolveTaskWorkflowAdminIntervention handles
-// POST /api/v1/admin/task/{id}/steps/{stepId}/resolve. {id} is a task workflow's own workflow ID
+// HandleResolveTaskWorkflowAdminIntervention resolves the parked task workflow step its {id}
+// and {stepId} path values name. {id} is a task workflow's own workflow ID
 // (a TASK node's task_workflow_id) — a separate ID space and workflow.Manager from the
 // flow/child-workflow IDs HandleResolveAdminIntervention takes, the same split as the two
 // engine-status routes. Otherwise identical, and gated on the same scope.
@@ -187,7 +186,7 @@ func (h *Handler) handleResolveAdminIntervention(
 	w http.ResponseWriter, r *http.Request,
 	view string,
 	resolve func(ctx context.Context, workflowID string, sig workflow.AdminResolutionSignal) (nodeID string, err error),
-	recordAudit func(context.Context, nswaudit.Event),
+	recordAudit func(context.Context, audit.Event),
 ) {
 	ctx := r.Context()
 	if _, ok := authn.FromContext(ctx); !ok {
@@ -206,24 +205,10 @@ func (h *Handler) handleResolveAdminIntervention(
 	}
 
 	var req ResolveAdminInterventionRequest
-	// Unknown fields are rejected rather than ignored: a patch sent under a wrong or old key (e.g.
-	// the pre-rename "overrides") would otherwise be dropped while the action still succeeded.
-	// Decode only parses the first JSON value, so a second Decode is needed to reject a body
-	// with anything trailing it (e.g. two concatenated objects).
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		msg := errInvalidRequestBody
-		// encoding/json has no typed error for this, and naming the field is what tells the
-		// caller what to fix.
-		if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
-			msg += ": unknown field " + field
-		}
-		httputil.Error(w, r, http.StatusBadRequest, msg)
-		return
-	}
-	if err := dec.Decode(new(struct{})); !errors.Is(err, io.EOF) {
-		httputil.Error(w, r, http.StatusBadRequest, errInvalidRequestBody)
+	// DecodeJSON refuses unknown fields: a patch sent under a wrong key would otherwise be
+	// dropped while the action still succeeded.
+	if err := httputil.DecodeJSON(w, r, h.maxRequestBytes, &req); err != nil {
+		httputil.WriteDecodeError(w, r, err)
 		return
 	}
 	action, ok := validAdminActions[req.Action]
@@ -237,7 +222,7 @@ func (h *Handler) handleResolveAdminIntervention(
 	}
 
 	auditFail := func(errMsg string) {
-		recordAudit(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, workflowID, true, map[string]any{
+		recordAudit(ctx, audit.ConsignmentEvent(audit.ActionUpdate, workflowID, true, map[string]any{
 			"view":   view,
 			"stepId": stepID,
 			"action": req.Action,
@@ -270,7 +255,7 @@ func (h *Handler) handleResolveAdminIntervention(
 		return
 	}
 
-	recordAudit(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, workflowID, false, map[string]any{
+	recordAudit(ctx, audit.ConsignmentEvent(audit.ActionUpdate, workflowID, false, map[string]any{
 		"view":   view,
 		"stepId": stepID,
 		"nodeId": nodeID,
@@ -285,23 +270,23 @@ type ForceParkRequest struct {
 	Reason string `json:"reason"`
 }
 
-// HandleForceParkTaskNode handles POST /api/v1/admin/workflows/{id}/steps/{stepId}/force-park.
+// HandleForceParkTaskNode force-parks the TASK node its {id} and {stepId} path values name.
 // {id} is the workflow instance containing the node, one of a case's flows or a
 // child-branch workflow, and {stepId} is the node's step_id from that workflow's engine status. The
 // node must be a TASK waiting on its task; the task is closed and the node moved to AWAITING_ADMIN
 // (see Service.ForceParkTaskNode), after which the resolve route applies.
 //
-// Requires scopes.ConsignmentAdminWrite, like resolve: it takes a task away from the trader or
+// Requires the admin write scope, as resolve does: it takes a task away from the applicant or
 // officer working on it.
 func (h *Handler) HandleForceParkTaskNode(w http.ResponseWriter, r *http.Request) {
 	h.handleForcePark(w, r, "admin-force-park", h.svc.ForceParkTaskNode, h.auditFlowEvent)
 }
 
-// HandleForceParkTaskWorkflowStep handles POST /api/v1/admin/task/{id}/steps/{stepId}/force-park.
-// {id} is a task workflow's own workflow ID (a TASK node's task_workflow_id) and {stepId} is one of
-// its steps. The step is moved to AWAITING_ADMIN and the task stays open (see
-// Service.ForceParkTaskWorkflowStep); the task workflow's resolve route applies after. Gated on the
-// same scope as HandleForceParkTaskNode.
+// HandleForceParkTaskWorkflowStep force-parks the task workflow step its {id} and {stepId} path
+// values name. {id} is a task workflow's own workflow ID (a TASK node's task_workflow_id) and
+// {stepId} is one of its steps. The step is moved to AWAITING_ADMIN and the task stays open
+// (see Service.ForceParkTaskWorkflowStep); the task workflow's resolve route applies after.
+// Gated on the same scope as HandleForceParkTaskNode.
 func (h *Handler) HandleForceParkTaskWorkflowStep(w http.ResponseWriter, r *http.Request) {
 	h.handleForcePark(w, r, "task-workflow-admin-force-park", h.svc.ForceParkTaskWorkflowStep, h.auditTaskWorkflowEvent)
 }
@@ -312,7 +297,7 @@ func (h *Handler) handleForcePark(
 	w http.ResponseWriter, r *http.Request,
 	view string,
 	forcePark func(ctx context.Context, workflowID, stepID, reason string) (nodeID string, err error),
-	recordAudit func(context.Context, nswaudit.Event),
+	recordAudit func(context.Context, audit.Event),
 ) {
 	ctx := r.Context()
 	if _, ok := authn.FromContext(ctx); !ok {
@@ -331,18 +316,8 @@ func (h *Handler) handleForcePark(
 	}
 
 	var req ForceParkRequest
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		msg := errInvalidRequestBody
-		if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
-			msg += ": unknown field " + field
-		}
-		httputil.Error(w, r, http.StatusBadRequest, msg)
-		return
-	}
-	if err := dec.Decode(new(struct{})); !errors.Is(err, io.EOF) {
-		httputil.Error(w, r, http.StatusBadRequest, errInvalidRequestBody)
+	if err := httputil.DecodeJSON(w, r, h.maxRequestBytes, &req); err != nil {
+		httputil.WriteDecodeError(w, r, err)
 		return
 	}
 	if strings.TrimSpace(req.Reason) == "" {
@@ -351,7 +326,7 @@ func (h *Handler) handleForcePark(
 	}
 
 	auditFail := func(errMsg string) {
-		recordAudit(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, workflowID, true, map[string]any{
+		recordAudit(ctx, audit.ConsignmentEvent(audit.ActionUpdate, workflowID, true, map[string]any{
 			"view":   view,
 			"stepId": stepID,
 			"error":  errMsg,
@@ -377,7 +352,7 @@ func (h *Handler) handleForcePark(
 		return
 	}
 
-	recordAudit(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, workflowID, false, map[string]any{
+	recordAudit(ctx, audit.ConsignmentEvent(audit.ActionUpdate, workflowID, false, map[string]any{
 		"view":   view,
 		"stepId": stepID,
 		"nodeId": nodeID,
@@ -389,7 +364,7 @@ func (h *Handler) handleForcePark(
 // auditTaskWorkflowEvent resolves a task workflow's case from its persisted task record.
 // Task-workflow variables do not reliably carry the case ID. A missing record leaves
 // the target empty while retaining the workflow ID and the operation's original result.
-func (h *Handler) auditTaskWorkflowEvent(ctx context.Context, e nswaudit.Event) {
+func (h *Handler) auditTaskWorkflowEvent(ctx context.Context, e audit.Event) {
 	if h.audit == nil {
 		return
 	}
@@ -409,7 +384,7 @@ func (h *Handler) auditTaskWorkflowEvent(ctx context.Context, e nswaudit.Event) 
 // auditFlowEvent resolves the case for a flow/child-workflow mutation audit. The extra
 // status read is best-effort: the mutation's result must survive a lookup failure or a
 // workflow that has already closed. Engine-status reads reuse their existing snapshot instead.
-func (h *Handler) auditFlowEvent(ctx context.Context, e nswaudit.Event) {
+func (h *Handler) auditFlowEvent(ctx context.Context, e audit.Event) {
 	if h.audit == nil {
 		return
 	}
@@ -424,7 +399,7 @@ func (h *Handler) auditFlowEvent(ctx context.Context, e nswaudit.Event) {
 
 // auditFlowEventWithCaseID keeps a flow or task-workflow address in metadata and targets the case.
 // An unknown case stays empty rather than being mislabeled with a flow/child-workflow ID.
-func (h *Handler) auditFlowEventWithCaseID(ctx context.Context, e nswaudit.Event, caseID string) {
+func (h *Handler) auditFlowEventWithCaseID(ctx context.Context, e audit.Event, caseID string) {
 	if h.audit == nil {
 		return
 	}
@@ -435,13 +410,13 @@ func (h *Handler) auditFlowEventWithCaseID(ctx context.Context, e nswaudit.Event
 	}
 	e.Metadata["workflowId"] = workflowID
 	if caseID == "" {
-		e.Metadata["targetResolutionError"] = "workflow consignment could not be resolved"
+		e.Metadata["targetResolutionError"] = "the workflow's case could not be resolved"
 		slog.WarnContext(ctx, "workflow audit target could not be resolved", "workflowId", workflowID)
 	}
 	h.auditEvent(ctx, e)
 }
 
-func (h *Handler) auditEvent(ctx context.Context, e nswaudit.Event) {
+func (h *Handler) auditEvent(ctx context.Context, e audit.Event) {
 	if h.audit != nil {
 		h.audit.Audit(ctx, e)
 	}

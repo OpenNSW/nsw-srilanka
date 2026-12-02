@@ -33,9 +33,9 @@ type TaskLister interface {
 	GetTasks(ctx context.Context, filter store.TaskFilter) ([]store.TaskRecord, error)
 }
 
-// CaseHandler serves the officer-facing case list and detail. Responses reuse the
-// JSON field names of the consignment list/detail, so trader-app's existing
-// ConsignmentDetailScreen renders a case without changes.
+// CaseHandler serves the officer-facing case list and detail. Responses use the JSON
+// field names of the applicant-facing case list and detail, so a client that renders those
+// renders an agency case without changes.
 type CaseHandler struct {
 	repo       CaseRepository
 	tasks      TaskLister
@@ -43,7 +43,7 @@ type CaseHandler struct {
 	tokenRoles map[string][]string // token role -> the catalog roles mapped to it
 }
 
-// NewCaseHandler creates a CaseHandler. roles is the agency catalog's Roles map, from
+// NewCaseHandler creates a CaseHandler. roles is the catalog's Roles map, from
 // catalog role to token role: an officer holding the token role of any of its entries may
 // use the case views, sees the cases their OU owns in those roles, and in each the tasks
 // whose read.roles list one of them.
@@ -58,7 +58,7 @@ func NewCaseHandler(repo CaseRepository, tasks TaskLister, artifacts *artifact.S
 	return &CaseHandler{repo: repo, tasks: tasks, artifacts: artifacts, tokenRoles: tokenRoles}
 }
 
-// CaseSummary is one row of GET /api/v1/cases.
+// CaseSummary is one row of the page HandleListCases returns.
 type CaseSummary struct {
 	ID        string `json:"id"`
 	Name      string `json:"name,omitempty"`
@@ -67,14 +67,14 @@ type CaseSummary struct {
 	UpdatedAt string `json:"updatedAt"`
 }
 
-// CaseDetail is the response of GET /api/v1/cases/{id}.
+// CaseDetail is the response of HandleGetCase.
 type CaseDetail struct {
 	CaseSummary
 	WorkflowNodes []WorkflowNode `json:"workflowNodes"`
 }
 
-// WorkflowNode is one task of any workflow in the case, in the consignment detail's
-// workflowNodes shape.
+// WorkflowNode is one task of any workflow in the case, in the applicant-facing case
+// detail's workflowNodes shape.
 type WorkflowNode struct {
 	// ID is the task's ID (one run of a TASK node), not the node's ID in the workflow definition.
 	ID                   string               `json:"id"`
@@ -92,7 +92,7 @@ type WorkflowNodeTemplate struct {
 	Type        string `json:"type"`
 }
 
-// HandleListCases handles GET /api/v1/cases: the cases the officer's OU owns in a role
+// HandleListCases returns a page of the cases the officer's OU owns in a role
 // their token holds (case_parties), as the task gate decides who may open their tasks.
 func (h *CaseHandler) HandleListCases(w http.ResponseWriter, r *http.Request) {
 	owner, ok := h.requireCatalogRole(w, r)
@@ -118,7 +118,7 @@ func (h *CaseHandler) HandleListCases(w http.ResponseWriter, r *http.Request) {
 	httputil.JSON(w, http.StatusOK, pagination.NewPageResult(items, total, offset, limit))
 }
 
-// HandleGetCase handles GET /api/v1/cases/{id}: the case, if the officer's OU owns it
+// HandleGetCase returns the case its {id} path value names, if the officer's OU owns it
 // (otherwise 404, as for a case that does not exist), plus the tasks of every flow on it
 // that the officer may read. A task is listed when its task template's read.roles name a
 // catalog role the officer holds; one listing none is not.
@@ -194,10 +194,10 @@ func toSummary(c Case) CaseSummary {
 	return s
 }
 
-// toNode maps a task record to the node states ActionListView groups by. Mirrors
-// consignment.Service.buildNodeDTOsFromTaskRecords, copied rather than exported so the
-// agency can diverge (e.g. officer-facing state labels) without touching TNSW code.
-// name is the node's title (see CaseHandler.title).
+// toNode maps a task record to the node states a case's action list groups by: a
+// task in none of the states listed below is IN_PROGRESS. The agency keeps its own
+// mapping so it can label states for its officers. name is the node's title (see
+// tasks.Title).
 func toNode(t store.TaskRecord, name string) WorkflowNode {
 	state := "IN_PROGRESS"
 	switch t.State {

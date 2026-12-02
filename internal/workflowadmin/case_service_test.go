@@ -2,11 +2,13 @@ package workflowadmin
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"testing"
 	"time"
 
@@ -15,26 +17,19 @@ import (
 	"github.com/OpenNSW/core/artifact/testutil"
 	"github.com/OpenNSW/core/taskflow/store"
 	"github.com/stretchr/testify/mock"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
-	nswaudit "github.com/OpenNSW/core/platform/audit"
+	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
 )
 
-func newMockDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
+func newMockDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock) {
 	t.Helper()
-	mockDB, mock, err := sqlmock.New()
+	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := gorm.Open(postgres.New(postgres.Config{Conn: mockDB, DriverName: "postgres"}),
-		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { _ = db.Close() })
 	return db, mock
 }
 
@@ -63,9 +58,11 @@ func (f fakeFlows) Flows(_ context.Context, caseID string) ([]caseflow.Flow, err
 
 const caseRowColumns = "id, name, state, created_at, updated_at"
 
-func caseRowQuery() string { return `SELECT ` + caseRowColumns + ` FROM cases WHERE id = \$1` }
+func caseRowQuery() string {
+	return `^` + regexp.QuoteMeta(`SELECT `+caseRowColumns+` FROM cases WHERE id = $1`) + `$`
+}
 
-// A case addresses whoever's id it is, whether it's a consignment's or an agency's own —
+// A case addresses whoever's id it is, whatever kind of case it is —
 // every task on it whatever its read roles, and its flows.
 func TestCaseService_GetCaseDetail(t *testing.T) {
 	db, sqlMock := newMockDB(t)
@@ -120,6 +117,42 @@ func TestCaseService_GetCaseDetail_NotFound(t *testing.T) {
 	if _, err := svc.GetCaseDetail(context.Background(), "nope"); !errors.Is(err, ErrCaseNotFound) {
 		t.Errorf("err = %v, want ErrCaseNotFound", err)
 	}
+	if err := sqlMock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A database failure reading the case is a failure, not a missing case.
+func TestCaseService_GetCaseDetail_DBError(t *testing.T) {
+	db, sqlMock := newMockDB(t)
+	sqlMock.ExpectQuery(caseRowQuery()).WithArgs("C1").WillReturnError(sql.ErrConnDone)
+
+	svc := NewCaseService(db, &MockTaskStore{}, fakeFlows{}, emptyArtifactSet(t))
+	_, err := svc.GetCaseDetail(context.Background(), "C1")
+	if !errors.Is(err, sql.ErrConnDone) || errors.Is(err, ErrCaseNotFound) {
+		t.Errorf("err = %v, want the underlying error", err)
+	}
+}
+
+// A case with no name has an empty Name.
+func TestCaseService_GetCaseDetail_NoName(t *testing.T) {
+	db, sqlMock := newMockDB(t)
+	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	sqlMock.ExpectQuery(caseRowQuery()).WithArgs("C1").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "state", "created_at", "updated_at"}).
+			AddRow("C1", nil, "IN_PROGRESS", created, created.Add(time.Hour)))
+	taskStore := &MockTaskStore{}
+	taskStore.On("GetTasks", mock.Anything, store.TaskFilter{CaseID: "C1"}).Return([]store.TaskRecord{}, nil)
+
+	svc := NewCaseService(db, taskStore, fakeFlows{}, emptyArtifactSet(t))
+	got, err := svc.GetCaseDetail(context.Background(), "C1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := CaseRow{ID: "C1", State: "IN_PROGRESS", CreatedAt: "2026-01-02T03:04:05Z", UpdatedAt: "2026-01-02T04:04:05Z"}
+	if got.CaseRow != want {
+		t.Errorf("row = %+v, want %+v", got.CaseRow, want)
+	}
 }
 
 func TestCaseService_GetCaseDetail_FlowsError(t *testing.T) {
@@ -166,7 +199,7 @@ func adminCaseRequest(p *authn.Principal, id string) *http.Request {
 	return r
 }
 
-var adminUser = &authn.Principal{Kind: authn.KindUser, UserID: "admin-1", OUHandle: "nsw", Roles: []string{"NSW Admin"}}
+var adminUser = &authn.Principal{Kind: authn.KindUser, UserID: "admin-1", OUHandle: "ops", Roles: []string{"Admin"}}
 
 // The admin case route serves whatever CaseService returns, with no ownership check.
 func TestHandler_HandleGetCase(t *testing.T) {
@@ -180,8 +213,8 @@ func TestHandler_HandleGetCase(t *testing.T) {
 	// The request context carries the auth principal, unlike the CaseService-level tests above.
 	taskStore.On("GetTasks", mock.Anything, store.TaskFilter{CaseID: "C1"}).Return([]store.TaskRecord(nil))
 	cases := NewCaseService(db, taskStore, fakeFlows{}, emptyArtifactSet(t))
-	client, capture := nswaudit.NewWithCapture()
-	h := NewHandler(&Service{}, cases, client)
+	client, capture := audit.NewWithCapture()
+	h := NewHandler(&Service{}, cases, client, testMaxRequestBytes)
 
 	rec := httptest.NewRecorder()
 	h.HandleGetCase(rec, adminCaseRequest(adminUser, "C1"))
@@ -204,7 +237,7 @@ func TestHandler_HandleGetCase(t *testing.T) {
 func TestHandler_HandleGetCase_Unauthenticated(t *testing.T) {
 	db, _ := newMockDB(t)
 	cases := NewCaseService(db, &MockTaskStore{}, fakeFlows{}, emptyArtifactSet(t))
-	h := NewHandler(&Service{}, cases, nil)
+	h := NewHandler(&Service{}, cases, nil, testMaxRequestBytes)
 
 	rec := httptest.NewRecorder()
 	h.HandleGetCase(rec, adminCaseRequest(nil, "C1"))
@@ -218,7 +251,7 @@ func TestHandler_HandleGetCase_UnknownCase(t *testing.T) {
 	sqlMock.ExpectQuery(caseRowQuery()).WithArgs("nope").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "state", "created_at", "updated_at"}))
 	cases := NewCaseService(db, &MockTaskStore{}, fakeFlows{}, emptyArtifactSet(t))
-	h := NewHandler(&Service{}, cases, nil)
+	h := NewHandler(&Service{}, cases, nil, testMaxRequestBytes)
 
 	rec := httptest.NewRecorder()
 	h.HandleGetCase(rec, adminCaseRequest(adminUser, "nope"))

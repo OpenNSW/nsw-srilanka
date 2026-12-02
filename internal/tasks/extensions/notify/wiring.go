@@ -12,7 +12,7 @@ const (
 	ExtNotification = "notification"
 )
 
-// Register installs the nsw-srilanka task extensions on reg. The notification
+// Register installs the notification task extension on reg. The notification
 // extension dispatches SMS/email as a side-effect of a step completing. A nil s
 // turns notifications off: the extension still runs but sends nothing. loader
 // must be non-nil; it resolves template_id documents.

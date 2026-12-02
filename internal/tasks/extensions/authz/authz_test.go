@@ -8,13 +8,14 @@ import (
 
 	"github.com/OpenNSW/core/artifact/adapter/types"
 	"github.com/OpenNSW/core/platform/taskauthz"
+	"github.com/OpenNSW/core/taskflow/orchestrator"
 	"github.com/OpenNSW/core/taskflow/store"
 )
 
 func testCatalog() taskauthz.Catalog {
 	return taskauthz.Catalog{
-		Roles:   map[string]string{"trader": "Trader", "cha": "CHA"},
-		Clients: map[string]string{"fcau": "FCAU_TO_NSW"},
+		Roles:   map[string]string{"applicant": "Applicant", "agent": "Agent"},
+		Clients: map[string]string{"reviewer": "REVIEWER_CLIENT"},
 	}
 }
 
@@ -57,81 +58,81 @@ func TestExtension_Execute(t *testing.T) {
 	}{
 		{
 			name:    "command not allowed in state",
-			props:   map[string]map[string][]string{"PENDING_USER": {"submit": {"trader"}}},
+			props:   map[string]map[string][]string{"PENDING_USER": {"submit": {"applicant"}}},
 			state:   "PENDING_USER",
 			command: "delete",
-			kind:    taskauthz.KindUser, roles: []string{"Trader"}, owned: map[string]bool{"trader": true},
+			kind:    taskauthz.KindUser, roles: []string{"Applicant"}, owned: map[string]bool{"applicant": true},
 			wantErr: ErrForbidden, wantResolves: 0,
 		},
 		{
 			name:  "no input on context",
-			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"trader"}}},
+			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"applicant"}}},
 			state: "PENDING_USER", command: "submit",
 			noInput: true,
 			wantErr: ErrUnauthenticated,
 		},
 		{
-			name:  "trader allowed: role held and owns",
-			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"trader"}}},
+			name:  "applicant allowed: role held and owns",
+			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"applicant"}}},
 			state: "PENDING_USER", command: "submit",
-			kind: taskauthz.KindUser, roles: []string{"Trader"}, owned: map[string]bool{"trader": true},
+			kind: taskauthz.KindUser, roles: []string{"Applicant"}, owned: map[string]bool{"applicant": true},
 			wantErr: nil, wantResolves: 1,
 		},
 		{
-			name:  "trader denied: role held but not owner",
-			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"trader"}}},
+			name:  "applicant denied: role held but not owner",
+			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"applicant"}}},
 			state: "PENDING_USER", command: "submit",
-			kind: taskauthz.KindUser, roles: []string{"Trader"}, owned: map[string]bool{"trader": false},
+			kind: taskauthz.KindUser, roles: []string{"Applicant"}, owned: map[string]bool{"applicant": false},
 			wantErr: ErrForbidden, wantResolves: 1,
 		},
 		{
 			name:  "role not in allow list: denied without resolving",
-			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"cha"}}},
+			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"agent"}}},
 			state: "PENDING_USER", command: "submit",
-			kind: taskauthz.KindUser, roles: []string{"Trader"}, owned: map[string]bool{"cha": true},
+			kind: taskauthz.KindUser, roles: []string{"Applicant"}, owned: map[string]bool{"agent": true},
 			wantErr: ErrForbidden, wantResolves: 0,
 		},
 		{
-			name:  "cha allowed",
-			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"cha"}}},
+			name:  "agent allowed",
+			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"agent"}}},
 			state: "PENDING_USER", command: "submit",
-			kind: taskauthz.KindUser, roles: []string{"CHA"}, owned: map[string]bool{"cha": true},
+			kind: taskauthz.KindUser, roles: []string{"Agent"}, owned: map[string]bool{"agent": true},
 			wantErr: nil, wantResolves: 1,
 		},
 		{
-			// Security case: holds Trader+CHA, owns only as trader, CHA-only task.
-			name:  "cross-role: owns only as trader, CHA-only task",
-			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"cha"}}},
+			// Security case: holds Applicant+Agent, owns only as applicant, Agent-only task.
+			name:  "cross-role: owns only as applicant, Agent-only task",
+			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"agent"}}},
 			state: "PENDING_USER", command: "submit",
-			kind: taskauthz.KindUser, roles: []string{"Trader", "CHA"}, owned: map[string]bool{"trader": true, "cha": false},
+			kind: taskauthz.KindUser, roles: []string{"Applicant", "Agent"}, owned: map[string]bool{"applicant": true, "agent": false},
 			wantErr: ErrForbidden, wantResolves: 1,
 		},
 		{
 			name:  "user with nil resolver denied",
-			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"trader"}}},
+			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"applicant"}}},
 			state: "PENDING_USER", command: "submit",
-			kind: taskauthz.KindUser, roles: []string{"Trader"}, nilOwned: true,
+			kind: taskauthz.KindUser, roles: []string{"Applicant"}, nilOwned: true,
 			wantErr: ErrForbidden,
 		},
 		{
 			name:  "resolver error is a 500-class error",
-			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"trader"}}},
+			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"applicant"}}},
 			state: "PENDING_USER", command: "submit",
-			kind: taskauthz.KindUser, roles: []string{"Trader"}, ownedErr: context.DeadlineExceeded,
+			kind: taskauthz.KindUser, roles: []string{"Applicant"}, ownedErr: context.DeadlineExceeded,
 			wantPlainError: true, wantResolves: 1,
 		},
 		{
 			name:  "client allowed",
-			props: map[string]map[string][]string{"QUEUED_EXTERNALLY": {"approve": {"fcau"}}},
+			props: map[string]map[string][]string{"QUEUED_EXTERNALLY": {"approve": {"reviewer"}}},
 			state: "QUEUED_EXTERNALLY", command: "approve",
-			kind: taskauthz.KindClient, clientID: "FCAU_TO_NSW",
+			kind: taskauthz.KindClient, clientID: "REVIEWER_CLIENT",
 			wantErr: nil,
 		},
 		{
 			name:  "client denied: wrong client id",
-			props: map[string]map[string][]string{"QUEUED_EXTERNALLY": {"approve": {"fcau"}}},
+			props: map[string]map[string][]string{"QUEUED_EXTERNALLY": {"approve": {"reviewer"}}},
 			state: "QUEUED_EXTERNALLY", command: "approve",
-			kind: taskauthz.KindClient, clientID: "NPQS_TO_NSW",
+			kind: taskauthz.KindClient, clientID: "OTHER_CLIENT",
 			wantErr: ErrForbidden,
 		},
 		{
@@ -143,14 +144,14 @@ func TestExtension_Execute(t *testing.T) {
 		},
 		{
 			name:  "system denied: the rule names only users",
-			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"trader", "cha"}}},
+			props: map[string]map[string][]string{"PENDING_USER": {"submit": {"applicant", "agent"}}},
 			state: "PENDING_USER", command: "submit",
 			kind:    taskauthz.KindSystem,
 			wantErr: ErrForbidden,
 		},
 		{
 			name:  "system denied: the rule names only a client",
-			props: map[string]map[string][]string{"QUEUED_EXTERNALLY": {"approve": {"fcau"}}},
+			props: map[string]map[string][]string{"QUEUED_EXTERNALLY": {"approve": {"reviewer"}}},
 			state: "QUEUED_EXTERNALLY", command: "approve",
 			kind:    taskauthz.KindSystem,
 			wantErr: ErrForbidden,
@@ -161,14 +162,14 @@ func TestExtension_Execute(t *testing.T) {
 			name:  "user denied on a system-only rule",
 			props: map[string]map[string][]string{"PENDING_PAYMENT": {"submit": {taskauthz.SystemPrincipal}}},
 			state: "PENDING_PAYMENT", command: "submit",
-			kind: taskauthz.KindUser, roles: []string{"Trader", "CHA"}, owned: map[string]bool{"trader": true, "cha": true},
+			kind: taskauthz.KindUser, roles: []string{"Applicant", "Agent"}, owned: map[string]bool{"applicant": true, "agent": true},
 			wantErr: ErrForbidden, wantResolves: 0,
 		},
 		{
 			name:  "client denied on a system-only rule",
 			props: map[string]map[string][]string{"QUEUED_EXTERNALLY": {"submit": {taskauthz.SystemPrincipal}}},
 			state: "QUEUED_EXTERNALLY", command: "submit",
-			kind: taskauthz.KindClient, clientID: "FCAU_TO_NSW",
+			kind: taskauthz.KindClient, clientID: "REVIEWER_CLIENT",
 			wantErr: ErrForbidden,
 		},
 	}
@@ -211,7 +212,7 @@ func TestExtension_Execute(t *testing.T) {
 }
 
 func TestExtension_MalformedProperties(t *testing.T) {
-	ctx := taskauthz.WithInput(context.Background(), taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Trader"}})
+	ctx := taskauthz.WithInput(context.Background(), taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Applicant"}})
 	record := &store.TaskRecord{TaskID: "task-1", State: "PENDING_USER"}
 
 	err := NewExtension(testCatalog()).Execute(ctx, record, map[string]any{"__command": "submit"}, json.RawMessage(`{not json`))
@@ -224,7 +225,7 @@ func TestExtension_MalformedProperties(t *testing.T) {
 }
 
 func TestExtension_EmptyProperties(t *testing.T) {
-	ctx := taskauthz.WithInput(context.Background(), taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Trader"}})
+	ctx := taskauthz.WithInput(context.Background(), taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Applicant"}})
 	record := &store.TaskRecord{TaskID: "task-1", State: "PENDING_USER"}
 
 	// Absent/empty rules deny (403), not 500. "null" and "{}" reach the same
@@ -239,16 +240,16 @@ func TestExtension_EmptyProperties(t *testing.T) {
 
 func TestExtension_MayAct(t *testing.T) {
 	props := map[string]map[string][]string{
-		"PENDING_USER":      {"submit": {"trader"}, "save_draft": {"cha"}},
-		"PENDING_REVIEW":    {"approve": {"fcau"}},
+		"PENDING_USER":      {"submit": {"applicant"}, "save_draft": {"agent"}},
+		"PENDING_REVIEW":    {"approve": {"reviewer"}},
 		"QUEUED_EXTERNALLY": {"submit": {taskauthz.SystemPrincipal}},
 		"COMPLETED":         {},
 	}
-	trader := func(owned map[string]bool, err error) taskauthz.Input {
-		return taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Trader"}, OwnedRoles: ownedFn(owned, err, new(int))}
+	applicant := func(owned map[string]bool, err error) taskauthz.Input {
+		return taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Applicant"}, OwnedRoles: ownedFn(owned, err, new(int))}
 	}
-	cha := taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"CHA"}, OwnedRoles: ownedFn(map[string]bool{"cha": true}, nil, new(int))}
-	fcau := taskauthz.Input{Kind: taskauthz.KindClient, ClientID: "FCAU_TO_NSW"}
+	agent := taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Agent"}, OwnedRoles: ownedFn(map[string]bool{"agent": true}, nil, new(int))}
+	reviewer := taskauthz.Input{Kind: taskauthz.KindClient, ClientID: "REVIEWER_CLIENT"}
 
 	tests := []struct {
 		name  string
@@ -257,22 +258,22 @@ func TestExtension_MayAct(t *testing.T) {
 		props json.RawMessage
 		want  bool
 	}{
-		{"user with a role and ownership one command allows", "PENDING_USER", trader(map[string]bool{"trader": true}, nil), mustProps(t, props), true},
-		{"another command's name in the same state", "PENDING_USER", cha, mustProps(t, props), true},
-		{"user who doesn't own the case", "PENDING_USER", trader(map[string]bool{"cha": true}, nil), mustProps(t, props), false},
-		{"user with no allowed role", "PENDING_REVIEW", trader(map[string]bool{"trader": true}, nil), mustProps(t, props), false},
-		{"user without an ownership resolver", "PENDING_USER", taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Trader"}}, mustProps(t, props), false},
-		{"client the catalog maps", "PENDING_REVIEW", fcau, mustProps(t, props), true},
-		{"client in a state it has no rule in", "PENDING_USER", fcau, mustProps(t, props), false},
-		{"another client", "PENDING_REVIEW", taskauthz.Input{Kind: taskauthz.KindClient, ClientID: "CDA_TO_NSW"}, mustProps(t, props), false},
-		{"a state with no commands", "COMPLETED", trader(map[string]bool{"trader": true}, nil), mustProps(t, props), false},
-		{"a state with no rules", "ADVANCING", trader(map[string]bool{"trader": true}, nil), mustProps(t, props), false},
-		{"no rules at all", "PENDING_USER", trader(map[string]bool{"trader": true}, nil), nil, false},
+		{"user with a role and ownership one command allows", "PENDING_USER", applicant(map[string]bool{"applicant": true}, nil), mustProps(t, props), true},
+		{"another command's name in the same state", "PENDING_USER", agent, mustProps(t, props), true},
+		{"user who doesn't own the case", "PENDING_USER", applicant(map[string]bool{"agent": true}, nil), mustProps(t, props), false},
+		{"user with no allowed role", "PENDING_REVIEW", applicant(map[string]bool{"applicant": true}, nil), mustProps(t, props), false},
+		{"user without an ownership resolver", "PENDING_USER", taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Applicant"}}, mustProps(t, props), false},
+		{"client the catalog maps", "PENDING_REVIEW", reviewer, mustProps(t, props), true},
+		{"client in a state it has no rule in", "PENDING_USER", reviewer, mustProps(t, props), false},
+		{"another client", "PENDING_REVIEW", taskauthz.Input{Kind: taskauthz.KindClient, ClientID: "OTHER_CLIENT"}, mustProps(t, props), false},
+		{"a state with no commands", "COMPLETED", applicant(map[string]bool{"applicant": true}, nil), mustProps(t, props), false},
+		{"a state with no rules", "ADVANCING", applicant(map[string]bool{"applicant": true}, nil), mustProps(t, props), false},
+		{"no rules at all", "PENDING_USER", applicant(map[string]bool{"applicant": true}, nil), nil, false},
 		{"no principal kind", "PENDING_USER", taskauthz.Input{}, mustProps(t, props), false},
 		// A reader may act on a system-only step only if they are the system, which
 		// no reader is: they get read-only file references there.
-		{"user on a system-only step", "QUEUED_EXTERNALLY", trader(map[string]bool{"trader": true}, nil), mustProps(t, props), false},
-		{"client on a system-only step", "QUEUED_EXTERNALLY", fcau, mustProps(t, props), false},
+		{"user on a system-only step", "QUEUED_EXTERNALLY", applicant(map[string]bool{"applicant": true}, nil), mustProps(t, props), false},
+		{"client on a system-only step", "QUEUED_EXTERNALLY", reviewer, mustProps(t, props), false},
 		{"system on a system-only step", "QUEUED_EXTERNALLY", taskauthz.Input{Kind: taskauthz.KindSystem}, mustProps(t, props), true},
 		{"system on a step for users", "PENDING_USER", taskauthz.Input{Kind: taskauthz.KindSystem}, mustProps(t, props), false},
 	}
@@ -293,8 +294,8 @@ func TestExtension_MayAct(t *testing.T) {
 // A denial is an answer; a failure to decide is an error.
 func TestExtension_MayActErrors(t *testing.T) {
 	record := &store.TaskRecord{TaskID: "t1", CaseID: "c1", State: "PENDING_USER"}
-	in := taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Trader"}, OwnedRoles: ownedFn(nil, context.DeadlineExceeded, new(int))}
-	props := mustProps(t, map[string]map[string][]string{"PENDING_USER": {"submit": {"trader"}}})
+	in := taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Applicant"}, OwnedRoles: ownedFn(nil, context.DeadlineExceeded, new(int))}
+	props := mustProps(t, map[string]map[string][]string{"PENDING_USER": {"submit": {"applicant"}}})
 
 	if _, err := NewExtension(testCatalog()).MayAct(context.Background(), record, in, props); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("failed ownership lookup: err = %v, want it returned", err)
@@ -305,33 +306,34 @@ func TestExtension_MayActErrors(t *testing.T) {
 }
 
 func TestExtension_MayActOnStep(t *testing.T) {
-	traderRule := mustProps(t, map[string]map[string][]string{"PENDING_USER": {"submit": {"trader"}}})
-	chaRule := mustProps(t, map[string]map[string][]string{"PENDING_USER": {"submit": {"cha"}}})
+	applicantRule := mustProps(t, map[string]map[string][]string{"PENDING_USER": {"submit": {"applicant"}}})
+	agentRule := mustProps(t, map[string]map[string][]string{"PENDING_USER": {"submit": {"agent"}}})
 	authz := func(phase types.ExecutionPhase, props json.RawMessage) types.ExtensionConfig {
 		return types.ExtensionConfig{ID: ExtAuthz, Phase: phase, Properties: props}
 	}
-	trader := taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Trader"}, OwnedRoles: ownedFn(map[string]bool{"trader": true}, nil, new(int))}
+	applicant := taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Applicant"}, OwnedRoles: ownedFn(map[string]bool{"applicant": true}, nil, new(int))}
 
 	tests := []struct {
 		name       string
 		extensions []types.ExtensionConfig
 		want       bool
+		wantErr    error
 	}{
-		{"an authz extension that allows the caller", []types.ExtensionConfig{authz(types.PhasePreResume, traderRule)}, true},
+		{name: "an authz extension that allows the caller", extensions: []types.ExtensionConfig{authz(types.PhasePreResume, applicantRule)}, want: true},
 		// Core runs them all, so every one must allow the caller.
-		{"one of two authz extensions refuses", []types.ExtensionConfig{authz(types.PhasePreResume, traderRule), authz(types.PhasePreResume, chaRule)}, false},
-		{"one that refuses", []types.ExtensionConfig{authz(types.PhasePreResume, chaRule)}, false},
-		// None of these checks who submits, so the task manager refuses the step.
-		{"an authz extension after the step resumes", []types.ExtensionConfig{authz(types.PhasePostResume, traderRule)}, false},
-		{"another extension", []types.ExtensionConfig{{ID: "audit", Phase: types.PhasePreResume, Properties: traderRule}}, false},
-		{"no extensions", nil, false},
+		{name: "one of two authz extensions refuses", extensions: []types.ExtensionConfig{authz(types.PhasePreResume, applicantRule), authz(types.PhasePreResume, agentRule)}},
+		{name: "one that refuses", extensions: []types.ExtensionConfig{authz(types.PhasePreResume, agentRule)}},
+		// None of these checks who submits, so the task manager refuses the step as not guarded.
+		{name: "an authz extension after the step resumes", extensions: []types.ExtensionConfig{authz(types.PhasePostResume, applicantRule)}, wantErr: orchestrator.ErrStepNotGuarded},
+		{name: "another extension", extensions: []types.ExtensionConfig{{ID: "audit", Phase: types.PhasePreResume, Properties: applicantRule}}, wantErr: orchestrator.ErrStepNotGuarded},
+		{name: "no extensions", wantErr: orchestrator.ErrStepNotGuarded},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			record := &store.TaskRecord{TaskID: "t1", CaseID: "c1", State: "PENDING_USER"}
-			got, err := NewExtension(testCatalog()).MayActOnStep(context.Background(), record, trader, types.StepTemplate{Extensions: tc.extensions})
-			if err != nil {
-				t.Fatalf("MayActOnStep: %v", err)
+			got, err := NewExtension(testCatalog()).MayActOnStep(context.Background(), record, applicant, types.StepTemplate{ID: "x", Extensions: tc.extensions})
+			if !errors.Is(err, tc.wantErr) || (tc.wantErr == nil && err != nil) {
+				t.Fatalf("MayActOnStep err = %v, want %v", err, tc.wantErr)
 			}
 			if got != tc.want {
 				t.Errorf("MayActOnStep = %v, want %v", got, tc.want)
@@ -341,8 +343,8 @@ func TestExtension_MayActOnStep(t *testing.T) {
 
 	t.Run("a failure to decide", func(t *testing.T) {
 		record := &store.TaskRecord{TaskID: "t1", CaseID: "c1", State: "PENDING_USER"}
-		failing := taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Trader"}, OwnedRoles: ownedFn(nil, context.DeadlineExceeded, new(int))}
-		step := types.StepTemplate{Extensions: []types.ExtensionConfig{authz(types.PhasePreResume, traderRule)}}
+		failing := taskauthz.Input{Kind: taskauthz.KindUser, Roles: []string{"Applicant"}, OwnedRoles: ownedFn(nil, context.DeadlineExceeded, new(int))}
+		step := types.StepTemplate{Extensions: []types.ExtensionConfig{authz(types.PhasePreResume, applicantRule)}}
 		if _, err := NewExtension(testCatalog()).MayActOnStep(context.Background(), record, failing, step); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("err = %v, want the ownership lookup's", err)
 		}

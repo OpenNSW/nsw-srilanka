@@ -10,7 +10,7 @@ import (
 
 	"github.com/OpenNSW/core/artifact/adapter/types"
 	"github.com/OpenNSW/core/httputil"
-	nswaudit "github.com/OpenNSW/core/platform/audit"
+	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/taskauthz"
 	"github.com/OpenNSW/core/taskflow/orchestrator"
 	"github.com/OpenNSW/core/taskflow/renderer/zoneview"
@@ -32,7 +32,7 @@ type UserService interface {
 	GetDisplayName(ctx context.Context, userID string) (string, error)
 }
 
-// taskResponse is the task view served by GET /api/v1/tasks/{id}: core's zone view
+// taskResponse is the task view HandleGetTask serves: core's zone view
 // and, where the task can be claimed, who holds its claim, as seen by the caller.
 type taskResponse struct {
 	zoneview.ZoneView
@@ -105,7 +105,7 @@ type TaskClaimer interface {
 // caller takes it over, for example when the holder is away. Claiming a task you
 // already hold succeeds.
 //
-//	POST /api/v1/tasks/{id}/claim
+// It reads the {id} path value: the task.
 //
 // 204 on success: the task view changes with the claim, so the caller refetches it.
 // 404 when the task can't be claimed. 409 when the task is completed, or
@@ -158,7 +158,7 @@ type takeover struct {
 // HandleReleaseTask releases the calling user's claim on a task. Releasing a task
 // nobody holds succeeds. Nobody releases another user's claim: they take it over.
 //
-//	POST /api/v1/tasks/{id}/release
+// It reads the {id} path value: the task.
 //
 // 204 on success. 403 when another user holds the claim. 404 when the task can't be
 // claimed.
@@ -324,5 +324,5 @@ func (h *HTTPHandler) auditClaim(ctx context.Context, taskID, op string, tk *tak
 	if failure != "" {
 		metadata["error"] = failure
 	}
-	h.auditEvent(ctx, nswaudit.TaskEvent(nswaudit.ActionUpdate, taskID, failure != "", metadata))
+	h.auditEvent(ctx, audit.TaskEvent(audit.ActionUpdate, taskID, failure != "", metadata))
 }

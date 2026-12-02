@@ -22,18 +22,18 @@ func TestService_GetEngineStatus(t *testing.T) {
 	require.NoError(t, svc.RegisterWorkflowManager(mockWM))
 
 	ctx := context.Background()
-	consignmentID := uuid.NewString()
+	flowID := uuid.NewString()
 	now := time.Now()
 
 	instance := &workflow.WorkflowInstance{
-		ID:                consignmentID,
+		ID:                flowID,
 		Status:            workflow.StatusRunning,
 		WorkflowVariables: map[string]any{"declared_value": float64(1000)},
 		NodeInfo: map[string]*workflow.NodeInfo{
 			"node-b": {ID: "node-b", Type: workflow.NodeTypeTask, Status: workflow.NodeStatusRunning, CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second)},
 			"node-a": {
 				ID: "node-a", Type: workflow.NodeTypeSplitTask, Status: workflow.NodeStatusCompleted, CreatedAt: now, UpdatedAt: now,
-				ChildWorkflowIDs: []string{consignmentID + "--node-a--branch-1", consignmentID + "--node-a--branch-2"},
+				ChildWorkflowIDs: []string{flowID + "--node-a--branch-1", flowID + "--node-a--branch-2"},
 			},
 			"node-c": {ID: "node-c", Type: workflow.NodeTypeTask, Status: workflow.NodeStatusNotStarted, CreatedAt: now.Add(2 * time.Second), UpdatedAt: now.Add(2 * time.Second)},
 		},
@@ -42,11 +42,11 @@ func TestService_GetEngineStatus(t *testing.T) {
 			{ID: "e1", SourceID: "node-a", TargetID: "node-b", Condition: "declared_value > 500"},
 		},
 	}
-	mockWM.On("GetStatus", ctx, consignmentID).Return(instance, nil)
+	mockWM.On("GetStatus", ctx, flowID).Return(instance, nil)
 
-	result, err := svc.GetEngineStatus(ctx, consignmentID)
+	result, err := svc.GetEngineStatus(ctx, flowID)
 	require.NoError(t, err)
-	assert.Equal(t, consignmentID, result.WorkflowID)
+	assert.Equal(t, flowID, result.WorkflowID)
 	assert.Equal(t, "RUNNING", result.Status)
 	assert.Equal(t, []string{"workflow started"}, result.AuditTrail)
 	assert.Equal(t, map[string]any{"declared_value": float64(1000)}, result.GlobalVariables)
@@ -55,7 +55,7 @@ func TestService_GetEngineStatus(t *testing.T) {
 	// Sorted by CreatedAt: node-a (earlier) before node-b.
 	assert.Equal(t, "node-a", result.Nodes[0].ID)
 	assert.Equal(t, "COMPLETED", result.Nodes[0].Status)
-	assert.Equal(t, []string{consignmentID + "--node-a--branch-1", consignmentID + "--node-a--branch-2"}, result.Nodes[0].ChildWorkflowIDs)
+	assert.Equal(t, []string{flowID + "--node-a--branch-1", flowID + "--node-a--branch-2"}, result.Nodes[0].ChildWorkflowIDs)
 	assert.Equal(t, "node-b", result.Nodes[1].ID)
 	assert.Equal(t, "RUNNING", result.Nodes[1].Status)
 	assert.Empty(t, result.Nodes[1].ChildWorkflowIDs)
@@ -74,11 +74,11 @@ func TestService_GetEngineStatus_ParkContext(t *testing.T) {
 	require.NoError(t, svc.RegisterWorkflowManager(mockWM))
 
 	ctx := context.Background()
-	consignmentID := uuid.NewString()
+	flowID := uuid.NewString()
 	now := time.Now()
 
 	instance := &workflow.WorkflowInstance{
-		ID:     consignmentID,
+		ID:     flowID,
 		Status: workflow.StatusRunning,
 		NodeInfo: map[string]*workflow.NodeInfo{
 			"review": {
@@ -91,9 +91,9 @@ func TestService_GetEngineStatus_ParkContext(t *testing.T) {
 			"intake": {ID: "intake:uuid-2", Type: workflow.NodeTypeTask, Status: workflow.NodeStatusCompleted, CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second)},
 		},
 	}
-	mockWM.On("GetStatus", ctx, consignmentID).Return(instance, nil)
+	mockWM.On("GetStatus", ctx, flowID).Return(instance, nil)
 
-	result, err := svc.GetEngineStatus(ctx, consignmentID)
+	result, err := svc.GetEngineStatus(ctx, flowID)
 	require.NoError(t, err)
 	require.Len(t, result.Nodes, 2)
 
@@ -116,10 +116,10 @@ func TestService_GetEngineStatus_NotFound(t *testing.T) {
 	require.NoError(t, svc.RegisterWorkflowManager(mockWM))
 
 	ctx := context.Background()
-	consignmentID := uuid.NewString()
-	mockWM.On("GetStatus", ctx, consignmentID).Return((*workflow.WorkflowInstance)(nil), fmt.Errorf("%w: workflow not found", workflow.ErrWorkflowNotFound))
+	flowID := uuid.NewString()
+	mockWM.On("GetStatus", ctx, flowID).Return((*workflow.WorkflowInstance)(nil), fmt.Errorf("%w: workflow not found", workflow.ErrWorkflowNotFound))
 
-	_, err := svc.GetEngineStatus(ctx, consignmentID)
+	_, err := svc.GetEngineStatus(ctx, flowID)
 	assert.ErrorIs(t, err, ErrEngineWorkflowNotFound)
 	mockWM.AssertExpectations(t)
 }
@@ -133,7 +133,7 @@ func TestService_GetEngineStatus_NoWorkflowManager(t *testing.T) {
 
 // A TASK node's TaskWorkflowID is filled in from the task store, keyed off
 // workflow.VarCaseID rather than the queried workflow ID itself — this matters when
-// GetEngineStatus is called on a nested child branch, not just the consignment root.
+// GetEngineStatus is called on a nested child branch, not just the flow itself.
 func TestService_GetEngineStatus_AttachesTaskWorkflowID(t *testing.T) {
 	mockWM := new(MockWM)
 	mockTaskStore := new(MockTaskStore)
@@ -229,7 +229,7 @@ func TestService_ResolveAdminIntervention_RoutesByStepID(t *testing.T) {
 	require.NoError(t, svc.RegisterWorkflowManager(mockWM))
 
 	ctx := context.Background()
-	workflowID := "consignment-1"
+	workflowID := "flow-1"
 	stepID := "6aad0417-9a6d-4407-9509-2e51d8fcae99"
 
 	instance := &workflow.WorkflowInstance{
@@ -263,7 +263,7 @@ func TestService_ResolveAdminIntervention_StaleStepID(t *testing.T) {
 	require.NoError(t, svc.RegisterWorkflowManager(mockWM))
 
 	ctx := context.Background()
-	workflowID := "consignment-1"
+	workflowID := "flow-1"
 	mockWM.On("GetStatus", ctx, workflowID).Return(&workflow.WorkflowInstance{
 		ID:     workflowID,
 		Status: workflow.StatusRunning,
@@ -335,7 +335,7 @@ func TestService_ResolveAdminIntervention_UnknownStepID(t *testing.T) {
 	require.NoError(t, svc.RegisterWorkflowManager(mockWM))
 
 	ctx := context.Background()
-	workflowID := "consignment-1"
+	workflowID := "flow-1"
 	instance := &workflow.WorkflowInstance{
 		ID:     workflowID,
 		Status: workflow.StatusRunning,
@@ -360,7 +360,7 @@ func TestService_ResolveAdminIntervention_NodeNotAwaitingAdmin(t *testing.T) {
 	require.NoError(t, svc.RegisterWorkflowManager(mockWM))
 
 	ctx := context.Background()
-	workflowID := "consignment-1"
+	workflowID := "flow-1"
 	instance := &workflow.WorkflowInstance{
 		ID:     workflowID,
 		Status: workflow.StatusRunning,
@@ -385,7 +385,7 @@ func TestService_ResolveAdminIntervention_GatewayCompleteUnsupported(t *testing.
 	require.NoError(t, svc.RegisterWorkflowManager(mockWM))
 
 	ctx := context.Background()
-	workflowID := "consignment-1"
+	workflowID := "flow-1"
 	instance := &workflow.WorkflowInstance{
 		ID:     workflowID,
 		Status: workflow.StatusRunning,

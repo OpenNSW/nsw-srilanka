@@ -9,7 +9,6 @@ import (
 
 	"github.com/OpenNSW/core/artifact"
 	"github.com/OpenNSW/core/taskflow/store"
-	"gorm.io/gorm"
 
 	"github.com/OpenNSW/nsw-srilanka/internal/caseflow"
 	"github.com/OpenNSW/nsw-srilanka/internal/tasks"
@@ -32,16 +31,16 @@ type CaseRow struct {
 	UpdatedAt string `json:"updatedAt"`
 }
 
-// CaseNodeTemplate carries a task's display name and type, in the shape the trader/CHA
-// and officer-facing views already use.
+// CaseNodeTemplate carries a task's display name and type, in the shape the applicant-
+// and officer-facing case views use.
 type CaseNodeTemplate struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
 }
 
 // CaseNode is one task of any flow on a case, for the admin view: the task store's own
-// state, not a mode's business-facing label (see consignment.WorkflowNodeState and
-// agency.toNode), since this is a diagnostic view, not the trader's or officer's own.
+// state, not the label a service's own case view gives it (see agency.toNode), since this
+// is a diagnostic view, not the applicant's or officer's own.
 type CaseNode struct {
 	ID                   string           `json:"id"`
 	CreatedAt            string           `json:"createdAt"`
@@ -50,37 +49,36 @@ type CaseNode struct {
 	State                string           `json:"state"`
 }
 
-// CaseDetail is the response of GET /api/v1/admin/cases/{id}: any case — a consignment's
-// or an agency case's, addressed by the one ID space they share — every task on it
-// whatever its read roles, and its flows by workflow ID, which an admin opens on the
-// workflow routes above.
+// CaseDetail is the response of Handler.HandleGetCase: any case, whichever service
+// opened it, since every case shares the one ID space — every task on it
+// whatever its read roles, and its flows by workflow ID, which an admin opens with
+// Handler.HandleGetWorkflowEngineStatus.
 type CaseDetail struct {
 	CaseRow
 	WorkflowNodes []CaseNode      `json:"workflowNodes"`
 	Flows         []caseflow.View `json:"flows"`
 }
 
-// CaseService builds the admin's view of a case: the same `cases` row, task store, and
-// caseflow that both a consignment and an agency case run on, addressed by the one ID
-// space they share (a consignment's ID is its case's ID — see internal/consignment's
-// cases JOIN). Mode-specific code — TNSW's trader/CHA company names on its own
-// consignment view, an agency's ownership check on its own officer-facing case view —
-// stays in internal/consignment and internal/agency; this is the part the admin
-// consignment view and the admin case view need identically, so there is only one of it.
+// CaseService builds the admin's view of a case: the `cases` row, task store, and
+// caseflow that every case runs on, whichever service opened it. A service that keeps its
+// own record of a case gives that record the case's ID, so one ID addresses both. What a
+// service shows on its own case view, and the ownership check it makes there, stays with
+// that service; this is the part every admin view of a case needs identically, so there is
+// only one of it.
 type CaseService struct {
-	db        *gorm.DB
+	db        *sql.DB
 	taskStore TaskStore
 	flows     FlowLister
 	artifacts *artifact.Set
 }
 
-// NewCaseService creates a CaseService on the app's shared *gorm.DB.
-func NewCaseService(db *gorm.DB, taskStore TaskStore, flows FlowLister, artifacts *artifact.Set) *CaseService {
+// NewCaseService creates a CaseService on the app's shared *sql.DB.
+func NewCaseService(db *sql.DB, taskStore TaskStore, flows FlowLister, artifacts *artifact.Set) *CaseService {
 	return &CaseService{db: db, taskStore: taskStore, flows: flows, artifacts: artifacts}
 }
 
 // GetCaseDetail returns id's case, with no ownership check: any caller holding the admin
-// scope may fetch any case, TNSW's or an agency's.
+// scope may fetch any case, whichever service opened it.
 func (s *CaseService) GetCaseDetail(ctx context.Context, id string) (*CaseDetail, error) {
 	row, err := s.getCaseRow(ctx, id)
 	if err != nil {
@@ -128,14 +126,14 @@ func (s *CaseService) getCaseRow(ctx context.Context, id string) (CaseRow, error
 		CreatedAt time.Time
 		UpdatedAt time.Time
 	}
-	result := s.db.WithContext(ctx).Raw(
-		`SELECT id, name, state, created_at, updated_at FROM cases WHERE id = ?`, id,
-	).Scan(&r)
-	if result.Error != nil {
-		return CaseRow{}, result.Error
-	}
-	if result.RowsAffected == 0 {
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, name, state, created_at, updated_at FROM cases WHERE id = $1`, id,
+	).Scan(&r.ID, &r.Name, &r.State, &r.CreatedAt, &r.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
 		return CaseRow{}, ErrCaseNotFound
+	}
+	if err != nil {
+		return CaseRow{}, err
 	}
 	return CaseRow{
 		ID:        r.ID,

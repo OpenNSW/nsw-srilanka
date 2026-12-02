@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/OpenNSW/nsw-srilanka/internal/tasks/tasktypes"
+	"github.com/OpenNSW/core/platform/tasktypes"
 )
 
 // stubPaymentService stands in for the payment service; registering never calls it.
@@ -33,7 +33,6 @@ func TestRegisterTaskTypes_InstallsTheGenericTaskTypes(t *testing.T) {
 		tasktypes.TaskTypeValueWriter,
 		tasktypes.TaskTypeExternalReview,
 		tasktypes.TaskTypePayment,
-		tasktypes.TaskTypeAPICall,
 		tasktypes.TaskTypeAuthAPICall,
 	} {
 		_, ok := reg.Get(taskType)

@@ -113,7 +113,7 @@ func fetchConsignmentArgs(id string) []driver.Value {
 func expectCreateConsignment(sqlMock sqlmock.Sqlmock) {
 	sqlMock.ExpectBegin()
 	sqlMock.ExpectExec(`(?i)INSERT INTO "consignments"`).WillReturnResult(sqlmock.NewResult(1, 1))
-	sqlMock.ExpectExec(`(?i)INSERT INTO "case_parties" .* ON CONFLICT \("case_id","role"\) DO UPDATE`).WillReturnResult(sqlmock.NewResult(1, 1))
+	sqlMock.ExpectExec(`INSERT INTO case_parties .* ON CONFLICT \(case_id, role\) DO UPDATE`).WillReturnResult(sqlmock.NewResult(1, 1))
 	sqlMock.ExpectExec(`UPDATE cases SET created_by = \$1 WHERE id = \$2`).WillReturnResult(sqlmock.NewResult(0, 1))
 	sqlMock.ExpectCommit()
 }

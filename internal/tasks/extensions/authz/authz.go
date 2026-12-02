@@ -1,15 +1,15 @@
-// Package authz provides nsw-srilanka's task-step authorization extension: a
+// Package authz provides the task-step authorization extension: a
 // PRE_RESUME policy gate that decides whether the caller may run a command on a
 // task at its current state.
 //
-// It is a pure evaluator. Layer 1 (internal/tasks/authzgate) resolves the
+// It is a pure evaluator. Layer 1 (the authzgate package) resolves the
 // caller's identity and attaches it — together with a lazy ownership resolver —
 // to the request context as a taskauthz.Input; this extension only matches that
 // against the per-task policy and the catalog it is handed at construction. It
 // reads no configuration file, resolves ownership only when a user rule actually
 // needs it, and never touches domain services directly.
 //
-// Reads are guarded separately, by internal/tasks/readauthz — core has no read
+// Reads are guarded separately, by the readauthz package — core has no read
 // hook, so only the write path can be an extension. Both share the principal
 // types and the eligibility rule in core/platform/taskauthz.
 package authz
@@ -22,6 +22,7 @@ import (
 
 	"github.com/OpenNSW/core/artifact/adapter/types"
 	"github.com/OpenNSW/core/platform/taskauthz"
+	"github.com/OpenNSW/core/taskflow/orchestrator"
 	"github.com/OpenNSW/core/taskflow/store"
 )
 
@@ -111,8 +112,9 @@ func (e *Extension) MayAct(ctx context.Context, record *store.TaskRecord, in tas
 // MayActOnStep reports whether in, the caller, may act on record's active step,
 // whose template is step: whether every PRE_RESUME authz extension on it lets
 // the caller run some command in the task's current state, as core runs them
-// all before a submission. A step with none is one no one may act on, as the
-// task manager refuses it (core's WithRequiredPreResumeExtensions).
+// all before a submission. A step with none is one no one may act on: it
+// returns orchestrator.ErrStepNotGuarded, the error the task manager refuses it
+// with (core's WithRequiredPreResumeExtensions).
 func (e *Extension) MayActOnStep(ctx context.Context, record *store.TaskRecord, in taskauthz.Input, step types.StepTemplate) (bool, error) {
 	declared := false
 	for _, ext := range step.Extensions {
@@ -124,7 +126,10 @@ func (e *Extension) MayActOnStep(ctx context.Context, record *store.TaskRecord, 
 			return false, err
 		}
 	}
-	return declared, nil
+	if !declared {
+		return false, fmt.Errorf("%w: step template %q", orchestrator.ErrStepNotGuarded, step.ID)
+	}
+	return true, nil
 }
 
 func parseRules(record *store.TaskRecord, properties json.RawMessage) (rules, error) {
@@ -162,7 +167,7 @@ func authorizeSystem(allowed []string) error {
 }
 
 // authorizeUser allows the call iff the caller may act as some allowed name —
-// they hold its token role and their company owns the task's case in
+// they hold its token role and their organization owns the task's case in
 // that role. Because a write is one yes/no decision, any single match suffices;
 // the read path, which selects content rather than deciding, instead resolves a
 // single acting role.
@@ -184,7 +189,7 @@ func (e *Extension) authorizeUser(ctx context.Context, record *store.TaskRecord,
 	if eligible.Any(allowed) {
 		return nil
 	}
-	return fmt.Errorf("%w: caller's company does not own this task in the required role", ErrForbidden)
+	return fmt.Errorf("%w: caller's organization does not own this task in the required role", ErrForbidden)
 }
 
 // authorizeClient allows the call iff some allowed name is a catalog client whose

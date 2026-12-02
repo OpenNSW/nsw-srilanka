@@ -1,4 +1,4 @@
-// Package notify provides nsw-srilanka's task-completion notification extension:
+// Package notify provides the task-completion notification extension:
 // a send-only side-effect that dispatches an email or SMS through the core
 // notification.Manager when a workflow step completes.
 package notify
@@ -22,7 +22,7 @@ type sender interface {
 }
 
 // templateLoader fetches a notification template document (JSON) by id;
-// satisfied by bootstrap's registryTemplateProvider.
+// satisfied by the composition root's template provider.
 type templateLoader interface {
 	GetTemplate(ctx context.Context, id string) ([]byte, error)
 }

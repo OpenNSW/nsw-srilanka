@@ -1,14 +1,15 @@
-// Package authzgate is Layer 1 of task-step authorization: an HTTP middleware for
-// the task-write routes that reads the caller's identity and attaches an
-// authz.Input — including a lazy case-ownership resolver — to the request
-// context for the PRE_RESUME authz extension to evaluate.
+// Package authzgate is Layer 1 of task authorization: an HTTP middleware for the
+// task routes that reads the caller's identity and attaches a taskauthz.Input,
+// including a lazy case-ownership resolver, to the request context. Reading,
+// claiming and releasing a task authorize against it through readauthz, and
+// completing a step or saving a draft through the PRE_RESUME authz extension.
 //
 // It resolves the principal eagerly (cheap) but defers ownership to a resolver
-// the extension invokes only when a user rule matches by role, so clients,
+// that is invoked only when a user rule matches by role, so clients,
 // role-mismatches, and non-authz tasks incur no ownership lookup. A user owns a
-// task's case in every role their OU holds on it (case_parties): in TNSW the OUs of
-// the trader and CHA companies; in an agency, the agency's own OU. It depends only
-// on a narrow interface (bootstrap injects the concrete repository), so the task
+// task's case in every role their OU holds on it (case_parties): the OU of each
+// organization that is a party to the case. It depends only on a narrow
+// interface (the composition root injects the concrete repository), so the task
 // HTTP surface, the authz policy evaluator, and the case-party domain each stay
 // unaware of one another.
 package authzgate
@@ -23,16 +24,15 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/internal/caseparty"
 )
 
-// CaseRoles reports the logical roles any of parties holds on a case — in TNSW, the
-// consignment whose ID is the task's case ID. A case that does not exist, or that none
-// of parties is on, yields an empty map, not an error. *caseparty.Repository satisfies
-// it.
+// CaseRoles reports the logical roles any of parties holds on case caseID, the case a
+// task belongs to. A case that does not exist, or that none of parties is on,
+// yields an empty map, not an error. *caseparty.Repository satisfies it.
 type CaseRoles interface {
 	RolesOf(ctx context.Context, caseID string, parties ...caseparty.Ref) (map[string]bool, error)
 }
 
-// Middleware attaches the authz.Input (principal facts + a lazy ownership
-// resolver) for task-write requests.
+// Middleware attaches the taskauthz.Input (principal facts + a lazy ownership
+// resolver) to task requests.
 type Middleware struct {
 	roles CaseRoles
 }
@@ -45,7 +45,7 @@ func NewMiddleware(roles CaseRoles) (*Middleware, error) {
 	return &Middleware{roles: roles}, nil
 }
 
-// Handler wraps next (the task-write handler), attaching the authz Input.
+// Handler wraps next (a task handler), attaching the taskauthz.Input.
 func (m *Middleware) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if in, ok := m.resolve(r.Context()); ok {
@@ -55,8 +55,9 @@ func (m *Middleware) Handler(next http.Handler) http.Handler {
 	})
 }
 
-// resolve builds the authz.Input from the request's auth context. ok is false for
-// an unauthenticated request — no Input is attached and the extension denies 401.
+// resolve builds the taskauthz.Input from the request's auth context. ok is false
+// for an unauthenticated request: no Input is attached, and the task handlers
+// answer 401.
 func (m *Middleware) resolve(ctx context.Context) (taskauthz.Input, bool) {
 	p, ok := authn.FromContext(ctx)
 	if !ok {
@@ -77,9 +78,9 @@ func (m *Middleware) resolve(ctx context.Context) (taskauthz.Input, bool) {
 	}
 }
 
-// ownedRolesFor returns a resolver bound to the caller's OU handle. The extension
-// invokes it (with the task's case id) only when a user rule matches by
-// role; that is the only point at which the DB is touched.
+// ownedRolesFor returns a resolver bound to the caller's OU handle. readauthz or
+// the authz extension invokes it (with the task's case id) only when a user rule
+// matches by role; that is the only point at which the DB is touched.
 func (m *Middleware) ownedRolesFor(ouHandle string) taskauthz.OwnedRolesFunc {
 	return func(ctx context.Context, caseID string) (map[string]bool, error) {
 		// No task, so no case to own; no OU, so no party to hold a role on it.

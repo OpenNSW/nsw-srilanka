@@ -25,11 +25,14 @@ import (
 	nswauthn "github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/core/platform/catalog"
 	"github.com/OpenNSW/core/platform/payloadschema"
+	nswpayment "github.com/OpenNSW/core/platform/payment"
+	platformrenderer "github.com/OpenNSW/core/platform/renderer"
 	nswstorage "github.com/OpenNSW/core/platform/storage"
 	"github.com/OpenNSW/core/platform/storage/fileaccess"
 	"github.com/OpenNSW/core/platform/storage/filetoken"
 	"github.com/OpenNSW/core/platform/systemlog"
 	"github.com/OpenNSW/core/platform/taskauthz"
+	"github.com/OpenNSW/core/platform/tasktypes"
 	"github.com/OpenNSW/core/refid"
 	"github.com/OpenNSW/core/remote"
 	sharedaudit "github.com/OpenNSW/core/shared/audit"
@@ -55,7 +58,6 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/internal/caseparty"
 	"github.com/OpenNSW/nsw-srilanka/internal/consignment"
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
-	nswpayment "github.com/OpenNSW/nsw-srilanka/internal/payment"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
@@ -68,7 +70,6 @@ import (
 	taskplugins "github.com/OpenNSW/nsw-srilanka/internal/tasks/plugins"
 	taskrenderer "github.com/OpenNSW/nsw-srilanka/internal/tasks/renderer"
 	"github.com/OpenNSW/nsw-srilanka/internal/tasks/systemcaller"
-	"github.com/OpenNSW/nsw-srilanka/internal/tasks/tasktypes"
 	"github.com/OpenNSW/nsw-srilanka/internal/telemetry"
 	"github.com/OpenNSW/nsw-srilanka/internal/trade"
 	"github.com/OpenNSW/nsw-srilanka/internal/version"
@@ -393,8 +394,9 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// in TNSW and in an agency alike.
 	workflowAdmin := workflowadmin.NewHandler(
 		workflowadmin.NewService(parentRunner, task.Runner, tm, task.Store),
-		workflowadmin.NewCaseService(db, task.Store, flowService, artifacts),
+		workflowadmin.NewCaseService(sqlDB, task.Store, flowService, artifacts),
 		auditor,
+		cfg.Server.MaxRequestBytes,
 	)
 
 	// -------------------------------------------------------------------
@@ -472,12 +474,12 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// The storage service behind this handler is built in Stage 2 — task
 	// plugins that attach uploaded files to an outbound call read through the
 	// service, so it has to exist before the task stack (Stage 4).
-	fileHandler := nswstorage.NewFileHandler(storageStack.Service, fileAccess,
-		nswstorage.WithUploads(storageStack.Uploads), nswstorage.WithMachineUploads(storageStack.MachineUploads))
+	fileHandler := newFileHandler(storageStack, fileAccess, auditor)
 	// The catalog is Layer 2 of task authorization on the read path: HandleGetTask
 	// decides access from the role-tied ownership of the task's consignment.
-	taskFiles := tasks.NewFileBinding(fileAccess, stepNamespace(artifacts), tasks.RenderConfigs(artifacts))
+	taskFiles := taskFileBinding(cfg.Storage, fileAccess, artifacts)
 	canAct := stepCanAct(artifacts, taskauthzext.NewExtension(taskCatalog(globalCatalog)))
+	logRequestLimit(cfg.Server)
 	taskHandler := tasks.NewHTTPHandler(tm, task.Store, task.Assembler, taskCatalog(globalCatalog), taskFiles, canAct, userDisplayNames{svc: userProfileService}, auditor, cfg.Server.MaxRequestBytes)
 	// A task's template decides who may read it and whether it can be claimed.
 	taskHandler.TaskTemplateOf = tasks.TaskTemplates(artifacts)
@@ -487,7 +489,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// extension and the read evaluator to consume. A user owns a task in every role
 	// their OU holds on the task's case (case_parties): in TNSW the OUs of the
 	// consignment's trader and CHA companies; in an agency, the agency's own OU.
-	taskAuthzGate, err := authzgate.NewMiddleware(caseparty.NewRepository(db))
+	taskAuthzGate, err := authzgate.NewMiddleware(caseparty.NewRepository(sqlDB))
 	if err != nil {
 		_ = stopParentRunner()
 		_ = stopTask()
@@ -594,7 +596,14 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// Mode-specific routes: TNSW's consignment, company, payment and webhook
 	// routes, or the agency's inject and case routes. The shared routes above serve both.
 	if agencyMode {
-		mountAgency(mux, db, artifacts, flowService, cfg.Flows.Clients, task.Store, globalCatalog, withAuth, withScope)
+		if err := mountAgency(mux, sqlDB, artifacts, flowService, cfg.Flows.Clients, task.Store, globalCatalog, cfg.Server.MaxRequestBytes, withAuth, withScope); err != nil {
+			_ = stopParentRunner()
+			_ = stopTask()
+			temporalClient.Close()
+			_ = authnManager.Close()
+			_ = database.Close(db)
+			return nil, err
+		}
 	} else {
 		mountTNSW(mux, tnswHandlers{
 			consignment: consignmentRouter,
@@ -661,6 +670,16 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		Server: server,
 		close:  closeFn,
 	}, nil
+}
+
+// logRequestLimit warns when server.maxRequestBytes is above
+// config.RecommendedMaxRequestBytes: the API reads JSON request bodies up to it, and a
+// task submission is held in memory at several times its size.
+func logRequestLimit(cfg config.ServerConfig) {
+	if cfg.RequestLimitAboveRecommended() {
+		slog.Warn("server.maxRequestBytes is above the recommended limit; each task submission can take several times that much memory",
+			"maxRequestBytes", cfg.MaxRequestBytes, "recommended", config.RecommendedMaxRequestBytes)
+	}
 }
 
 func newHTTPServer(cfg config.ServerConfig, handler http.Handler) *http.Server {
@@ -998,7 +1017,6 @@ func registerTaskTypes(reg *plugins.Registry, mgr *remote.Manager, paymentServic
 		{tasktypes.TaskTypeValueWriter, tasktypes.NewValueWriterPlugin()},
 		{tasktypes.TaskTypeExternalReview, tasktypes.NewExternalReviewPlugin(mgr, fileTokens, cases)},
 		{tasktypes.TaskTypePayment, tasktypes.NewPaymentPlugin(paymentService)},
-		{tasktypes.TaskTypeAPICall, plugins.NewAPICallPlugin(plugins.DefaultHTTPDispatcher)},
 		{tasktypes.TaskTypeAuthAPICall, tasktypes.NewAPICallPlugin(mgr)},
 	}
 
@@ -1025,11 +1043,11 @@ func registerFlowPlugins(reg *plugins.Registry, db *gorm.DB, companyService comp
 		taskType string
 		plugin   plugins.TaskPlugin
 	}{
-		{"HSCODE_SPLIT_BUILDER", trade.NewGenericExecutorPlugin(trade.HscodeSplitBuilderFunc)},
-		{taskplugins.TaskTypeCDNSplitBuilder, trade.NewGenericExecutorPlugin(taskplugins.CDNSplitBuilderFunc)},
-		{taskplugins.TaskTypeSLPAContainerSplitBuilder, trade.NewGenericExecutorPlugin(taskplugins.SLPAContainerSplitBuilderFunc)},
-		{taskplugins.TaskTypeSLPAConsolidationResolve, trade.NewGenericExecutorPlugin(taskplugins.SLPAConsolidationResolveFunc)},
-		{taskplugins.TaskTypeCDNResultsCollector, trade.NewGenericExecutorPlugin(taskplugins.CDNResultsCollectorFunc)},
+		{"HSCODE_SPLIT_BUILDER", plugins.NewComputePlugin(trade.HscodeSplitBuilderFunc)},
+		{taskplugins.TaskTypeCDNSplitBuilder, plugins.NewComputePlugin(taskplugins.CDNSplitBuilderFunc)},
+		{taskplugins.TaskTypeSLPAContainerSplitBuilder, plugins.NewComputePlugin(taskplugins.SLPAContainerSplitBuilderFunc)},
+		{taskplugins.TaskTypeSLPAConsolidationResolve, plugins.NewComputePlugin(taskplugins.SLPAConsolidationResolveFunc)},
+		{taskplugins.TaskTypeCDNResultsCollector, plugins.NewComputePlugin(taskplugins.CDNResultsCollectorFunc)},
 		{"CHA_PERSIST_WRITER", trade.NewCHAPersistPlugin(db, companyService)},
 		{tasktypes.TaskTypeRefIDGenerator, tasktypes.NewRefIDGeneratorPlugin(refIDs)},
 		{tasktypes.TaskTypeHTMLDocumentGenerator, tasktypes.NewHTMLDocumentGeneratorPlugin(htmlTemplates, files, staticData)},
@@ -1097,7 +1115,7 @@ func initTask(
 	}
 
 	// Construct UI projectors and the renderer/zoneview assembler
-	projectors := append(uiprojector.DefaultProjectors(), taskrenderer.NewPaymentProjector(), taskrenderer.NewSLPAConsolidationProjector(), taskrenderer.NewSLPASundryProjector())
+	projectors := append(uiprojector.DefaultProjectors(), platformrenderer.NewPaymentProjector(), taskrenderer.NewSLPAConsolidationProjector(), taskrenderer.NewSLPASundryProjector())
 	uiAssembler, err := uiprojector.NewAssembler(registryTemplateProvider{artifacts: artifacts}, projectors)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to build ui assembler: %w", err)
