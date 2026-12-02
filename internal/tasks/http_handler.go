@@ -238,7 +238,7 @@ func (h *HTTPHandler) HandleCompleteTaskStep(w http.ResponseWriter, r *http.Requ
 
 	record, err := h.admitSubmitter(r.Context(), taskID, stepID)
 	if err != nil {
-		h.writeCompletion(w, r, err, nil, "taskId", taskID, "stepId", stepID)
+		h.writeCompletion(w, r, err, nil, FileDiff{}, "taskId", taskID, "stepId", stepID)
 		return
 	}
 	payload, digest, ok := h.decodeSubmission(w, r, "taskId", taskID, "stepId", stepID)
@@ -248,11 +248,11 @@ func (h *HTTPHandler) HandleCompleteTaskStep(w http.ResponseWriter, r *http.Requ
 	// Read before the call: core may strip system keys from the payload.
 	command, _ := payload[orchestrator.CommandVar].(string)
 	attrs := []any{"taskId", taskID, "stepId", stepID, "command", command}
-	err = h.resolveFiles(r.Context(), record, payload)
+	files, err := h.resolveFiles(r.Context(), record, payload)
 	if err == nil {
 		err = h.Manager.CompleteTaskStep(r.Context(), taskID, stepID, payload)
 	}
-	h.writeCompletion(w, r, err, digest, attrs...)
+	h.writeCompletion(w, r, err, digest, files, attrs...)
 }
 
 // HandleCompleteTaskStepByToken advances a task by completing the step an external
@@ -283,7 +283,7 @@ func (h *HTTPHandler) HandleCompleteTaskStepByToken(w http.ResponseWriter, r *ht
 
 	record, err := h.admitSubmitter(r.Context(), taskID, stepID)
 	if err != nil {
-		h.writeCompletion(w, r, err, nil, "taskId", taskID, "stepId", stepID)
+		h.writeCompletion(w, r, err, nil, FileDiff{}, "taskId", taskID, "stepId", stepID)
 		return
 	}
 	payload, digest, ok := h.decodeSubmission(w, r, "taskId", taskID, "stepId", stepID)
@@ -293,11 +293,11 @@ func (h *HTTPHandler) HandleCompleteTaskStepByToken(w http.ResponseWriter, r *ht
 	// Read before the call: core may strip system keys from the payload.
 	command, _ := payload[orchestrator.CommandVar].(string)
 	attrs := []any{"taskId", taskID, "stepId", stepID, "command", command}
-	err = h.resolveFiles(r.Context(), record, payload)
+	files, err := h.resolveFiles(r.Context(), record, payload)
 	if err == nil {
 		err = h.Manager.CompleteTaskStepByToken(r.Context(), token, payload)
 	}
-	h.writeCompletion(w, r, err, digest, attrs...)
+	h.writeCompletion(w, r, err, digest, files, attrs...)
 }
 
 // HandleSaveDraft stores a draft of a step without completing it. It is the
@@ -328,7 +328,7 @@ func (h *HTTPHandler) HandleSaveDraft(w http.ResponseWriter, r *http.Request) {
 	attrs := []any{"taskId", taskID, "stepId", stepID, "draft", true}
 	record, err := h.admitSubmitter(r.Context(), taskID, stepID)
 	if err != nil {
-		h.writeCompletion(w, r, err, nil, attrs...)
+		h.writeCompletion(w, r, err, nil, FileDiff{}, attrs...)
 		return
 	}
 	req, ok := h.decodeEnvelope(w, r, attrs...)
@@ -345,13 +345,13 @@ func (h *HTTPHandler) HandleSaveDraft(w http.ResponseWriter, r *http.Request) {
 	if payload == nil {
 		payload = make(map[string]any)
 	}
-	err = h.resolveFiles(r.Context(), record, payload)
+	files, err := h.resolveFiles(r.Context(), record, payload)
 	if err == nil {
 		// Marked as a draft save so the payload schema extension knows a draft by the
 		// route it came through, not by the command core sets for it.
 		err = h.Manager.SaveDraft(payloadschema.WithDraft(r.Context()), taskID, stepID, payload)
 	}
-	h.writeCompletion(w, r, err, req.digest, attrs...)
+	h.writeCompletion(w, r, err, req.digest, files, attrs...)
 }
 
 // decodeSubmission reads the {command, payload} envelope both completion routes take
@@ -478,34 +478,45 @@ func (h *HTTPHandler) admitSubmitter(ctx context.Context, taskID, stepID string)
 }
 
 // resolveFiles replaces the file references in a submission for record's active
-// step with the stored values they stand for, so only those are stored. record
-// is the task admitSubmitter admitted. A file the caller cannot submit is
-// returned for writeCompletion to answer.
-func (h *HTTPHandler) resolveFiles(ctx context.Context, record store.TaskRecord, payload map[string]any) error {
+// step with the stored values they stand for, so only those are stored, and
+// returns the stored values added and removed relative to what the step last
+// stored. record is the task admitSubmitter admitted. A file the caller cannot
+// submit is returned for writeCompletion to answer.
+func (h *HTTPHandler) resolveFiles(ctx context.Context, record store.TaskRecord, payload map[string]any) (FileDiff, error) {
 	p, _ := authn.FromContext(ctx)
-	err := h.Files.FromCaller(ctx, record, payload, p)
+	diff, err := h.Files.FromCaller(ctx, record, payload, p)
 	switch {
 	case err == nil:
-		return nil
+		return diff, nil
 	case errors.Is(err, fileaccess.ErrInvalid),
 		errors.Is(err, fileaccess.ErrNotYours),
 		errors.Is(err, fileaccess.ErrScope),
 		errors.Is(err, fileaccess.ErrExpired),
 		errors.Is(err, filefields.ErrShape):
-		return err
+		return FileDiff{}, err
 	default:
-		return fmt.Errorf("%w: %w", errFileResolveFailed, err)
+		return FileDiff{}, fmt.Errorf("%w: %w", errFileResolveFailed, err)
 	}
 }
 
 // writeCompletion answers a completion attempt or a draft save: 204 when the workflow accepted the
 // step, otherwise the error mapped to its status. digest is the envelope's size and
-// SHA-256 for category=audit only. logAttrs name the step for system slog and audit metadata.
-func (h *HTTPHandler) writeCompletion(w http.ResponseWriter, r *http.Request, err error, digest any, logAttrs ...any) {
+// SHA-256 for category=audit only. files is added to the audit record only on success
+// and never enters the system log. logAttrs name the step for system slog and audit metadata.
+func (h *HTTPHandler) writeCompletion(w http.ResponseWriter, r *http.Request, err error, digest any, files FileDiff, logAttrs ...any) {
 	ctx := r.Context()
 	taskID := attrString(logAttrs, "taskId")
 	finish := func(status int, failure bool, code string) {
-		h.auditTaskUpdate(ctx, taskID, failure, taskAuditMeta(status, code, logAttrs...), digest)
+		meta := taskAuditMeta(status, code, logAttrs...)
+		if !failure {
+			if len(files.Added) > 0 {
+				meta["filesAdded"] = files.Added
+			}
+			if len(files.Removed) > 0 {
+				meta["filesRemoved"] = files.Removed
+			}
+		}
+		h.auditTaskUpdate(ctx, taskID, failure, meta, digest)
 	}
 	if h.writeResolveFailure(w, r, err, taskID, attrString(logAttrs, "stepId"), finish) {
 		return
