@@ -5,10 +5,11 @@ a task at its current state. It is the enforcement point behind both task-write
 handlers, `HandleCompleteTaskStep` and `HandleCompleteTaskStepByToken`:
 both complete a step through core's `CompleteTaskStep`, which runs this extension.
 
-Every step a caller completes or drafts must declare it. The task manager is built
-with core's `WithRequiredPreResumeExtensions("authz")`, so a step whose template has no
-`authz` extension is refused to everyone (`ErrStepNotGuarded`, answered with `403`)
-rather than open to anyone. Nothing turns that off.
+A host makes every step a caller completes or drafts declare it by building the task
+manager with core's `WithRequiredPreResumeExtensions("authz")`. A step whose template
+then has no `authz` extension is refused to everyone (`ErrStepNotGuarded`, answered
+with `403`) rather than open to anyone. Without that option, such a step runs no
+authorization check.
 
 It is a **pure evaluator**: the API layer (the `authzgate` middleware) resolves the
 caller's identity and their ownership of the task's case and attaches an
@@ -37,8 +38,8 @@ with no rule is rejected):
 
 ## Catalog
 
-The logical names resolve through the global catalog, the `catalog` section of
-the server config: `roles` maps a name to an IdP token role, `clients` maps a name to an
+The logical names resolve through the global catalog, the catalog the host loads
+(`core/platform/catalog`): `roles` maps a name to an IdP token role, `clients` maps a name to an
 OAuth2 client id.
 
 ```yaml
