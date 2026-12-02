@@ -58,7 +58,7 @@ func NewCaseHandler(repo CaseRepository, tasks TaskLister, artifacts *artifact.S
 	return &CaseHandler{repo: repo, tasks: tasks, artifacts: artifacts, tokenRoles: tokenRoles}
 }
 
-// CaseSummary is one row of GET /api/v1/cases.
+// CaseSummary is one row of the page HandleListCases returns.
 type CaseSummary struct {
 	ID        string `json:"id"`
 	Name      string `json:"name,omitempty"`
@@ -67,7 +67,7 @@ type CaseSummary struct {
 	UpdatedAt string `json:"updatedAt"`
 }
 
-// CaseDetail is the response of GET /api/v1/cases/{id}.
+// CaseDetail is the response of HandleGetCase.
 type CaseDetail struct {
 	CaseSummary
 	WorkflowNodes []WorkflowNode `json:"workflowNodes"`
@@ -92,7 +92,7 @@ type WorkflowNodeTemplate struct {
 	Type        string `json:"type"`
 }
 
-// HandleListCases handles GET /api/v1/cases: the cases the officer's OU owns in a role
+// HandleListCases returns a page of the cases the officer's OU owns in a role
 // their token holds (case_parties), as the task gate decides who may open their tasks.
 func (h *CaseHandler) HandleListCases(w http.ResponseWriter, r *http.Request) {
 	owner, ok := h.requireCatalogRole(w, r)
@@ -118,7 +118,7 @@ func (h *CaseHandler) HandleListCases(w http.ResponseWriter, r *http.Request) {
 	httputil.JSON(w, http.StatusOK, pagination.NewPageResult(items, total, offset, limit))
 }
 
-// HandleGetCase handles GET /api/v1/cases/{id}: the case, if the officer's OU owns it
+// HandleGetCase returns the case its {id} path value names, if the officer's OU owns it
 // (otherwise 404, as for a case that does not exist), plus the tasks of every flow on it
 // that the officer may read. A task is listed when its task template's read.roles name a
 // catalog role the officer holds; one listing none is not.
