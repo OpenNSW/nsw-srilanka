@@ -1,10 +1,11 @@
-// Package authzgate is Layer 1 of task-step authorization: an HTTP middleware for
-// the task-write routes that reads the caller's identity and attaches an
-// authz.Input — including a lazy case-ownership resolver — to the request
-// context for the PRE_RESUME authz extension to evaluate.
+// Package authzgate is Layer 1 of task authorization: an HTTP middleware for the
+// task routes that reads the caller's identity and attaches a taskauthz.Input,
+// including a lazy case-ownership resolver, to the request context. Reading and
+// claiming a task authorize against it through readauthz, and completing a step
+// through the PRE_RESUME authz extension.
 //
 // It resolves the principal eagerly (cheap) but defers ownership to a resolver
-// the extension invokes only when a user rule matches by role, so clients,
+// that is invoked only when a user rule matches by role, so clients,
 // role-mismatches, and non-authz tasks incur no ownership lookup. A user owns a
 // task's case in every role their OU holds on it (case_parties): the OU of each
 // organization that is a party to the case. It depends only on a narrow
@@ -30,8 +31,8 @@ type CaseRoles interface {
 	RolesOf(ctx context.Context, caseID string, parties ...caseparty.Ref) (map[string]bool, error)
 }
 
-// Middleware attaches the authz.Input (principal facts + a lazy ownership
-// resolver) for task-write requests.
+// Middleware attaches the taskauthz.Input (principal facts + a lazy ownership
+// resolver) to task requests.
 type Middleware struct {
 	roles CaseRoles
 }
@@ -44,7 +45,7 @@ func NewMiddleware(roles CaseRoles) (*Middleware, error) {
 	return &Middleware{roles: roles}, nil
 }
 
-// Handler wraps next (the task-write handler), attaching the authz Input.
+// Handler wraps next (a task handler), attaching the taskauthz.Input.
 func (m *Middleware) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if in, ok := m.resolve(r.Context()); ok {

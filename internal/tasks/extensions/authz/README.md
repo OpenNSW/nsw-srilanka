@@ -10,7 +10,7 @@ with core's `WithRequiredPreResumeExtensions("authz")`, so a step whose template
 `authz` extension is refused to everyone (`ErrStepNotGuarded`, answered with `403`)
 rather than open to anyone. Nothing turns that off.
 
-It is a **pure evaluator**: the API layer (a task-write middleware) resolves the
+It is a **pure evaluator**: the API layer (the `authzgate` middleware) resolves the
 caller's identity and their ownership of the task's case and attaches an
 `Input` to the request context. This extension only matches that `Input` against
 the per-task policy and the global catalog — it never touches the case or
