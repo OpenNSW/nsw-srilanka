@@ -599,6 +599,8 @@ ouId: 01a13912-d209-78da-9de0-dd544935e1ae
 members:
   - id: 9a75f441-306b-4e16-980b-54231b8fde04
     type: user
+  - id: 01a13912-da21-790f-aa3e-bffd81d41da0
+    type: user
 ---
 # File: Payment_Confirming_Officers.yaml
 resource_type: group
@@ -608,6 +610,8 @@ description: CDA Payment Confirming Officers group
 ouId: 01a13912-d209-78da-9de0-dd544935e1ae
 members:
   - id: 545b5e50-a4bd-4efd-98fa-145c6df881c5
+    type: user
+  - id: 01a13912-da21-790f-aa3e-bffd81d41da0
     type: user
 ---
 # File: Technical_Support_Officers.yaml
@@ -619,6 +623,8 @@ ouId: 01a13912-d209-78da-9de0-dd544935e1ae
 members:
   - id: bf161c88-1a5f-449d-8f8a-ca61ccbdae5f
     type: user
+  - id: 01a13912-da21-790f-aa3e-bffd81d41da0
+    type: user
 ---
 # File: Quality_Certificate_Authorizing_Officers.yaml
 resource_type: group
@@ -628,6 +634,8 @@ description: CDA Quality Certificate Authorizing Officers group
 ouId: 01a13912-d209-78da-9de0-dd544935e1ae
 members:
   - id: ac949d91-56ba-4de6-9cec-0662d4fdc099
+    type: user
+  - id: 01a13912-da21-790f-aa3e-bffd81d41da0
     type: user
 ---
 # File: Processing_Division_Senior_Officers.yaml
@@ -639,6 +647,8 @@ ouId: 01a13912-d209-78da-9de0-dd544935e1ae
 members:
   - id: dcab7c4b-fc7f-49ca-9649-c13bf9c7a83a
     type: user
+  - id: 01a13912-da21-790f-aa3e-bffd81d41da0
+    type: user
 ---
 # File: Marketing_Division_Senior_Officers.yaml
 resource_type: group
@@ -648,6 +658,8 @@ description: CDA Marketing Division Senior Officers group
 ouId: 01a13912-d209-78da-9de0-dd544935e1ae
 members:
   - id: 2dac9a8e-ca87-4e99-82f6-8a3580d20a23
+    type: user
+  - id: 01a13912-da21-790f-aa3e-bffd81d41da0
     type: user
 ---
 # File: ASYCUDA_Green_Check_Officers.yaml
@@ -659,6 +671,8 @@ ouId: 01a13912-d209-78da-9de0-dd544935e1ae
 members:
   - id: 4ebb6a81-6563-42c9-a53e-9f4dd0b0d889
     type: user
+  - id: 01a13912-da21-790f-aa3e-bffd81d41da0
+    type: user
 ---
 # File: Quality_Certificate_Authorizing_Officers_In_Lieu.yaml
 resource_type: group
@@ -668,6 +682,8 @@ description: CDA Quality Certificate Authorizing Officers (In Lieu) group
 ouId: 01a13912-d209-78da-9de0-dd544935e1ae
 members:
   - id: c0243f76-433a-4ec5-8487-1f8edc10d2d7
+    type: user
+  - id: 01a13912-da21-790f-aa3e-bffd81d41da0
     type: user
 ---
 # File: Application_Reviewing_Officers_In_Lieu.yaml
@@ -679,6 +695,8 @@ ouId: 01a13912-d209-78da-9de0-dd544935e1ae
 members:
   - id: e573b30a-1fd2-46ce-a63c-c2a9ac52f00a
     type: user
+  - id: 01a13912-da21-790f-aa3e-bffd81d41da0
+    type: user
 ---
 # File: ASYCUDA_Green_Check_Officers_In_Lieu.yaml
 resource_type: group
@@ -688,4 +706,6 @@ description: CDA ASYCUDA Green Check Officers (In Lieu) group
 ouId: 01a13912-d209-78da-9de0-dd544935e1ae
 members:
   - id: 986c7ae2-4e4d-4d3d-8af9-cbca037ef6b9
+    type: user
+  - id: 01a13912-da21-790f-aa3e-bffd81d41da0
     type: user
