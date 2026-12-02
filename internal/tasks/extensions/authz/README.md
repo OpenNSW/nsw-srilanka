@@ -1,9 +1,9 @@
 # Task-step authorization extension
 
 A `PRE_RESUME` task extension that decides whether the caller may run a command on
-a task at its current state. It is the enforcement point behind both task-write
-handlers, `HandleCompleteTaskStep` and `HandleCompleteTaskStepByToken`:
-both complete a step through core's `CompleteTaskStep`, which runs this extension.
+a task at its current state. It is the enforcement point behind the task-write
+handlers, `HandleCompleteTaskStep`, `HandleCompleteTaskStepByToken` and
+`HandleSaveDraft`: each goes through core's task manager, which runs this extension.
 
 A host makes every step a caller completes or drafts declare it by building the task
 manager with core's `WithRequiredPreResumeExtensions("authz")`. A step whose template
@@ -91,8 +91,9 @@ a client, and the catalog can't define `system`, so neither can match it.
 `MayAct` asks the same rules whether the caller may run **any** command on the
 task in its current state, without running one. `MayActOnStep` asks it of every
 `PRE_RESUME` `authz` extension on the active step's template, all of which must
-allow it, as core runs them all. A step with none is one no reader may act on,
-since the task manager refuses it (see above).
+allow it, as core runs them all. A step with none is one no reader may act on:
+`MayActOnStep` answers `ErrStepNotGuarded` for it, whether or not the host makes
+the task manager refuse it (see above).
 
 `HandleGetTask` uses `MayActOnStep` to decide whether the reader's file
 references can be submitted back: a reader who may act gets `read` and `submit`,

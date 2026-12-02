@@ -43,9 +43,10 @@ provider for is logged as failed.
 
 \* `body`/`subject`/`html_body` may come from `template_id` instead of inline.
 
-**`phase`:** use `POST_RESUME` — sends in the background, a failure is logged but
-never blocks the workflow. (`PRE_RESUME` sends before the step finishes and a
-failure stops the step; use only if the message is required for completion.)
+**`phase`:** use `POST_RESUME`, which sends in the background. In either phase a
+template or send that fails is logged and never stops the step; only invalid
+`properties` do. (`PRE_RESUME` sends before the step finishes, so the step waits
+on the send.)
 
 ## Recipient
 

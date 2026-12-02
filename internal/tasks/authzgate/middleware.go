@@ -1,8 +1,8 @@
 // Package authzgate is Layer 1 of task authorization: an HTTP middleware for the
 // task routes that reads the caller's identity and attaches a taskauthz.Input,
-// including a lazy case-ownership resolver, to the request context. Reading and
-// claiming a task authorize against it through readauthz, and completing a step
-// through the PRE_RESUME authz extension.
+// including a lazy case-ownership resolver, to the request context. Reading,
+// claiming and releasing a task authorize against it through readauthz, and
+// completing a step or saving a draft through the PRE_RESUME authz extension.
 //
 // It resolves the principal eagerly (cheap) but defers ownership to a resolver
 // that is invoked only when a user rule matches by role, so clients,
@@ -55,8 +55,9 @@ func (m *Middleware) Handler(next http.Handler) http.Handler {
 	})
 }
 
-// resolve builds the authz.Input from the request's auth context. ok is false for
-// an unauthenticated request — no Input is attached and the extension denies 401.
+// resolve builds the taskauthz.Input from the request's auth context. ok is false
+// for an unauthenticated request: no Input is attached, and the task handlers
+// answer 401.
 func (m *Middleware) resolve(ctx context.Context) (taskauthz.Input, bool) {
 	p, ok := authn.FromContext(ctx)
 	if !ok {
@@ -77,9 +78,9 @@ func (m *Middleware) resolve(ctx context.Context) (taskauthz.Input, bool) {
 	}
 }
 
-// ownedRolesFor returns a resolver bound to the caller's OU handle. The extension
-// invokes it (with the task's case id) only when a user rule matches by
-// role; that is the only point at which the DB is touched.
+// ownedRolesFor returns a resolver bound to the caller's OU handle. readauthz or
+// the authz extension invokes it (with the task's case id) only when a user rule
+// matches by role; that is the only point at which the DB is touched.
 func (m *Middleware) ownedRolesFor(ouHandle string) taskauthz.OwnedRolesFunc {
 	return func(ctx context.Context, caseID string) (map[string]bool, error) {
 		// No task, so no case to own; no OU, so no party to hold a role on it.
