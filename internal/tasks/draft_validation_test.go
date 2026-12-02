@@ -16,6 +16,7 @@ import (
 	"github.com/OpenNSW/core/platform/payloadschema"
 	"github.com/OpenNSW/core/taskflow/extensions"
 	"github.com/OpenNSW/core/taskflow/orchestrator"
+	"github.com/OpenNSW/core/taskflow/plugins"
 	"github.com/OpenNSW/core/taskflow/store"
 	workflow "github.com/OpenNSW/core/workflow"
 	"github.com/stretchr/testify/assert"
@@ -103,7 +104,8 @@ func (w *resumedWorkflow) CompleteActivation(context.Context, string, string, st
 // draftValidationFixture is a task on a step whose template enables drafts and
 // the payload schema extension, over a form that requires "name" and shows
 // "reference" read-only. The step holds the reference R-1. The handler runs
-// core's task manager with the extension registered as the app registers it.
+// core's task manager with the step's USER_INPUT plugin and the extension
+// registered as the app registers them.
 func draftValidationFixture(t *testing.T) (*HTTPHandler, *memTaskStore, *resumedWorkflow) {
 	t.Helper()
 	set, err := artifact.LoadSet(context.Background(), testutil.MemLoader{
@@ -142,9 +144,11 @@ func draftValidationFixture(t *testing.T) (*HTTPHandler, *memTaskStore, *resumed
 		TaskID: testTaskID, TaskWorkflowID: "task-wf", ActiveStepID: "step-1", ActiveTaskTemplateID: "form-step", ManifestVersion: 1,
 		Seq: 4, State: "PENDING_USER", Data: map[string]any{"form": map[string]any{"reference": "R-1"}},
 	}}
+	pluginReg := plugins.NewRegistry()
+	require.NoError(t, pluginReg.Register("USER_INPUT", plugins.NewUserInputPlugin()))
 	wf := &resumedWorkflow{}
 	h := &HTTPHandler{
-		Manager:         orchestrator.NewTaskManager(db, set, nil, extReg, wf, nil, nil),
+		Manager:         orchestrator.NewTaskManager(db, set, pluginReg, extReg, wf, nil, nil),
 		Store:           db,
 		Files:           NewFileBinding(newFakeFileRefs(), nil, fixedRenderConfig(`{}`)),
 		CanAct:          mayAct,
