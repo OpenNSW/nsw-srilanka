@@ -40,6 +40,7 @@ import (
 	"github.com/OpenNSW/core/platform/tasks/extensions/notify"
 	"github.com/OpenNSW/core/platform/tasks/systemcaller"
 	"github.com/OpenNSW/core/platform/tasktypes"
+	"github.com/OpenNSW/core/platform/workflowadmin"
 	"github.com/OpenNSW/core/refid"
 	"github.com/OpenNSW/core/remote"
 	sharedaudit "github.com/OpenNSW/core/shared/audit"
@@ -73,7 +74,6 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/internal/telemetry"
 	"github.com/OpenNSW/nsw-srilanka/internal/trade"
 	"github.com/OpenNSW/nsw-srilanka/internal/version"
-	"github.com/OpenNSW/nsw-srilanka/internal/workflowadmin"
 
 	"go.temporal.io/sdk/client"
 	"gorm.io/gorm"
