@@ -7,7 +7,7 @@
 // the extension invokes only when a user rule matches by role, so clients,
 // role-mismatches, and non-authz tasks incur no ownership lookup. A user owns a
 // task's case in every role their OU holds on it (case_parties): the OU of each
-// company or organization that is a party to the case. It depends only on a narrow
+// organization that is a party to the case. It depends only on a narrow
 // interface (the composition root injects the concrete repository), so the task
 // HTTP surface, the authz policy evaluator, and the case-party domain each stay
 // unaware of one another.

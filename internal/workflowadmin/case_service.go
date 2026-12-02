@@ -39,7 +39,7 @@ type CaseNodeTemplate struct {
 }
 
 // CaseNode is one task of any flow on a case, for the admin view: the task store's own
-// state, not the label a mode's own case view gives it (see agency.toNode), since this
+// state, not the label a service's own case view gives it (see agency.toNode), since this
 // is a diagnostic view, not the applicant's or officer's own.
 type CaseNode struct {
 	ID                   string           `json:"id"`
@@ -49,10 +49,10 @@ type CaseNode struct {
 	State                string           `json:"state"`
 }
 
-// CaseDetail is the response of Handler.HandleGetCase: any case, whichever mode
+// CaseDetail is the response of Handler.HandleGetCase: any case, whichever service
 // opened it, since every case shares the one ID space — every task on it
-// whatever its read roles, and its flows by workflow ID, which an admin opens on the
-// HandleGetWorkflowEngineStatus.
+// whatever its read roles, and its flows by workflow ID, which an admin opens with
+// Handler.HandleGetWorkflowEngineStatus.
 type CaseDetail struct {
 	CaseRow
 	WorkflowNodes []CaseNode      `json:"workflowNodes"`
@@ -60,11 +60,11 @@ type CaseDetail struct {
 }
 
 // CaseService builds the admin's view of a case: the `cases` row, task store, and
-// caseflow that every case runs on, whichever mode opened it. A mode that keeps its own
-// record of a case gives that record the case's ID, so one ID addresses both. What a mode
-// shows on its own case view, and the ownership check it makes there, stays with that
-// mode; this is the part every admin view of a case needs identically, so there is only
-// one of it.
+// caseflow that every case runs on, whichever service opened it. A service that keeps its
+// own record of a case gives that record the case's ID, so one ID addresses both. What a
+// service shows on its own case view, and the ownership check it makes there, stays with
+// that service; this is the part every admin view of a case needs identically, so there is
+// only one of it.
 type CaseService struct {
 	db        *sql.DB
 	taskStore TaskStore
@@ -78,7 +78,7 @@ func NewCaseService(db *sql.DB, taskStore TaskStore, flows FlowLister, artifacts
 }
 
 // GetCaseDetail returns id's case, with no ownership check: any caller holding the admin
-// scope may fetch any case, whichever mode opened it.
+// scope may fetch any case, whichever service opened it.
 func (s *CaseService) GetCaseDetail(ctx context.Context, id string) (*CaseDetail, error) {
 	row, err := s.getCaseRow(ctx, id)
 	if err != nil {

@@ -14,7 +14,7 @@ It is a **pure evaluator**: the API layer (a task-write middleware) resolves the
 caller's identity and their ownership of the task's case and attaches an
 `Input` to the request context. This extension only matches that `Input` against
 the per-task policy and the global catalog — it never touches the case or
-company services.
+organization services.
 
 ## Per-task config
 
@@ -79,7 +79,7 @@ a client, and the catalog can't define `system`, so neither can match it.
 ## Decision
 
 - **User** — allowed iff, for some allowed name, the caller holds that role **and**
-  their company owns the case in that role (ownership resolved by the API
+  their organization owns the case in that role (ownership resolved by the API
   layer, tied to the required role — holding the role is not enough).
 - **Client (M2M)** — allowed iff an allowed name maps to the caller's client id.
 - **System** — allowed iff `system` is an allowed name.

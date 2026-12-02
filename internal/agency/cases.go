@@ -34,8 +34,8 @@ type TaskLister interface {
 }
 
 // CaseHandler serves the officer-facing case list and detail. Responses use the JSON
-// field names of the applicant-facing case list and detail, so the portal's case detail
-// screen renders an agency case without changes.
+// field names of the applicant-facing case list and detail, so a client that renders those
+// renders an agency case without changes.
 type CaseHandler struct {
 	repo       CaseRepository
 	tasks      TaskLister
@@ -43,7 +43,7 @@ type CaseHandler struct {
 	tokenRoles map[string][]string // token role -> the catalog roles mapped to it
 }
 
-// NewCaseHandler creates a CaseHandler. roles is the agency catalog's Roles map, from
+// NewCaseHandler creates a CaseHandler. roles is the catalog's Roles map, from
 // catalog role to token role: an officer holding the token role of any of its entries may
 // use the case views, sees the cases their OU owns in those roles, and in each the tasks
 // whose read.roles list one of them.
@@ -194,7 +194,7 @@ func toSummary(c Case) CaseSummary {
 	return s
 }
 
-// toNode maps a task record to the node states the portal's action list groups by: a
+// toNode maps a task record to the node states a case's action list groups by: a
 // task in none of the states listed below is IN_PROGRESS. The agency keeps its own
 // mapping so it can label states for its officers. name is the node's title (see
 // tasks.Title).

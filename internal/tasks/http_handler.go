@@ -632,7 +632,7 @@ func taskAuditMeta(status int, errCode string, logAttrs ...any) map[string]any {
 // envelopeDigest returns the size and SHA-256 of v as encoding/json encodes it.
 // Nil when Audit is unset, so nothing is marshaled.
 //
-// TODO(#903): record the form values once audit has a destination with its own access rules.
+// TODO(OpenNSW/nsw-srilanka#903): record the form values once audit has a destination with its own access rules.
 func (h *HTTPHandler) envelopeDigest(v any) any {
 	if h.Audit == nil {
 		return nil
