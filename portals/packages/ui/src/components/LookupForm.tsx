@@ -85,14 +85,12 @@ export function LookupForm({ copy, onSearch, pending = false, status = 'idle', o
           </Button>
         </div>
 
-        <div aria-live="polite">
-          {status === 'notFound' && (
-            <Text as="p" size="2" color="red" role="alert" className="mt-2 flex items-center gap-1">
-              <ExclamationTriangleIcon />
-              {copy.notFound}
-            </Text>
-          )}
-        </div>
+        {status === 'notFound' && (
+          <Text as="p" size="2" color="red" role="alert" className="mt-2 flex items-center gap-1">
+            <ExclamationTriangleIcon />
+            {copy.notFound}
+          </Text>
+        )}
 
         <Text as="p" id={helperId} size="2" className="mt-2 text-foreground-muted">
           {copy.helper}

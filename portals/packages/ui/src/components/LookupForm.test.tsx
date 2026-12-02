@@ -85,7 +85,10 @@ describe('LookupForm', () => {
 
   it('shows a not-found message and marks the field invalid', () => {
     renderForm({ status: 'notFound' })
-    expect(screen.getByRole('alert').textContent).toContain('Thing not found.')
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain('Thing not found.')
+    // The alert is its own live region: no other wraps it, or it is announced twice.
+    expect(alert.parentElement?.closest('[aria-live]')).toBeNull()
     expect(input().getAttribute('aria-invalid')).toBe('true')
   })
 
