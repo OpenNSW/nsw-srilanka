@@ -30,6 +30,9 @@ const ta: Locale = {
       consignments: 'அனுப்புப்பொருள்',
       cases: 'விடயங்கள்',
       verifiedDocs: 'சரிபார்க்கப்பட்ட ஆவணங்கள்',
+      dashboard: 'கட்டுப்பாட்டுப் பலகை',
+      consignmentSearch: 'அனுப்புப்பொருள் தேடல்',
+      caseSearch: 'விடயத் தேடல்',
     },
     cases: {
       list: {
@@ -324,6 +327,8 @@ const ta: Locale = {
       copyNamed: 'பிரதி {{name}}',
       dateTimeAt: '{{date}} அன்று {{time}} மணிக்கு',
       poweredBy: '<1>Lanka Software Foundation</1> இன் <0>OpenNSW</0> ஆல் இயக்கப்படுகிறது',
+      search: 'தேடு',
+      searching: 'தேடுகிறது…',
       pagination: {
         total: 'மொத்தம்: {{count}}',
         page: 'பக்கம் {{totalPages}} இல் {{page}}',

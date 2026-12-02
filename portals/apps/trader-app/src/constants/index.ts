@@ -21,6 +21,9 @@ const ADMIN_CONSIGNMENTS_PATH = isAgencyMode ? '/admin/cases' : '/admin/consignm
 
 export const ROUTES = {
   HOME: '/',
+  // The admin dashboard and its search tab: the same paths in TNSW and an agency.
+  ADMIN: '/admin',
+  ADMIN_SEARCH: '/admin/search',
   CONSIGNMENTS: CONSIGNMENTS_PATH,
   CONSIGNMENT_DETAIL: (id: string) => `${CONSIGNMENTS_PATH}/${id}`,
   TASK_FORM: (consignmentId: string, taskId: string) => `${CONSIGNMENTS_PATH}/${consignmentId}/tasks/${taskId}`,
