@@ -101,6 +101,64 @@ func TestRegistryStaticData_Title(t *testing.T) {
 	}
 }
 
+// registryStaticData.Offers takes a row's const, from the static data the
+// field's params name, as the manifest version on the context lists it.
+func TestRegistryStaticData_Offers(t *testing.T) {
+	set, err := artifact.LoadSet(context.Background(), testutil.MemLoader{
+		"ports_1.json": []byte(`{"data":[{"const":"LKCMB","title":"COLOMBO"}]}`),
+		"ports_2.json": []byte(`{"data":[{"const":"LKGAL","title":"GALLE"}]}`),
+		"notitle.json": []byte(`{"data":[{"const":"LKCMB"}]}`),
+		"manifest_v1.json": []byte(`{"artifacts":[
+			{"id":"ports","kind":"static_data","version":"1","path":"ports_1.json"},
+			{"id":"notitle","kind":"static_data","version":"1","path":"notitle.json"}]}`),
+		"manifest_v2.json": []byte(`{"artifacts":[
+			{"id":"ports","kind":"static_data","version":"2","path":"ports_2.json"}]}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := registryStaticData{artifacts: set}
+	at := func(version int) context.Context { return artifact.WithManifestVersion(context.Background(), version) }
+	ports := map[string]any{"id": "ports"}
+
+	for name, tc := range map[string]struct {
+		ctx   context.Context
+		value string
+		want  bool
+	}{
+		"a row's const":                     {at(1), "LKCMB", true},
+		"a row's title":                     {at(1), "COLOMBO", false},
+		"the rows of the context's version": {at(2), "LKGAL", true},
+		"a row only another version has":    {at(2), "LKCMB", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, err := s.Offers(tc.ctx, ports, tc.value); err != nil || got != tc.want {
+				t.Fatalf("got %v, %v; want %v, nil", got, err, tc.want)
+			}
+		})
+	}
+
+	for name, tc := range map[string]struct {
+		ctx     context.Context
+		params  map[string]any
+		wantErr error
+	}{
+		"an id the manifest doesn't list":    {at(2), map[string]any{"id": "notitle"}, artifact.ErrNotFound},
+		"a row without a title":              {at(1), map[string]any{"id": "notitle"}, artifact.ErrInvalid},
+		"an unpublished manifest version":    {at(3), ports, artifact.ErrUnknownManifestVersion},
+		"no manifest version on the context": {context.Background(), ports, nil},
+		"params that name no static data":    {at(1), nil, nil},
+		"a static data id that isn't text":   {at(1), map[string]any{"id": 5}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := s.Offers(tc.ctx, tc.params, "LKCMB")
+			if err == nil || (tc.wantErr != nil && !errors.Is(err, tc.wantErr)) {
+				t.Fatalf("err = %v; want an error matching %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 // initArtifacts makes the highest manifest current unless a pin names another, and loads
 // a source with only manifest.json (an artifacts repository checkout) as version 1.
 func TestInitArtifacts(t *testing.T) {
