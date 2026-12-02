@@ -24,7 +24,7 @@ const (
 	errFlowIDConflicts = "flowId is already started with different details"
 )
 
-// ClientStartRequest is the body of POST /api/v1/internal/cases/{caseId}/flows.
+// ClientStartRequest is the body HandleStart reads.
 type ClientStartRequest struct {
 	// WorkflowID is the workflow definition the flow runs, as flows.clients lists it.
 	WorkflowID string `json:"workflowId"`
@@ -141,7 +141,7 @@ func NewClientHandler(flows *Service, list ClientFlows, clients map[string]strin
 	return h, nil
 }
 
-// HandleStart handles POST /api/v1/internal/cases/{caseId}/flows. Response: Flow.
+// HandleStart starts a flow on the case its {caseId} path value names. Response: Flow.
 //
 // A flow the caller may not start answers 404, as one that does not exist would, so a
 // caller can't learn which flows are listed for others; the reason is logged.

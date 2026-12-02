@@ -118,7 +118,7 @@ func NewHTTPHandler(
 // view they see. Where the task can be claimed, the response also says who
 // holds its claim.
 //
-//	GET /api/v1/tasks/{id}
+// It reads the {id} path value: the task.
 func (h *HTTPHandler) HandleGetTask(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	taskID := r.PathValue("id")
@@ -217,7 +217,7 @@ func (h *HTTPHandler) canAct(ctx context.Context, record store.TaskRecord, in ta
 // HandleCompleteTaskStep advances a task by completing one of its steps. It is the
 // portal's route.
 //
-//	POST /api/v1/tasks/{id}/steps/{stepId}
+// It reads the {id} and {stepId} path values: the task and its step.
 //
 // {stepId} is the step being completed: the step_id the task view reported. Core
 // completes only that step, so a submission for a step the task has since left is
@@ -258,7 +258,7 @@ func (h *HTTPHandler) HandleCompleteTaskStep(w http.ResponseWriter, r *http.Requ
 // HandleCompleteTaskStepByToken advances a task by completing the step an external
 // system was dispatched for. It is the route external reviewers call back on.
 //
-//	POST /api/v1/callbacks/{token}
+// It reads the {token} path value.
 //
 // {token} is the opaque callbackToken the dispatch carried (core's
 // plugins.CallbackToken). It names one step of one task, so a callback that arrives
@@ -303,7 +303,7 @@ func (h *HTTPHandler) HandleCompleteTaskStepByToken(w http.ResponseWriter, r *ht
 // HandleSaveDraft stores a draft of a step without completing it. It is the
 // portal's route for a form's "save as draft" action.
 //
-//	PUT /api/v1/tasks/{id}/steps/{stepId}/draft
+// It reads the {id} and {stepId} path values: the task and its step.
 //
 // The body is {"payload": {...}}, the same form object a submission carries. It
 // takes no command: core authorizes the draft as the command the step's template

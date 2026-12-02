@@ -49,10 +49,10 @@ func NewHandler(svc *Service, cases *CaseService, auditor audit.Auditor, maxRequ
 	return &Handler{svc: svc, cases: cases, audit: auditor, maxRequestBytes: maxRequestBytes}
 }
 
-// HandleGetCase handles GET /api/v1/admin/cases/{id}: any case, with no ownership
+// HandleGetCase returns the case its {id} path value names: any case, with no ownership
 // check, whichever mode opened it, since every case shares the one ID space.
 // Every task on it is listed whatever its read roles, and its flows by workflow ID, which
-// an admin opens on the routes above.
+// an admin opens with HandleGetWorkflowEngineStatus.
 //
 // Gated at the route on the admin read scope, the same scope as the engine-status routes.
 func (h *Handler) HandleGetCase(w http.ResponseWriter, r *http.Request) {
@@ -80,8 +80,8 @@ func (h *Handler) HandleGetCase(w http.ResponseWriter, r *http.Request) {
 	httputil.JSON(w, http.StatusOK, detail)
 }
 
-// HandleGetWorkflowEngineStatus handles GET /api/v1/admin/workflows/{id}/engine-status.
-// {id} is a workflow ID: one of a case's flows (see the flows of the
+// HandleGetWorkflowEngineStatus serves the engine status of the workflow its {id} path
+// value names. {id} is a workflow ID: one of a case's flows (see the flows of the
 // admin case view) or a child workflow of one (a node's child_workflow_ids).
 // Returns that workflow's raw engine state (per-node status straight from the workflow
 // manager, e.g. RUNNING/COMPLETED/AWAITING_ADMIN) — an ops/admin view distinct from the
@@ -95,10 +95,10 @@ func (h *Handler) HandleGetWorkflowEngineStatus(w http.ResponseWriter, r *http.R
 	h.handleEngineStatus(w, r, "engine-status", true, h.svc.GetEngineStatus)
 }
 
-// HandleGetTaskWorkflowEngineStatus handles GET /api/v1/admin/task/{id}/engine-status.
-// {id} is a task workflow's own workflow ID (see EngineNodeDTO.TaskWorkflowID, surfaced by
-// HandleGetWorkflowEngineStatus on the TASK node that spawned it) — a separate ID space and
-// workflow.Manager from the flow/child-workflow IDs HandleGetWorkflowEngineStatus
+// HandleGetTaskWorkflowEngineStatus serves the engine status of the task workflow its {id} path
+// value names. {id} is a task workflow's own workflow ID (see EngineNodeDTO.TaskWorkflowID,
+// surfaced by HandleGetWorkflowEngineStatus on the TASK node that spawned it) — a separate ID
+// space and workflow.Manager from the flow/child-workflow IDs HandleGetWorkflowEngineStatus
 // queries. Gated at the route on the admin read scope.
 func (h *Handler) HandleGetTaskWorkflowEngineStatus(w http.ResponseWriter, r *http.Request) {
 	h.handleEngineStatus(w, r, "task-workflow-engine-status", false, h.svc.GetTaskWorkflowEngineStatus)
@@ -158,8 +158,8 @@ type ResolveAdminInterventionRequest struct {
 	Reason               string         `json:"reason"`
 }
 
-// HandleResolveAdminIntervention handles POST /api/v1/admin/workflows/{id}/steps/{stepId}/resolve.
-// {id} is the ID of the workflow instance containing the node: one of a case's flows or a
+// HandleResolveAdminIntervention resolves the parked step its {id} and {stepId} path values
+// name. {id} is the ID of the workflow instance containing the node: one of a case's flows or a
 // child-branch workflow (a node's child_workflow_ids). {stepId}
 // is the parked node's step_id from that workflow's engine status: it names that one parking, so a
 // resolve sent after the node was resolved and parked again is rejected (409). A node inside a
@@ -171,8 +171,8 @@ func (h *Handler) HandleResolveAdminIntervention(w http.ResponseWriter, r *http.
 	h.handleResolveAdminIntervention(w, r, "admin-resolve", h.svc.ResolveAdminIntervention, h.auditFlowEvent)
 }
 
-// HandleResolveTaskWorkflowAdminIntervention handles
-// POST /api/v1/admin/task/{id}/steps/{stepId}/resolve. {id} is a task workflow's own workflow ID
+// HandleResolveTaskWorkflowAdminIntervention resolves the parked task workflow step its {id}
+// and {stepId} path values name. {id} is a task workflow's own workflow ID
 // (a TASK node's task_workflow_id) — a separate ID space and workflow.Manager from the
 // flow/child-workflow IDs HandleResolveAdminIntervention takes, the same split as the two
 // engine-status routes. Otherwise identical, and gated on the same scope.
@@ -270,7 +270,7 @@ type ForceParkRequest struct {
 	Reason string `json:"reason"`
 }
 
-// HandleForceParkTaskNode handles POST /api/v1/admin/workflows/{id}/steps/{stepId}/force-park.
+// HandleForceParkTaskNode force-parks the TASK node its {id} and {stepId} path values name.
 // {id} is the workflow instance containing the node, one of a case's flows or a
 // child-branch workflow, and {stepId} is the node's step_id from that workflow's engine status. The
 // node must be a TASK waiting on its task; the task is closed and the node moved to AWAITING_ADMIN
@@ -282,11 +282,11 @@ func (h *Handler) HandleForceParkTaskNode(w http.ResponseWriter, r *http.Request
 	h.handleForcePark(w, r, "admin-force-park", h.svc.ForceParkTaskNode, h.auditFlowEvent)
 }
 
-// HandleForceParkTaskWorkflowStep handles POST /api/v1/admin/task/{id}/steps/{stepId}/force-park.
-// {id} is a task workflow's own workflow ID (a TASK node's task_workflow_id) and {stepId} is one of
-// its steps. The step is moved to AWAITING_ADMIN and the task stays open (see
-// Service.ForceParkTaskWorkflowStep); the task workflow's resolve route applies after. Gated on the
-// same scope as HandleForceParkTaskNode.
+// HandleForceParkTaskWorkflowStep force-parks the task workflow step its {id} and {stepId} path
+// values name. {id} is a task workflow's own workflow ID (a TASK node's task_workflow_id) and
+// {stepId} is one of its steps. The step is moved to AWAITING_ADMIN and the task stays open
+// (see Service.ForceParkTaskWorkflowStep); the task workflow's resolve route applies after.
+// Gated on the same scope as HandleForceParkTaskNode.
 func (h *Handler) HandleForceParkTaskWorkflowStep(w http.ResponseWriter, r *http.Request) {
 	h.handleForcePark(w, r, "task-workflow-admin-force-park", h.svc.ForceParkTaskWorkflowStep, h.auditTaskWorkflowEvent)
 }

@@ -49,10 +49,10 @@ type CaseNode struct {
 	State                string           `json:"state"`
 }
 
-// CaseDetail is the response of GET /api/v1/admin/cases/{id}: any case, whichever mode
+// CaseDetail is the response of Handler.HandleGetCase: any case, whichever mode
 // opened it, since every case shares the one ID space — every task on it
 // whatever its read roles, and its flows by workflow ID, which an admin opens on the
-// workflow routes above.
+// HandleGetWorkflowEngineStatus.
 type CaseDetail struct {
 	CaseRow
 	WorkflowNodes []CaseNode      `json:"workflowNodes"`
