@@ -1,15 +1,35 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useAdminConsignment, useEngineStatus, useForcePark, useResolveAdminIntervention } from '@/features/admin/hooks'
+import {
+  useAdminConsignment,
+  useAdminConsignmentLookup,
+  useDashboardAttention,
+  useDashboardSummary,
+  useEngineStatus,
+  useForcePark,
+  useResolveAdminIntervention,
+} from '@/features/admin/hooks'
 import {
   forceParkNode,
   getCaseForAdmin,
   getConsignmentForAdmin,
+  getDashboardAttention,
+  getDashboardSummary,
   getTaskWorkflowEngineStatus,
   getWorkflowEngineStatus,
   resolveAdminIntervention,
 } from '@/features/admin/service'
-import type { AdminConsignmentDetail, EngineStatus } from '@/features/admin/types'
+import type {
+  AdminConsignmentDetail,
+  DashboardAttentionPage,
+  DashboardSummary,
+  EngineStatus,
+} from '@/features/admin/types'
+
+// config.js sets this in the app; @/constants reads it as it loads.
+vi.hoisted(() => {
+  window.__APP_CONFIG__ = { API_BASE_URL: 'http://api.test' }
+})
 
 vi.mock('@/features/admin/service', () => ({
   getConsignmentForAdmin: vi.fn(),
@@ -18,6 +38,8 @@ vi.mock('@/features/admin/service', () => ({
   getTaskWorkflowEngineStatus: vi.fn(),
   forceParkNode: vi.fn(),
   resolveAdminIntervention: vi.fn(),
+  getDashboardSummary: vi.fn(),
+  getDashboardAttention: vi.fn(),
 }))
 
 const mockGetConsignment = vi.mocked(getConsignmentForAdmin)
@@ -215,5 +237,205 @@ describe('admin actions', () => {
     await act(() => result.current.mutate('wf-1', 'step-1', request, 'workflow'))
     expect(mockResolve).toHaveBeenCalledWith('wf-1', 'step-1', request, 'workflow')
     expect(result.current.isPending).toBe(false)
+  })
+})
+
+describe('useAdminConsignmentLookup', () => {
+  afterEach(() => {
+    vi.clearAllMocks()
+  })
+
+  // A lookup the test settles itself, with the signal it was given.
+  function deferredLookup() {
+    let resolve!: (value: AdminConsignmentDetail | null) => void
+    let reject!: (error: Error) => void
+    mockGetConsignment.mockReturnValueOnce(
+      new Promise((res, rej) => {
+        resolve = res
+        reject = rej
+      }),
+    )
+    const signal = () => mockGetConsignment.mock.calls.at(-1)![1]!
+    return { resolve, reject, signal }
+  }
+
+  it('looks the consignment up through the admin endpoint and reports it found', async () => {
+    mockGetConsignment.mockResolvedValue(makeConsignment('c-1'))
+    const onFound = vi.fn()
+    const { result } = renderHook(() => useAdminConsignmentLookup(onFound))
+
+    act(() => result.current.search('c-1'))
+    await waitFor(() => expect(onFound).toHaveBeenCalledWith(makeConsignment('c-1')))
+    expect(mockGetConsignment).toHaveBeenCalledWith('c-1', expect.any(AbortSignal))
+    expect(mockGetCase).not.toHaveBeenCalled()
+    expect(result.current.status).toBe('idle')
+  })
+
+  it('reports notFound when there is no such consignment', async () => {
+    mockGetConsignment.mockResolvedValue(null)
+    const onFound = vi.fn()
+    const { result } = renderHook(() => useAdminConsignmentLookup(onFound))
+
+    act(() => result.current.search('missing'))
+    await waitFor(() => expect(result.current.status).toBe('notFound'))
+    expect(onFound).not.toHaveBeenCalled()
+    expect(result.current.isPending).toBe(false)
+  })
+
+  it('reports error when the lookup fails, and retry looks the same ID up again', async () => {
+    mockGetConsignment.mockRejectedValueOnce(new Error('network down'))
+    mockGetConsignment.mockResolvedValueOnce(makeConsignment('c-1'))
+    const onFound = vi.fn()
+    const { result } = renderHook(() => useAdminConsignmentLookup(onFound))
+
+    act(() => result.current.search('c-1'))
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current.isPending).toBe(false)
+
+    act(() => result.current.retry())
+    expect(result.current.status).toBe('idle')
+    await waitFor(() => expect(onFound).toHaveBeenCalledWith(makeConsignment('c-1')))
+    expect(mockGetConsignment).toHaveBeenCalledTimes(2)
+    expect(mockGetConsignment).toHaveBeenLastCalledWith('c-1', expect.any(AbortSignal))
+  })
+
+  it('is pending while the lookup runs', async () => {
+    const lookup = deferredLookup()
+    const { result } = renderHook(() => useAdminConsignmentLookup(vi.fn()))
+    expect(result.current.isPending).toBe(false)
+
+    act(() => result.current.search('c-1'))
+    expect(result.current.isPending).toBe(true)
+
+    await act(async () => {
+      lookup.resolve(null)
+      await Promise.resolve()
+    })
+    expect(result.current.isPending).toBe(false)
+  })
+
+  it('clears a status back to idle', async () => {
+    mockGetConsignment.mockResolvedValue(null)
+    const { result } = renderHook(() => useAdminConsignmentLookup(vi.fn()))
+
+    act(() => result.current.search('missing'))
+    await waitFor(() => expect(result.current.status).toBe('notFound'))
+    act(() => result.current.clear())
+    expect(result.current.status).toBe('idle')
+  })
+
+  it('cancels the lookup on unmount and never reports it', async () => {
+    const lookup = deferredLookup()
+    const onFound = vi.fn()
+    const { result, unmount } = renderHook(() => useAdminConsignmentLookup(onFound))
+
+    act(() => result.current.search('c-1'))
+    unmount()
+    expect(lookup.signal().aborted).toBe(true)
+
+    await act(async () => {
+      lookup.resolve(makeConsignment('c-1'))
+      await Promise.resolve()
+    })
+    expect(onFound).not.toHaveBeenCalled()
+  })
+
+  it('cancels an earlier search when a new one starts, and reports only the new one', async () => {
+    const first = deferredLookup()
+    const onFound = vi.fn()
+    const { result } = renderHook(() => useAdminConsignmentLookup(onFound))
+    act(() => result.current.search('c-1'))
+    const firstSignal = first.signal()
+
+    const second = deferredLookup()
+    act(() => result.current.search('c-2'))
+    expect(firstSignal.aborted).toBe(true)
+
+    await act(async () => {
+      first.reject(new Error('aborted'))
+      await Promise.resolve()
+    })
+    expect(result.current.status).toBe('idle')
+    expect(result.current.isPending).toBe(true)
+
+    await act(async () => {
+      second.resolve(makeConsignment('c-2'))
+      await Promise.resolve()
+    })
+    expect(onFound).toHaveBeenCalledTimes(1)
+    expect(onFound).toHaveBeenCalledWith(makeConsignment('c-2'))
+    expect(result.current.isPending).toBe(false)
+  })
+})
+
+describe('useDashboardSummary', () => {
+  const SUMMARY: DashboardSummary = {
+    mode: 'tnsw',
+    createdToday: { count: 42, byFlow: { EXPORT: 42 } },
+    inProgress: { count: 318, finishedToday: 25, awaitingUser: 0 },
+  }
+
+  it("loads the summary from the local day's start and stamps when it arrived", async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValue(SUMMARY)
+    const { result } = renderHook(() => useDashboardSummary())
+    expect(result.current.loading).toBe(true)
+
+    await waitFor(() => expect(result.current.summary).toEqual(SUMMARY))
+    expect(result.current.loading).toBe(false)
+    expect(result.current.error).toBe(false)
+    expect(result.current.fetchedAt).toBeInstanceOf(Date)
+    const since = new Date(vi.mocked(getDashboardSummary).mock.calls[0][0])
+    expect([since.getHours(), since.getMinutes(), since.getSeconds(), since.getMilliseconds()]).toEqual([0, 0, 0, 0])
+  })
+
+  it('reports a failure, and refetch loads it again', async () => {
+    vi.mocked(getDashboardSummary).mockRejectedValueOnce(new Error('server down'))
+    vi.mocked(getDashboardSummary).mockResolvedValueOnce(SUMMARY)
+    const { result } = renderHook(() => useDashboardSummary())
+    await waitFor(() => expect(result.current.error).toBe(true))
+    expect(result.current.summary).toBeNull()
+
+    act(() => result.current.refetch())
+    await waitFor(() => expect(result.current.summary).toEqual(SUMMARY))
+    expect(result.current.error).toBe(false)
+  })
+})
+
+describe('useDashboardAttention', () => {
+  const page = (offset: number, total: number): DashboardAttentionPage => ({ items: [], total, offset, limit: 10 })
+
+  it('loads a page of 10 at its offset', async () => {
+    vi.mocked(getDashboardAttention).mockResolvedValue(page(20, 25))
+    const { result } = renderHook(() => useDashboardAttention(2))
+    expect(result.current.loading).toBe(true)
+
+    await waitFor(() => expect(result.current.page).toEqual(page(20, 25)))
+    expect(getDashboardAttention).toHaveBeenCalledWith({ offset: 20, limit: 10 }, expect.any(AbortSignal))
+  })
+
+  it('keeps the page on screen while the next one loads', async () => {
+    vi.mocked(getDashboardAttention).mockResolvedValueOnce(page(0, 25))
+    let resolveNext!: (value: DashboardAttentionPage) => void
+    const next = new Promise<DashboardAttentionPage>((r) => (resolveNext = r))
+    vi.mocked(getDashboardAttention).mockReturnValueOnce(next)
+    const { result, rerender } = renderHook(({ n }) => useDashboardAttention(n), { initialProps: { n: 0 } })
+    await waitFor(() => expect(result.current.page).toEqual(page(0, 25)))
+
+    rerender({ n: 1 })
+    expect(result.current.page).toEqual(page(0, 25))
+    expect(result.current.loading).toBe(false)
+    expect(result.current.isFetching).toBe(true)
+
+    await act(async () => {
+      resolveNext(page(10, 25))
+      await next
+    })
+    expect(result.current.page).toEqual(page(10, 25))
+  })
+
+  it('reports a failure', async () => {
+    vi.mocked(getDashboardAttention).mockRejectedValue(new Error('server down'))
+    const { result } = renderHook(() => useDashboardAttention(0))
+    await waitFor(() => expect(result.current.error).toBe(true))
   })
 })

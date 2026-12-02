@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AdminConsignmentEngineStatusScreen } from '@/features/admin/screens/AdminConsignmentEngineStatusScreen'
+import { FROM_DASHBOARD } from '@/features/admin/debuggerBack'
 import { getConsignmentForAdmin, getWorkflowEngineStatus } from '@/features/admin/service'
 import type { AdminConsignmentDetail, EngineStatus } from '@/features/admin/types'
 
@@ -56,10 +57,17 @@ function makeStatus(workflowId: string): EngineStatus {
   return { workflow_id: workflowId, status: 'RUNNING', nodes: [], audit_trail: [] }
 }
 
-function renderScreen(path: string, pattern = PATTERN) {
-  const router = createMemoryRouter([{ path: pattern, element: <AdminConsignmentEngineStatusScreen /> }], {
-    initialEntries: [path],
-  })
+// /admin/search and /admin stand in for the search and the dashboard, which the back button
+// returns to. state is the location state the debugger was opened with.
+function renderScreen(path: string, pattern = PATTERN, state?: unknown) {
+  const router = createMemoryRouter(
+    [
+      { path: pattern, element: <AdminConsignmentEngineStatusScreen /> },
+      { path: '/admin/search', element: <p>Search</p> },
+      { path: '/admin', element: <p>Dashboard</p> },
+    ],
+    { initialEntries: [state === undefined ? path : { pathname: path, state }] },
+  )
   render(
     <Theme>
       <RouterProvider router={router} />
@@ -84,6 +92,59 @@ describe('AdminConsignmentEngineStatusScreen', () => {
     expect(await screen.findByRole('heading', { name: 'Flow wf-c-1' })).toBeTruthy()
     expect(mockGetConsignment).toHaveBeenCalledWith('c-1', expect.any(AbortSignal))
     expect(mockGetStatus).toHaveBeenCalledWith('wf-c-1', expect.any(AbortSignal))
+  })
+
+  it('goes back to the admin search from the debugger', async () => {
+    mockGetConsignment.mockResolvedValue(makeConsignment('c-1'))
+    mockGetStatus.mockResolvedValue(makeStatus('wf-c-1'))
+
+    const router = renderScreen('/admin/consignments/c-1')
+    expect(await screen.findByText('Shipment c-1')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Back to search' }))
+    expect(await screen.findByText('Search')).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/admin/search')
+  })
+
+  it('goes back to the dashboard when opened from there, even after picking another flow', async () => {
+    mockGetConsignment.mockResolvedValue(makeConsignment('c-1', ['wf-a', 'wf-b']))
+    mockGetStatus.mockImplementation((workflowId) => Promise.resolve(makeStatus(workflowId)))
+
+    const router = renderScreen('/admin/consignments/c-1', PATTERN, FROM_DASHBOARD)
+    expect(await screen.findByText('Shipment c-1')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Back to dashboard' }).getAttribute('href')).toBe('/admin')
+
+    fireEvent.click(screen.getByRole('button', { name: /Flow wf-b/ }))
+    expect(await screen.findByRole('heading', { name: 'Flow wf-b' })).toBeTruthy()
+    expect(router.state.location.search).toBe('?flow=wf-b')
+
+    fireEvent.click(screen.getByRole('link', { name: 'Back to dashboard' }))
+    expect(await screen.findByText('Dashboard')).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/admin')
+  })
+
+  it('offers the way back to the dashboard when opened from there and the consignment is not found', async () => {
+    mockGetConsignment.mockResolvedValueOnce(null)
+    renderScreen('/admin/consignments/missing', PATTERN, FROM_DASHBOARD)
+    expect(await screen.findByText('Consignment not found')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Back to dashboard' }).getAttribute('href')).toBe('/admin')
+  })
+
+  it('offers the way back to the admin search when the consignment is not found', async () => {
+    mockGetConsignment.mockResolvedValueOnce(null)
+    const router = renderScreen('/admin/consignments/missing')
+    expect(await screen.findByText('Consignment not found')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Back to search' }))
+    expect(await screen.findByText('Search')).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/admin/search')
+  })
+
+  it('offers the way back to the admin search when the load fails', async () => {
+    mockGetConsignment.mockRejectedValueOnce(new Error('network down'))
+    renderScreen('/admin/consignments/c-1')
+    expect(await screen.findByText('Failed to load consignment')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Back to search' }).getAttribute('href')).toBe('/admin/search')
   })
 
   it('asks for an ID when the route has none', () => {

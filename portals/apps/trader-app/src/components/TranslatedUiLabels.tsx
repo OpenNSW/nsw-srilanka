@@ -11,6 +11,8 @@ export function TranslatedUiLabels({ children }: { children: ReactNode }) {
       copied: t('common.copied'),
       copyNamed: (name) => t('common.copyNamed', { name }),
       tryAgain: t('common.error.tryAgain'),
+      search: t('common.search'),
+      searching: t('common.searching'),
       pagination: {
         total: (count) => t('common.pagination.total', { count }),
         page: (page, totalPages) => t('common.pagination.page', { page, totalPages }),

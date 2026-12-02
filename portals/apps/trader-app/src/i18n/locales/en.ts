@@ -30,6 +30,9 @@ const en = {
       consignments: 'Consignments',
       cases: 'Cases',
       verifiedDocs: 'Verified Docs',
+      dashboard: 'Dashboard',
+      consignmentSearch: 'Consignment search',
+      caseSearch: 'Case search',
     },
 
     cases: {
@@ -337,6 +340,8 @@ const en = {
       copyNamed: 'Copy {{name}}',
       dateTimeAt: '{{date}} at {{time}}',
       poweredBy: 'Powered by <0>OpenNSW</0> from the <1>Lanka Software Foundation</1>',
+      search: 'Search',
+      searching: 'Searching…',
       pagination: {
         total: 'Total: {{count}}',
         page: 'Page {{page}} of {{totalPages}}',
