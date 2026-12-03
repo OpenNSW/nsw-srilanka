@@ -145,9 +145,12 @@ Conventional Commits.
 
 ### PR Labels (`pr-labels.yml`)
 
-Runs on every PR. Labels it from its title and author, then fails the
-**Release notes label** check until it carries a release-notes label (see
-[Releasing](#releasing)).
+Runs on every PR. Works out the labels its title and author call for, then
+fails the **Release notes label** check until its labels, together with those,
+place it in the release notes (see [Releasing](#releasing)). The run has a
+read-only token, so **PR Labels (apply)** (`pr-labels-apply.yml`) adds the
+labels once it completes. The rules and their tests are in
+`.github/scripts/pr-labels.cjs`.
 
 ### Version Check (`version-check.yml`)
 
