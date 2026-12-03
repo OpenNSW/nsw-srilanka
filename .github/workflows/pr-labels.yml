@@ -3,20 +3,19 @@ name: PR Labels
 # category label, or skip-changelog to leave it out. This job fills in what the
 # PR's title and author already say, then fails until one such label is there.
 #
-# pull_request_target, not pull_request: PRs come from forks, and a fork's
-# pull_request token cannot write labels. That is safe only because nothing
-# from the PR is checked out or run — the title, author and labels are read as
-# data in JavaScript, never passed through a shell. Keep it that way.
+# pull_request, so a fork's PR runs with a read-only token and no secrets. That
+# token cannot write labels: on a fork's PR the job names the labels the title
+# calls for, and a maintainer adds them.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize, labeled, unlabeled]
   # The merge queue waits for required checks on its merge commit. These check
   # the PR itself, so they skip there; a skipped required check counts as passed.
   merge_group:
 
 permissions:
-  pull-requests: write   # add and remove labels on the PR
+  pull-requests: write   # add and remove labels on the PR; read-only on a fork's PR
 
 # Serialised per PR and never cancelled, so each run's check sees the labels
 # the run before it added. Labels added with GITHUB_TOKEN start no new run,
@@ -51,6 +50,9 @@ jobs:
               new Set((await github.paginate(github.rest.issues.listLabelsOnIssue, { ...issue, per_page: 100 }))
                 .map((label) => label.name));
             const isClassified = (labels) => labels.has(SKIP) || RELEASE_LABELS.some((name) => labels.has(name));
+            // A fork's PR gets a read-only token, so its labels are left to a maintainer.
+            const canWrite = pr.head.repo?.full_name === pr.base.repo.full_name;
+            const unwritten = [];
 
             // 1. Fill in labels. The title is applied when the PR opens or its
             //    title changes; otherwise only while the PR has no release-notes
@@ -71,6 +73,7 @@ jobs:
                 add.add(typeLabel);
                 for (const other of Object.values(TYPE_LABELS)) {
                   if (other === typeLabel || !before.has(other)) continue;
+                  if (!canWrite) continue;
                   try {
                     await github.rest.issues.removeLabel({ ...issue, name: other });
                   } catch (error) {
@@ -81,9 +84,11 @@ jobs:
               if (match && match[3]) add.add(BREAKING);
 
               const missing = [...add].filter((name) => !before.has(name));
-              if (missing.length > 0) {
+              if (missing.length > 0 && canWrite) {
                 await github.rest.issues.addLabels({ ...issue, labels: missing });
                 core.info(`Added: ${missing.join(', ')}`);
+              } else if (missing.length > 0) {
+                unwritten.push(...missing);
               }
             }
 
@@ -93,7 +98,8 @@ jobs:
               core.setFailed(`A breaking change must appear in the release notes. Remove "${SKIP}".`);
             } else if (!isClassified(labels)) {
               core.setFailed(
-                'Add a label that places this PR in the release notes: ' +
+                (unwritten.length > 0 ? `This title calls for: ${unwritten.join(', ')}. ` : '') +
+                  'Add a label that places this PR in the release notes: ' +
                   '"Type/New Feature", "Type/Improvement", "Type/Bug" or "Type/Task" ' +
                   `(and "${BREAKING}" if deployers must act on it), or "${SKIP}" to leave it out.`,
               );
