@@ -147,7 +147,8 @@ Conventional Commits.
 
 Runs on every PR. Labels it from its title and author, then fails the
 **Release notes label** check until it carries a release-notes label (see
-[Releasing](#releasing)).
+[Releasing](#releasing)). A fork's PR runs with a read-only token, so the check
+names the labels its title calls for and a maintainer adds them.
 
 ### Version Check (`version-check.yml`)
 
