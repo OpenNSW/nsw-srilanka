@@ -610,6 +610,23 @@ A service's entry is merged over its org's `defaults`. The GovPay method needs b
 
 The payment method is the step's `selected_method` input. It must be a method that maps the payee; with no selection, the only such method is used, and with several the step fails asking for one. A payee no method maps fails the step, naming the payee to add.
 
+#### Letting the payer choose another method
+
+A `PENDING_PAYMENT` step can be left with the `cancel` command, so the payer can go back and pick another method. The step closes its own checkout and completes with `payment_status` `cancelled` and its `reference_number`. The old reference stops being payable, and choosing GovPay again opens a new checkout with a new reference. The backend needs no configuration for this: a step opts in through its artifacts, in three files. Its `subtask_template` must also set a non-empty `output_namespace`: the plugin stores the checkout's reference there, and a cancel needs it. Every payment step has one today.
+
+- `payment.json`, authz. `submit` stays with `system`, because it is how the payment webhook completes the step, and anyone who may send it can complete the step as paid. `cancel` goes to the payer's roles:
+
+  ```json
+  "PENDING_PAYMENT": { "submit": ["system"], "cancel": ["trader", "cha"] }
+  ```
+
+- `render.json`. A FORM section visible in `PENDING_PAYMENT`, and a handle in that state's `actions` that sends `cancel` with `"element": "secondary_action"`. The portal asks the payer to confirm every action except a draft save, so no dialog is configured.
+- `workflow.json`. A split on `payment_status` after the payment node: `success` continues, and `cancelled` or `fail` goes back to the method selection task.
+
+A `cancel` sent after the payment has settled is refused with `409`, and the client refetches the task. A `cancel` for a step that holds no checkout of its own, such as one whose template has no `output_namespace`, is a configuration fault and answers `500`. If the payer pays the old reference anyway after cancelling, the payment is recorded as `PAID_AFTER_CANCEL` and completes no step. Staff find these rows by that status and refund them (see the `payment` README in core).
+
+Add the `cancel` rule only once the backend runs a version with this feature. Artifacts are read at runtime, and on an older backend `cancel` would complete the step with whatever payload the client sends.
+
 ### JSONForm Schemas (`*_jsonform.json`)
 
 Follows standard [JSONForms](https://jsonforms.io/) schemas with a `schema` and `uiSchema` block:
