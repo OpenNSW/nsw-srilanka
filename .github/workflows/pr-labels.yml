@@ -1,13 +1,11 @@
 name: PR Labels
 # Every PR needs a place in the release notes (.github/release.yml): a
-# category label, or skip-changelog to leave it out. This workflow works out the
-# labels the PR's title and author call for, and fails until the PR's labels,
-# together with those, place it in the release notes. The rules are in
-# .github/scripts/pr-labels.cjs.
+# category label, or skip-changelog to leave it out. This job fills in what the
+# PR's title and author already say, then fails until one such label is there.
 #
-# It runs on pull_request, so a fork's PR gets a read-only token and no
-# secrets. That token cannot write labels, so this run leaves the PR's number
-# in an artifact and pr-labels-apply.yml adds the labels once it completes.
+# pull_request, so a fork's PR runs with a read-only token and no secrets. That
+# token cannot write labels: on a fork's PR the job names the labels the title
+# calls for, and a maintainer adds them.
 
 on:
   pull_request:
@@ -17,13 +15,12 @@ on:
   merge_group:
 
 permissions:
-  contents: read
-  pull-requests: read
+  pull-requests: write   # add and remove labels on the PR; read-only on a fork's PR
 
-# Serialised per PR and never cancelled, so every run leaves its artifact for
-# pr-labels-apply.yml: a cancelled "opened" run would never label the PR.
-# Merge-queue runs have no PR number, so each groups by its own ref rather than
-# queueing behind the others.
+# Serialised per PR and never cancelled, so each run's check sees the labels
+# the run before it added. Labels added with GITHUB_TOKEN start no new run,
+# which is also why labelling and checking share one job. Merge-queue runs have
+# no PR number, so each groups by its own ref rather than queueing behind the others.
 concurrency:
   group: pr-labels-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
@@ -34,52 +31,78 @@ jobs:
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: .github/scripts
-          persist-credentials: false
-
-      - name: Test the labelling rules
-        run: node --test .github/scripts/pr-labels.test.cjs
-
-      - name: Require a release-notes label
+      - name: Label from title and author, then require a label
         uses: actions/github-script@v9
         with:
           script: |
-            const fs = require('node:fs')
-            const path = require('node:path')
-            const rules = require(path.join(process.env.GITHUB_WORKSPACE, '.github/scripts/pr-labels.cjs'))
+            // The labels that place a PR in the release notes (.github/release.yml).
+            const BREAKING = 'breaking change';
+            const SKIP = 'skip-changelog';
+            const RELEASE_LABELS = [BREAKING, 'Type/New Feature', 'Type/Improvement', 'Type/Bug', 'Type/Task'];
+            // Title types whose section is unambiguous. Anything else is left to a person.
+            const TYPE_LABELS = { feat: 'Type/New Feature', fix: 'Type/Bug' };
 
-            const pr = context.payload.pull_request
-            const action = context.payload.action
-            const titleChanged = action === 'edited' && context.payload.changes?.title !== undefined
+            const pr = context.payload.pull_request;
+            const action = context.payload.action;
+            const issue = { ...context.repo, issue_number: pr.number };
 
-            // The request pr-labels-apply.yml acts on. It reads the title, author
-            // and labels from the PR itself, so only what identifies the event goes here.
-            const dir = path.join(process.env.RUNNER_TEMP, 'pr-labels')
-            fs.mkdirSync(dir, { recursive: true })
-            fs.writeFileSync(path.join(dir, 'request.json'), JSON.stringify({ number: pr.number, action, titleChanged }))
+            const currentLabels = async () =>
+              new Set((await github.paginate(github.rest.issues.listLabelsOnIssue, { ...issue, per_page: 100 }))
+                .map((label) => label.name));
+            const isClassified = (labels) => labels.has(SKIP) || RELEASE_LABELS.some((name) => labels.has(name));
+            // A fork's PR gets a read-only token, so its labels are left to a maintainer.
+            const canWrite = pr.head.repo?.full_name === pr.base.repo.full_name;
+            const unwritten = [];
 
-            const labels = new Set(
-              (await github.paginate(github.rest.issues.listLabelsOnIssue, {
-                ...context.repo,
-                issue_number: pr.number,
-                per_page: 100,
-              })).map((label) => label.name),
-            )
-            const planned = rules.plan({ action, titleChanged, title: pr.title, authorType: pr.user.type, labels })
-            if (planned.add.length > 0) core.info(`To add: ${planned.add.join(', ')}`)
-            if (planned.remove.length > 0) core.info(`To remove: ${planned.remove.join(', ')}`)
+            // 1. Fill in labels. The title is applied when the PR opens or its
+            //    title changes; otherwise only while the PR has no release-notes
+            //    label yet, which also picks up PRs opened before this workflow.
+            //    Label events never get here, so a label a person changed stays.
+            const before = await currentLabels();
+            const titleChanged = action === 'edited' && context.payload.changes?.title !== undefined;
+            const backfill = (action === 'reopened' || action === 'synchronize') && !isClassified(before);
+            if (action === 'opened' || titleChanged || backfill) {
+              const add = new Set();
+              // Bots and agents (Dependabot, Copilot's coding agent, claude[bot], …)
+              // stay out of the notes; a maintainer can remove the label to list one.
+              if (pr.user.type === 'Bot' && !isClassified(before)) add.add(SKIP);
 
-            const { ok, message } = rules.verdict(rules.after(labels, planned))
-            if (ok) core.info(message)
-            else core.setFailed(message)
+              const match = /^(\w+)(\([^)]*\))?(!)?:/.exec(pr.title);
+              const typeLabel = match && TYPE_LABELS[match[1]];
+              if (typeLabel) {
+                add.add(typeLabel);
+                for (const other of Object.values(TYPE_LABELS)) {
+                  if (other === typeLabel || !before.has(other)) continue;
+                  if (!canWrite) continue;
+                  try {
+                    await github.rest.issues.removeLabel({ ...issue, name: other });
+                  } catch (error) {
+                    if (error.status !== 404) throw error; // already removed by someone else
+                  }
+                }
+              }
+              if (match && match[3]) add.add(BREAKING);
 
-      - name: Leave the request for pr-labels-apply.yml
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: pr-labels
-          path: ${{ runner.temp }}/pr-labels/request.json
-          if-no-files-found: ignore
-          retention-days: 1
+              const missing = [...add].filter((name) => !before.has(name));
+              if (missing.length > 0 && canWrite) {
+                await github.rest.issues.addLabels({ ...issue, labels: missing });
+                core.info(`Added: ${missing.join(', ')}`);
+              } else if (missing.length > 0) {
+                unwritten.push(...missing);
+              }
+            }
+
+            // 2. Require a label. Read afresh: step 1, or a person, may have changed them.
+            const labels = await currentLabels();
+            if (labels.has(SKIP) && labels.has(BREAKING)) {
+              core.setFailed(`A breaking change must appear in the release notes. Remove "${SKIP}".`);
+            } else if (!isClassified(labels)) {
+              core.setFailed(
+                (unwritten.length > 0 ? `This title calls for: ${unwritten.join(', ')}. ` : '') +
+                  'Add a label that places this PR in the release notes: ' +
+                  '"Type/New Feature", "Type/Improvement", "Type/Bug" or "Type/Task" ' +
+                  `(and "${BREAKING}" if deployers must act on it), or "${SKIP}" to leave it out.`,
+              );
+            } else {
+              core.info(`Release notes labels: ${[...labels].filter((name) => name === SKIP || RELEASE_LABELS.includes(name)).join(', ')}`);
+            }
