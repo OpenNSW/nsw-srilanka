@@ -65,6 +65,7 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/external-integration/customs/asycuda/parkedtask"
 	"github.com/OpenNSW/nsw-srilanka/external-integration/payment/govpay"
 	slpawebhook "github.com/OpenNSW/nsw-srilanka/external-integration/slpa/webhook"
+	"github.com/OpenNSW/nsw-srilanka/internal/adminattention"
 	"github.com/OpenNSW/nsw-srilanka/internal/consignment"
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile"
@@ -401,13 +402,16 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		auditor,
 		cfg.Server.MaxRequestBytes,
 	)
-	// The admin dashboard's figures: an agency counts the tasks one of its catalog roles may
-	// read; TNSW counts its consignments.
+	// The admin dashboard's figures and needs-attention list: an agency counts and lists the
+	// tasks one of its catalog roles may read; TNSW counts its consignments and lists every task.
+	var ownRoles []string
 	var dashboardCounter admindashboard.Counter = consignment.NewDashboardCounter(sqlDB)
 	if agencyMode {
-		dashboardCounter = admindashboard.NewTaskCounter(sqlDB, slices.Sorted(maps.Keys(globalCatalog.Roles)))
+		ownRoles = slices.Sorted(maps.Keys(globalCatalog.Roles))
+		dashboardCounter = admindashboard.NewTaskCounter(sqlDB, ownRoles)
 	}
 	dashboard := admindashboard.NewHandler(dashboardCounter)
+	attention := adminattention.NewHandler(adminattention.NewService(sqlDB, artifacts, task.Runner, agencyMode, ownRoles))
 
 	// -------------------------------------------------------------------
 	// Stage 6: Identity Provider (IDP) Authentication Manager
@@ -588,6 +592,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// force a path the interpreter never chose, so they sit behind ConsignmentAdminWrite,
 	// stricter than the read.
 	mux.Handle("GET /api/v1/admin/dashboard/summary", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(dashboard.HandleGetSummary))))
+	mux.Handle("GET /api/v1/admin/dashboard/attention", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(attention.HandleGetAttention))))
 	mux.Handle("GET /api/v1/admin/cases/{id}", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(workflowAdmin.HandleGetCase))))
 	mux.Handle("GET /api/v1/admin/workflows/{id}/engine-status", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(workflowAdmin.HandleGetWorkflowEngineStatus))))
 	mux.Handle("GET /api/v1/admin/task/{id}/engine-status", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(workflowAdmin.HandleGetTaskWorkflowEngineStatus))))
