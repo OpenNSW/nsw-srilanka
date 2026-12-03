@@ -116,8 +116,7 @@ leaves those out. The list is for display only; the screens and buttons follow t
    `{workflowId, flowId, input, callbackToken, attributes}`. `caseId` is the consignment's
    id, and `attributes` the case's (see [Cases](#cases)), when it has any. A body over
    `server.maxRequestBytes` is a `413 request body too large`.
-   id, and `attributes` the case's (see [Cases](#cases)), when it has any. `flowId` is
-   `<taskId>-<workflowId>`: one TNSW task can start several of the agency's workflows,
+    `flowId` is `<taskId>-<workflowId>`: one TNSW task can start several of the agency's workflows,
    such as a payment check and then the officer's review, each as its own flow. TNSW
    used to send the task ID alone, so when no flow is recorded under `<taskId>-<workflowId>`,
    a flow recorded under `<taskId>` for the same case and workflow is taken to be the same
