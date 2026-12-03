@@ -18,6 +18,8 @@ import (
 // clientFlowVarNames are the names a client flow's variables start under: the names
 // released artifact workflows read them by.
 var clientFlowVarNames = caseflow.VarNames{
+	// The flowId a TNSW EXTERNAL_REVIEW step sends: "<taskId>-<workflowId>", not the bare
+	// TNSW task ID, despite the name.
 	FlowID:        "taskId",
 	WorkflowID:    "taskCode",
 	CaseID:        "consignmentId",
