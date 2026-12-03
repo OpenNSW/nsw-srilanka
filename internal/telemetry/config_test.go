@@ -37,6 +37,25 @@ func TestConfigValidate(t *testing.T) {
 			cfg:     Config{Endpoint: "http://otel-collector:4318"},
 			wantErr: "otel.serviceName is required",
 		},
+		{
+			name: "required with endpoint",
+			cfg:  Config{Required: true, Endpoint: "http://otel-collector:4318", ServiceName: "tnsw-api"},
+		},
+		{
+			name:    "required without endpoint",
+			cfg:     Config{Required: true},
+			wantErr: "otel.endpoint is required when otel.required is true",
+		},
+		{
+			name:    "required with blank endpoint",
+			cfg:     Config{Required: true, Endpoint: "  ", ServiceName: "tnsw-api"},
+			wantErr: "otel.endpoint is required when otel.required is true",
+		},
+		{
+			name:    "required with invalid endpoint",
+			cfg:     Config{Required: true, Endpoint: "otel-collector:4318", ServiceName: "tnsw-api"},
+			wantErr: "otel.endpoint must be a valid absolute http(s) URL",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -38,7 +38,8 @@ server:
   port: 8080
   # debug | info | warn | error. Filters the system stream (category=system)
   # and security lines on that stream. Audit (category=audit) is OTLP-only and
-  # is not filtered by this level; with export off, startup warns once.
+  # is not filtered by this level; with export off, startup warns once, or
+  # refuses to start when otel.required is true.
   logLevel: info
   # The browser-facing URL: the host port compose publishes (BACKEND_PORT).
   serviceURL: http://localhost:8080
@@ -645,6 +646,9 @@ flows:
 # when endpoint is set so TNSW, CDA and EFC can be told apart.
 # Queries, fragments, and incomplete/nested /v1 signal paths fail startup.
 # Put authentication in headers, not in the endpoint URL.
+# Audit records (category=audit) are exported only here. With required: true
+# the API refuses to start when endpoint is empty; set it in every deployment
+# that exports, as in the shared block below.
 #
 # Local OpenObserve (`make otel`), API in Compose. OpenObserve requires Basic
 # auth for ingest; the header matches compose.yml's fixed local root user (not
@@ -658,6 +662,7 @@ flows:
 #
 # Staging / shared OpenObserve (env-sourced auth):
 # otel:
+#   required: true
 #   endpoint: http://openobserve.nsw-infra-staging.svc.cluster.local:5080/api/default
 #   serviceName: tnsw-api
 #   headers:
