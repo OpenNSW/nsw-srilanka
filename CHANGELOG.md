@@ -6,6 +6,99 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-03
+
+### TL;DR
+
+- **What's new:** Admins land on a consignment search at `/admin` (a case search in an agency portal). CDA gets ten staff roles and FCAU three. CusDec sends the second and third unit of measure to ASYCUDA. File uploads, downloads and task file changes are now audited.
+- **What you need to do:** There's no migration. Set `server.maxRequestBytes` for each deployment (1 MiB recommended), and give the backend a memory limit and `GOMEMLIMIT`. For CDA and FCAU, add the new roles to the IdP and their configs.
+- **Watch for:** A callback between TNSW and an agency that can't get through is now retried for about 24 hours and then parked for an admin. A 401 or 403 parks it at once. Requests over `server.maxRequestBytes` get 413.
+- **Security:** Every JSON route now has a request body limit, and a task request is checked against the caller before its body is read.
+
+### Upgrade notes
+
+#### Every deployment
+
+- Set `server.maxRequestBytes` (`backend.config` in the Helm values) for each deployment. 1 MiB (`1048576`) is recommended. Above it, the server logs `server.maxRequestBytes is above the recommended limit` at startup. A config copied from an older example still has 32 MiB. ([#1154](https://github.com/OpenNSW/nsw-srilanka/pull/1154))
+- Before lowering it, check the largest stored step data with `SELECT max(octet_length(data::text)) FROM taskflow_tasks;`. A submission or draft over the limit gets 413. The SLTB application is likely the largest. Keep a higher value where real submissions need it. ([#1154](https://github.com/OpenNSW/nsw-srilanka/pull/1154))
+- Give the backend a memory request and limit (`backend.resources`) sized from production metrics, and set `GOMEMLIMIT` in `backend.env` to about 85% of the limit. The example's 512Mi request, 1Gi limit and `870MiB` are a starting point. Raise `backend.replicaCount` above 1 only after confirming it with your platform. ([#1155](https://github.com/OpenNSW/nsw-srilanka/pull/1155))
+- The `API_CALL` task type is removed. No released artifact uses it. A deployment's own artifacts that name it can't run that step. ([#1330](https://github.com/OpenNSW/nsw-srilanka/pull/1330))
+
+#### CDA ([#1293](https://github.com/OpenNSW/nsw-srilanka/pull/1293))
+
+- In the IdP, create the ten CDA roles in the CDA OU, each in its own group, as in [`idp/bootstrap/20-agency-cda.yaml`](https://github.com/OpenNSW/nsw-srilanka/blob/v1.3.0/idp/bootstrap/20-agency-cda.yaml). Grant each `consignment:read`, `profile:read`, `storage:read`, `storage:write`, `task:read` and `task:write` on the `CDA API`.
+- Add each CDA staff member to their role's group. Put stand-in officers in the `(In Lieu)` group, not the group of the officer they stand in for. Existing `CDA Officer` and `CDA Admin` users keep their access.
+- In the CDA server config, add the ten roles under `catalog.roles`, as in [`configs/agency/cda/config.yaml`](https://github.com/OpenNSW/nsw-srilanka/blob/v1.3.0/configs/agency/cda/config.yaml). In the CDA portal config, add them to `IDP_ROLE_LABELS`, as in [`configs/agency/cda/portal-config.js`](https://github.com/OpenNSW/nsw-srilanka/blob/v1.3.0/configs/agency/cda/portal-config.js).
+
+#### FCAU ([#1312](https://github.com/OpenNSW/nsw-srilanka/pull/1312))
+
+- In the IdP, create the `FCAU Director`, `FCAU Assistant Director` and `FCAU Food and Drugs Inspector` roles in the FCAU OU, with the same scopes as `FCAU Officer` on the `FCAU API`.
+- Assign each role to its own group (`FCAU Directors`, `FCAU Assistant Directors`, `FCAU Food and Drugs Inspectors`), and add the staff to those groups.
+- In the FCAU server config, add `director: FCAU Director`, `assistant_director: FCAU Assistant Director` and `food_drugs_inspector: FCAU Food and Drugs Inspector` under `catalog.roles`. In the FCAU portal config, add the three roles to `IDP_ROLE_LABELS`, as in [`configs/agency/fcau/portal-config.js`](https://github.com/OpenNSW/nsw-srilanka/blob/v1.3.0/configs/agency/fcau/portal-config.js).
+
+### Added
+
+- Admins land on a search page at `/admin` that opens the debugger for a consignment ID, or a case ID in an agency portal. Each search that finds one writes an audit READ event, as does the debugger loading it. ([#1332](https://github.com/OpenNSW/nsw-srilanka/pull/1332))
+- The admin debugger has copy buttons on a parked step's last error, its cached task result and the workflow variables. ([#1180](https://github.com/OpenNSW/nsw-srilanka/pull/1180))
+- CDA has ten staff roles, including stand-in (In Lieu) roles. FCAU has Director, Assistant Director and Food and Drugs Inspector roles. ([#1293](https://github.com/OpenNSW/nsw-srilanka/pull/1293), [#1312](https://github.com/OpenNSW/nsw-srilanka/pull/1312))
+- CusDec sends the second and third unit of measure and quantity to ASYCUDA as `tariffQuantity1` and `tariffQuantity2`, when the form has them. ([#1359](https://github.com/OpenNSW/nsw-srilanka/pull/1359))
+- A trader can cancel a pending GovPay payment and choose another method, on payment steps that allow it. A cancel after the payment settled gets 409. ([#1357](https://github.com/OpenNSW/nsw-srilanka/pull/1357))
+- With audit export on, the audit stream records file upload preparations and downloads (`STORAGE_EVENT`), files added and removed on a task save (`filesAdded`, `filesRemoved`), and the size and SHA-256 of draft and submit bodies. No form field values are written. A record of a signed-in user's request also names the organization unit they act for (`actorOU`). ([#1285](https://github.com/OpenNSW/nsw-srilanka/pull/1285), [#1327](https://github.com/OpenNSW/nsw-srilanka/pull/1327), [#1287](https://github.com/OpenNSW/nsw-srilanka/pull/1287), [#1344](https://github.com/OpenNSW/nsw-srilanka/pull/1344))
+- With audit export on, an SLC Edge callback held for retry gets a second `CUSTOMS_EVENT` record with `retryOutcome` when its retries end. ([#1204](https://github.com/OpenNSW/nsw-srilanka/pull/1204))
+
+### Changed
+
+- A callback between TNSW and an agency that gets no answer, 408, 429 or 5xx is retried for about 24 hours, then the step parks for an admin. Any other refusal, 401 and 403 included, parks it at once. Before, the step completed with an error and the decision was lost. Watch for parked steps and the `api_call: call refused` log line. ([#1362](https://github.com/OpenNSW/nsw-srilanka/pull/1362))
+- The server no longer logs `storage: machine upload prepared` or `not prepared`. Look for `STORAGE_EVENT` / `PRESIGN_UPLOAD` on the audit stream instead. ([#1285](https://github.com/OpenNSW/nsw-srilanka/pull/1285))
+- The `tnsw-migrate` image runs the OpenNSW/tools migrator v0.1.0 in place of the OpenNSW/agency one. ([#1329](https://github.com/OpenNSW/nsw-srilanka/pull/1329))
+
+### Security
+
+- The admin resolve and force-park routes and the agency flow start read at most `server.maxRequestBytes` of a request body. ([#1152](https://github.com/OpenNSW/nsw-srilanka/pull/1152))
+- A task request is checked against the task, the step and the caller before its body is read. ([#1153](https://github.com/OpenNSW/nsw-srilanka/pull/1153))
+
+### Known issues
+
+- SLC Edge callbacks held for retry are lost on a restart, and dropped after 24 hours. ([#1131](https://github.com/OpenNSW/nsw-srilanka/pull/1131))
+- With the `github` artifact loader, GitHub is a run-time dependency: definitions are fetched each time they are used.
+- Audit records are log lines sent over OTLP, with no store and no delivery guarantee. Without `otel.endpoint`, they are lost. Payments aren't audited.
+- The API connects to Temporal with a client certificate only, not an API key.
+- `/health` doesn't check Temporal.
+- The Helm chart has no persistent volume, so use S3 for storage.
+- The IdP is set up by hand from `idp/bootstrap/`.
+- Forms and workflows are in English only. The portal's own text is also in Sinhala and Tamil.
+- Admins can't list consignments or cases. They search by ID at `/admin`.
+- Cancelling a CDN in TNSW doesn't cancel it in ASYCUDA World. ([#988](https://github.com/OpenNSW/nsw-srilanka/pull/988))
+
+## [1.2.1] - 2026-11-24
+
+### TL;DR
+
+- **What's new:** A trader's form keeps what they entered when the task screen refreshes. Before, a refresh could bring back older data and lose documents the trader had uploaded.
+- **What you need to do:** Deploy chart 1.2.1. There's no migration and no config change.
+- **Security:** The Trader Portal image moves to nginx 1.30.7, which fixes three nginx CVEs.
+
+### Fixed
+
+- Refreshing a task screen, or claiming or releasing the task, no longer resets an open form to older data. Before, autosave then saved that older data over the draft, which lost the documents a trader had uploaded. ([#1295](https://github.com/OpenNSW/nsw-srilanka/pull/1295))
+
+### Security
+
+- The Trader Portal image (`tnsw-web`) is built on `nginx/nginx-unprivileged`, where nginx publishes the image, at nginx 1.30.7. It fixes CVE-2026-121810, CVE-2026-123007 and CVE-2026-123633. ([#1279](https://github.com/OpenNSW/nsw-srilanka/pull/1279))
+
+### Known issues
+
+- SLC Edge callbacks held for retry are lost on a restart, and dropped after 24 hours. ([#1131](https://github.com/OpenNSW/nsw-srilanka/pull/1131))
+- With the `github` artifact loader, GitHub is a run-time dependency: definitions are fetched each time they are used.
+- Audit records are log lines sent over OTLP, with no store and no delivery guarantee. Without `otel.endpoint`, they are lost. Payments and storage events aren't audited.
+- The API connects to Temporal with a client certificate only, not an API key.
+- `/health` doesn't check Temporal.
+- The Helm chart has no persistent volume, so use S3 for storage.
+- The IdP is set up by hand from `idp/bootstrap/`.
+- Forms and workflows are in English only. The portal's own text is also in Sinhala and Tamil.
+- An NSW admin sees "Could not load consignments." on the list, and opens a consignment at `/admin/consignments/<consignment ID>`.
+- Cancelling a CDN in TNSW doesn't cancel it in ASYCUDA World. ([#988](https://github.com/OpenNSW/nsw-srilanka/pull/988))
+
 ## [1.2.0] - 2026-11-19
 
 ### TL;DR
@@ -1818,7 +1911,9 @@ TNSW depends on the services below, and the Helm chart deploys none of them. Thi
 - The Trader Portal is available in English only.
 - With the NSW Admin role selected, the Trader Portal's Consignments list does not load: the API accepts only the trader and CHA roles there. Admins open a consignment's engine status directly, at `/admin/consignments/<consignment ID>`.
 
-[Unreleased]: https://github.com/OpenNSW/nsw-srilanka/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/OpenNSW/nsw-srilanka/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/OpenNSW/nsw-srilanka/compare/v1.2.0...v1.3.0
+[1.2.1]: https://github.com/OpenNSW/nsw-srilanka/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/OpenNSW/nsw-srilanka/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/OpenNSW/nsw-srilanka/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/OpenNSW/nsw-srilanka/compare/v0.15.0...v1.0.0
