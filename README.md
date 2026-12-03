@@ -63,7 +63,7 @@ For a comprehensive guide to authoring and modifying workflow and form configura
 make setup
 ```
 
-This installs the Go quality tools, configures the git hooks (see [CONTRIBUTING.md](CONTRIBUTING.md)), and seeds the following local config files from their `*.example` templates — `.env`, `idp/.env`, `configs/companies.json` and `configs/{config,config.docker}.yaml`. Existing files are never overwritten, so it is safe to re-run.
+This installs the Go quality tools, configures the git hooks (see [CONTRIBUTING.md](CONTRIBUTING.md)), and seeds the following local config files from their `*.example` templates — `.env`, `idp/.env`, `configs/companies.json` and `configs/{config,config.docker}.yaml`. It also generates a GovPay+ key pair in `certs/govpay/` with `openssl`, for local use only: never register it with GovPay+. Existing files are never overwritten, so it is safe to re-run.
 
 Configure outbound HTTP services in the YAML config's top-level `services` list.
 Secret values use quoted `{{env:NAME}}` or `{{file:/path}}` placeholders.

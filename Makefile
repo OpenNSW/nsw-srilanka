@@ -151,7 +151,7 @@ else
 endif
 
 .PHONY: setup
-setup: tools ## First-time setup: install tools, configure git hooks, seed config files from examples
+setup: tools ## First-time setup: install tools, configure git hooks, seed config files from examples, generate a local GovPay+ key
 	git config core.hooksPath .githooks
 ifdef USE_CMD
 	@echo Git hooks configured: .githooks/
@@ -161,6 +161,7 @@ ifdef USE_CMD
 	@if exist configs\companies.example.json if not exist configs\companies.json copy /Y configs\companies.example.json configs\companies.json
 	@if exist configs\config.example.yaml if not exist configs\config.yaml copy /Y configs\config.example.yaml configs\config.yaml
 	@if exist configs\config.docker.example.yaml if not exist configs\config.docker.yaml copy /Y configs\config.docker.example.yaml configs\config.docker.yaml
+	@if not exist certs\govpay\go_private.pem if not exist certs\govpay\go_public.pem (where openssl >nul 2>&1 && ((if not exist certs\govpay mkdir certs\govpay) && openssl genrsa -out certs\govpay\go_private.pem 2048 2>nul && openssl rsa -in certs\govpay\go_private.pem -pubout -out certs\govpay\go_public.pem 2>nul && echo Created: certs\govpay\go_private.pem, go_public.pem - local only, never register with GovPay+ || (del /Q certs\govpay\go_private.pem certs\govpay\go_public.pem 2>nul & echo Skipped: certs\govpay\go_private.pem - openssl failed; fix it and re-run make setup)) || echo Skipped: certs\govpay\go_private.pem - openssl not found; install it and re-run make setup)
 else
 	chmod +x .githooks/pre-commit .githooks/pre-push
 	@echo "  Git hooks configured: .githooks/"
@@ -176,6 +177,13 @@ else
 		elif [ ! -f "$$target" ]; then cp "$$f" "$$target" && echo "  Created: $$target"; \
 		else echo "  Skipped: $$target (already exists)"; fi; \
 	done
+	@key=certs/govpay/go_private.pem; pub=certs/govpay/go_public.pem; \
+	if [ -f "$$key" ]; then echo "  Skipped: $$key (already exists)"; \
+	elif [ -f "$$pub" ]; then echo "  Skipped: $$key ($$pub already exists; delete it to generate a new pair)"; \
+	elif ! command -v openssl >/dev/null 2>&1; then echo "  Skipped: $$key (openssl not found; install it and re-run make setup)"; \
+	elif mkdir -p certs/govpay && openssl genrsa -out "$$key" 2048 2>/dev/null && openssl rsa -in "$$key" -pubout -out "$$pub" 2>/dev/null; then \
+		echo "  Created: $$key, $$pub (local only; never register it with GovPay+)"; \
+	else rm -f "$$key" "$$pub"; echo "  Skipped: $$key (openssl failed; fix it and re-run make setup)"; fi
 endif
 
 .PHONY: tools
