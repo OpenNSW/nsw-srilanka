@@ -6,6 +6,45 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-04
+
+### TL;DR
+
+- **What's new:** A task that starts two agency workflows, such as CDA's lot adjustment (a payment check, then the officer's review), no longer parks on the second. Trader Portal forms get dropdown fixes.
+- **What you need to do:** Deploy chart 1.3.1 to TNSW and the agencies. There's no migration and no config change. Before upgrading TNSW, let any `EXTERNAL_REVIEW` step that is still retrying finish.
+- **Watch for:** An `EXTERNAL_REVIEW` step dispatched before the upgrade and retried after it starts a second review task on the agency. Close the duplicate.
+
+### Upgrade notes
+
+- Upgrade the agency deployments (CDA, FCAU, NPQS, SLTB, EFC) with TNSW or before it. They take the new flow ID with no config change. ([#1323](https://github.com/OpenNSW/nsw-srilanka/pull/1323))
+- Before upgrading TNSW, let `EXTERNAL_REVIEW` steps that are still retrying finish, and avoid retrying parked ones until the upgrade is done. A dispatch sent again after the upgrade starts a second review task on the agency. Nothing fails: an agency admin closes the duplicate task. ([#1323](https://github.com/OpenNSW/nsw-srilanka/pull/1323))
+
+### Added
+
+- Forms can give their own message for a failed rule with `x-error-message`. ([#1383](https://github.com/OpenNSW/nsw-srilanka/pull/1383))
+
+### Changed
+
+- The `flowId` TNSW sends to an agency is `<taskId>-<service_workflow_id>`. Agency workflows started this way see it in their `taskId` variable. ([#1323](https://github.com/OpenNSW/nsw-srilanka/pull/1323))
+
+### Fixed
+
+- A task that starts a second agency workflow no longer gets a 409 and parks for an admin. ([#1323](https://github.com/OpenNSW/nsw-srilanka/pull/1323))
+- In Trader Portal forms, a dropdown opens on click rather than on focus, and a long one stays inside the window. An untouched new row is dropped when its dialog closes. ([#1383](https://github.com/OpenNSW/nsw-srilanka/pull/1383))
+
+### Known issues
+
+- SLC Edge callbacks held for retry are lost on a restart, and dropped after 24 hours. ([#1131](https://github.com/OpenNSW/nsw-srilanka/pull/1131))
+- With the `github` artifact loader, GitHub is a run-time dependency: definitions are fetched each time they are used.
+- Audit records are log lines sent over OTLP, with no store and no delivery guarantee. Without `otel.endpoint`, they are lost. Payments aren't audited.
+- The API connects to Temporal with a client certificate only, not an API key.
+- `/health` doesn't check Temporal.
+- The Helm chart has no persistent volume, so use S3 for storage.
+- The IdP is set up by hand from `idp/bootstrap/`.
+- Forms and workflows are in English only. The portal's own text is also in Sinhala and Tamil.
+- Admins can't list consignments or cases. They search by ID at `/admin`.
+- Cancelling a CDN in TNSW doesn't cancel it in ASYCUDA World. ([#988](https://github.com/OpenNSW/nsw-srilanka/pull/988))
+
 ## [1.3.0] - 2026-12-03
 
 ### TL;DR
@@ -1911,7 +1950,8 @@ TNSW depends on the services below, and the Helm chart deploys none of them. Thi
 - The Trader Portal is available in English only.
 - With the NSW Admin role selected, the Trader Portal's Consignments list does not load: the API accepts only the trader and CHA roles there. Admins open a consignment's engine status directly, at `/admin/consignments/<consignment ID>`.
 
-[Unreleased]: https://github.com/OpenNSW/nsw-srilanka/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/OpenNSW/nsw-srilanka/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/OpenNSW/nsw-srilanka/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/OpenNSW/nsw-srilanka/compare/v1.2.0...v1.3.0
 [1.2.1]: https://github.com/OpenNSW/nsw-srilanka/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/OpenNSW/nsw-srilanka/compare/v1.1.0...v1.2.0
