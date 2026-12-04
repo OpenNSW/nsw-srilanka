@@ -25,9 +25,6 @@ var clientFlowVarNames = caseflow.VarNames{
 	CaseID:        "consignmentId",
 	Input:         "notification",
 	CallbackToken: "callbackToken",
-	// The bare TNSW task ID, which TNSW sent as the flowId before it added the workflow.
-	// TODO(#1316): remove with caseflow's PriorFlowID when deprecating it.
-	PriorFlowID: "priorFlowId",
 }
 
 // mountAgency registers the agency's own routes: the route the systems flows.clients
