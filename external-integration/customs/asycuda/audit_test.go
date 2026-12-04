@@ -18,6 +18,7 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/external-integration/customs/asycuda/cdn"
 	"github.com/OpenNSW/nsw-srilanka/external-integration/customs/asycuda/cusdec"
 	"github.com/OpenNSW/nsw-srilanka/external-integration/customs/asycuda/document"
+	tnswaudit "github.com/OpenNSW/nsw-srilanka/internal/audit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -121,13 +122,14 @@ func TestSLCEHandler_AuditOutcomes(t *testing.T) {
 				records := capture.Records()
 				require.Len(t, records, 1)
 				r := records[0]
-				assert.Equal(t, nswaudit.EventCustoms, r.EventType)
+				assert.Equal(t, tnswaudit.EventCustoms, r.EventType)
 				assert.Equal(t, nswaudit.ActionUpdate, r.Action)
 				assert.Equal(t, wantStatus, r.Status)
 				assert.Equal(t, nswaudit.ActorService, r.ActorType)
 				assert.Equal(t, "customs-client", r.ActorID)
 				assert.Equal(t, "callback-trace", r.TraceID)
 				assert.Equal(t, tc.event, r.Metadata["eventType"])
+				assert.Equal(t, "case-1", r.CaseID)
 				assert.Equal(t, "case-1", r.Metadata["caseId"])
 				assert.Equal(t, wantHTTP, r.Metadata["httpStatus"])
 				wantLookup := "CBEX1/2026/E/1047"
@@ -135,12 +137,12 @@ func TestSLCEHandler_AuditOutcomes(t *testing.T) {
 					wantLookup = "edge-1"
 				}
 				if tc.cdn {
-					assert.Equal(t, nswaudit.TargetDispatchNote, r.TargetType)
+					assert.Equal(t, tnswaudit.TargetDispatchNote, r.TargetType)
 					assert.Equal(t, "note-1", r.TargetID)
 					assert.Equal(t, []string{wantLookup}, notes.lookups)
 					assert.Empty(t, decls.lookups)
 				} else {
-					assert.Equal(t, nswaudit.TargetDeclaration, r.TargetType)
+					assert.Equal(t, tnswaudit.TargetDeclaration, r.TargetType)
 					assert.Equal(t, "declaration-1", r.TargetID)
 					assert.Equal(t, []string{wantLookup}, decls.lookups)
 					assert.Empty(t, notes.lookups)
@@ -173,6 +175,7 @@ func TestSLCEHandler_AuditRejections(t *testing.T) {
 		assert.Equal(t, nswaudit.StatusFailure, records[0].Status)
 		assert.Equal(t, "customs-client", records[0].ActorID)
 		assert.NotEmpty(t, records[0].Metadata["error_code"])
+		assert.Empty(t, records[0].CaseID)
 	}
 }
 
@@ -190,6 +193,7 @@ func TestSLCEHandler_AuditLookupFailureDoesNotChangeResponse(t *testing.T) {
 		require.Len(t, records, 1)
 		assert.Equal(t, nswaudit.StatusSuccess, records[0].Status)
 		assert.Empty(t, records[0].TargetID)
+		assert.Empty(t, records[0].CaseID)
 		assert.NotEmpty(t, records[0].Metadata["targetResolutionError"])
 		assert.Equal(t, "CBEX1/2026/E/1047", records[0].Metadata["documentRef"])
 	}
@@ -361,14 +365,15 @@ func TestSLCEHandler_AuditRetryOutcome(t *testing.T) {
 			}
 			assert.Equal(t, true, delivery.Metadata["heldForRetry"])
 
-			assert.Equal(t, nswaudit.EventCustoms, outcome.EventType)
+			assert.Equal(t, tnswaudit.EventCustoms, outcome.EventType)
 			assert.Equal(t, nswaudit.ActionUpdate, outcome.Action)
 			assert.Equal(t, tc.wantStatus, outcome.Status)
 			assert.Equal(t, nswaudit.ActorService, outcome.ActorType)
 			assert.Equal(t, "customs-client", outcome.ActorID)
 			assert.Equal(t, "callback-trace", outcome.TraceID)
-			assert.Equal(t, nswaudit.TargetDeclaration, outcome.TargetType)
+			assert.Equal(t, tnswaudit.TargetDeclaration, outcome.TargetType)
 			assert.Equal(t, "declaration-1", outcome.TargetID)
+			assert.Equal(t, "case-1", outcome.CaseID)
 			assert.Equal(t, "case-1", outcome.Metadata["caseId"])
 			assert.Equal(t, cusdec.EventCusdecCancelled, outcome.Metadata["eventType"])
 			assert.Equal(t, "CBEX1/2026/E/1047", outcome.Metadata["documentRef"])
