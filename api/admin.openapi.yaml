@@ -127,6 +127,132 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/admin/dashboard/summary:
+    get:
+      summary: "[Admin] Dashboard KPI tiles"
+      description: |
+        The admin dashboard's KPI figures, read straight from the database:
+        today's volume and the work in progress. Read-only; nothing is
+        cached or written.
+
+        In TNSW it counts consignments. In agency mode it counts the
+        agency's own tasks (those one of its catalog roles may read), and
+        `inProgress.awaitingUser` counts the open ones waiting on the
+        officer.
+
+        Returns counts only, so no per-consignment audit event is recorded.
+        Served in both modes. Requires scope `consignment:adminread`.
+      operationId: adminGetDashboardSummary
+      parameters:
+        - name: since
+          in: query
+          required: true
+          description: >-
+            The start of "today" in the caller's time zone (their local
+            midnight), as an RFC 3339 time. Remember to encode a `+` offset
+            as `%2B`.
+          schema:
+            type: string
+            format: date-time
+          example: "2026-11-27T00:00:00+05:30"
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummary'
+        '400':
+          description: "`since` is missing or not an RFC 3339 time."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized. Missing or invalid bearer token, or not a user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden. The bearer token lacks scope `consignment:adminread`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/admin/dashboard/attention:
+    get:
+      summary: "[Admin] Dashboard needs-attention list"
+      description: |
+        What an admin should look at, newest first (by `since`), so new
+        consignments are on top: tasks parked ON_HOLD and, in TNSW only, in-progress cases
+        whose latest CusDec or dispatch note for a workflow ASYCUDA
+        rejected (FAILED). A resubmission clears a rejection. In agency
+        mode it lists the agency's own tasks only, with no `agency`.
+
+        A task on hold whose task workflow the engine reports failed (an
+        admin aborted its park) is listed with reason `TASK_FAILED`
+        instead of `ON_HOLD`: it can't be resumed. Only the page's tasks
+        are read from the engine, so `total` counts them either way, and a
+        task whose workflow can't be read is listed as `ON_HOLD`.
+
+        Returns IDs and task names only, so no per-consignment audit event
+        is recorded. Served in both modes. Requires scope
+        `consignment:adminread`.
+      operationId: adminGetDashboardAttention
+      parameters:
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardAttentionPage'
+        '400':
+          description: Invalid pagination parameters.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized. Missing or invalid bearer token, or not a user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden. The bearer token lacks scope `consignment:adminread`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/v1/admin/workflows/{id}/engine-status:
     get:
       summary: "[Admin] Get a workflow's raw engine state"
@@ -686,6 +812,105 @@ components:
         correlationId:
           type: string
           example: "1d67eb9ce46b7b08c6bcf1bdd91de5d5"
+
+    DashboardSummary:
+      type: object
+      required: [mode, createdToday, inProgress]
+      properties:
+        mode:
+          type: string
+          enum: [tnsw, agency]
+        createdToday:
+          type: object
+          required: [count, byFlow]
+          description: >-
+            Created since `since`: consignments in TNSW, broken down by flow;
+            the agency's own tasks in agency mode, with `byFlow` empty.
+          properties:
+            count:
+              type: integer
+              format: int64
+            byFlow:
+              type: object
+              additionalProperties:
+                type: integer
+                format: int64
+              example: { EXPORT: 30, IMPORT: 12 }
+        inProgress:
+          type: object
+          required: [count, finishedToday, awaitingUser]
+          description: >-
+            TNSW: consignments IN_PROGRESS, and those FINISHED since `since`.
+            Agency: the agency's open tasks, those COMPLETED since `since`,
+            and the open ones waiting on the officer (PENDING_USER or
+            PENDING_PAYMENT) in `awaitingUser`, which is always 0 in TNSW.
+          properties:
+            count:
+              type: integer
+              format: int64
+            finishedToday:
+              type: integer
+              format: int64
+            awaitingUser:
+              type: integer
+              format: int64
+
+    DashboardAttentionPage:
+      type: object
+      required: [items, total, offset, limit]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardAttentionItem'
+        total:
+          type: integer
+          format: int64
+          description: The size of the whole list.
+        offset:
+          type: integer
+        limit:
+          type: integer
+
+    DashboardAttentionItem:
+      type: object
+      required: [reason, caseId, itemId, taskName, since]
+      properties:
+        reason:
+          type: string
+          enum: [ON_HOLD, TASK_FAILED, ASYCUDA_REJECTED]
+          description: >-
+            ON_HOLD: a task parked for an admin. TASK_FAILED: a task on hold
+            whose task workflow has failed, so it can't be resumed.
+            ASYCUDA_REJECTED: the case's latest CusDec or dispatch note was
+            rejected (TNSW only).
+        caseId:
+          type: string
+        itemId:
+          type: string
+          description: >-
+            Unique to the row among items of its reason: the task's id, or the
+            rejected document's. A case can have several rejected dispatch
+            notes, one per dispatch-note workflow.
+        taskId:
+          type: string
+          description: The task on hold or failed; absent for an ASYCUDA rejection.
+        taskName:
+          type: string
+          description: >-
+            The task's title, or the rejected document ("CusDec submission",
+            "Cargo dispatch note").
+          example: Phytosanitary certificate review
+        agency:
+          type: string
+          description: >-
+            The agency the task belongs to, from its template id's prefix;
+            "Customs" for an ASYCUDA rejection. Absent in agency mode.
+          example: NPQS
+        since:
+          type: string
+          format: date-time
+          description: When the task was parked or the document rejected.
 
     Flow:
       type: string
