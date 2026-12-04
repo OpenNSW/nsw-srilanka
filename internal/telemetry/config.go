@@ -11,6 +11,10 @@ import (
 // Config is the optional otel section of config.yaml. Empty endpoint leaves
 // export off.
 type Config struct {
+	// Required makes Validate fail when Endpoint is empty, so the server
+	// refuses to start without export. Audit records (category=audit) are
+	// exported only over OTLP.
+	Required bool `yaml:"required"`
 	// Endpoint is the OTLP/HTTP base URL without a signal path
 	// (e.g. http://openobserve.nsw-infra-staging.svc.cluster.local:5080/api/default
 	// or http://otel-collector:4318). /v1/metrics, /v1/traces and /v1/logs are
@@ -32,10 +36,13 @@ func (c Config) Enabled() bool {
 	return strings.TrimSpace(c.Endpoint) != ""
 }
 
-// Validate checks the section when export is on; an empty endpoint needs
-// nothing else.
+// Validate checks the section when export is on. With export off, it fails
+// only when Required is set.
 func (c Config) Validate() error {
 	if !c.Enabled() {
+		if c.Required {
+			return fmt.Errorf("otel.endpoint is required when otel.required is true")
+		}
 		return nil
 	}
 	base, err := c.baseURL()
