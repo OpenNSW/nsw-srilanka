@@ -85,9 +85,19 @@ func (a *mockAgency) handleInject(w http.ResponseWriter, r *http.Request, agency
 		http.Error(w, "bad inject: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	taskID, _ := body[taskIDField].(string)
-	if taskID == "" {
+	flowID, _ := body[taskIDField].(string)
+	if flowID == "" {
 		http.Error(w, "missing "+taskIDField, http.StatusBadRequest)
+		return
+	}
+	// TNSW names the flow "<taskId>-<workflowId>", and a replay step names the TNSW task.
+	// The mock keeps one inject per task ID, so a task that starts two of an agency's
+	// workflows can't be replayed until injects are keyed by flow and
+	// replay.Agency.Respond names the workflow.
+	workflowID, _ := body["workflowId"].(string)
+	taskID, ok := strings.CutSuffix(flowID, "-"+workflowID)
+	if !ok {
+		http.Error(w, taskIDField+" does not end with -"+workflowID, http.StatusBadRequest)
 		return
 	}
 	a.mu.Lock()
