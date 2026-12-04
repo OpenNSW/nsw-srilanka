@@ -43,5 +43,10 @@ export const QUICK_FIND_COPY: LookupFormCopy = {
   helper: 'Exact ID match · opens the debugger',
 }
 
+// The dashboard's subtitle, naming consignments or an agency's cases.
+export const DASHBOARD_SUBTITLE = isAgencyMode
+  ? 'Operational overview of cases and workflows.'
+  : 'Operational overview of consignments and workflows.'
+
 // The quick-find card's link to the search tab.
 export const SEARCH_LINK_LABEL = isAgencyMode ? 'Go to Case search →' : 'Go to Consignment search →'

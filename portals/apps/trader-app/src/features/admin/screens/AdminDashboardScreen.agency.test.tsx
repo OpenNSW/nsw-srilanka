@@ -46,6 +46,12 @@ afterEach(() => {
 })
 
 describe('AdminDashboardScreen in an agency', () => {
+  it('describes an overview of cases, not consignments', () => {
+    renderScreen()
+    expect(screen.getByText('Operational overview of cases and workflows.')).toBeTruthy()
+    expect(screen.queryByText(/consignments/)).toBeNull()
+  })
+
   it('finds a case and links to the case search tab', () => {
     renderScreen()
     expect(screen.getByLabelText('Find a case')).toBeTruthy()
