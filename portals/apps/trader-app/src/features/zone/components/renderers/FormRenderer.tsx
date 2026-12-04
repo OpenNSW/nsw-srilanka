@@ -289,8 +289,8 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   }
 
   // A click on a handle's button. A form not complete enough for the handle
-  // shows what is missing instead. A draft saves at once; any other handle
-  // asks the user to confirm first.
+  // shows what is missing instead. A draft, or a handle whose pre_confirm says
+  // skip, goes at once; any other handle asks the user to confirm first.
   const handleAction = (h: Handle) => {
     if (!onAction) return
     if (!acceptsPartialForm(h) && !isValid) {
@@ -302,7 +302,7 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
       setShowErrors(true)
       return
     }
-    if (h.element === 'draft_action') {
+    if (h.element === 'draft_action' || h.pre_confirm?.skip) {
       dispatch(h)
       return
     }
@@ -401,8 +401,8 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
       {confirming && (
         <ConfirmDialog
           {...confirm.dialogProps}
-          title={t('tasks.confirm.title', { action: confirmingLabel })}
-          description={t('tasks.confirm.description')}
+          title={confirming.pre_confirm?.title ?? t('tasks.confirm.title', { action: confirmingLabel })}
+          description={confirming.pre_confirm?.description ?? t('tasks.confirm.description')}
           confirmLabel={confirmingLabel}
           cancelLabel={t('tasks.confirm.cancel')}
           onConfirm={() => dispatch(confirming)}
@@ -598,7 +598,8 @@ function isEmpty(value: unknown): boolean {
 
 // draft_action and secondary_action handles accept a partial form;
 // primary_action, danger_action and unknown elements require valid data.
-// Only draft_action skips the confirmation dialog (see handleAction).
+// draft_action, and any handle whose pre_confirm says skip, send without the
+// confirmation dialog (see handleAction).
 function acceptsPartialForm(h: Handle): boolean {
   return h.element === 'draft_action' || h.element === 'secondary_action'
 }
