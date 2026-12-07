@@ -25,7 +25,8 @@ func NewDashboardCounter(db *sql.DB) *DashboardCounter {
 	return &DashboardCounter{db: db}
 }
 
-// Summary counts every consignment, with "today" starting at since.
+// Summary counts every consignment, with "today" starting at since. It runs one query so
+// every count comes from the same snapshot.
 func (c *DashboardCounter) Summary(ctx context.Context, since time.Time) (*admindashboard.Summary, error) {
 	out := &admindashboard.Summary{
 		Mode:         DashboardModeTNSW,
@@ -33,32 +34,31 @@ func (c *DashboardCounter) Summary(ctx context.Context, since time.Time) (*admin
 	}
 
 	rows, err := c.db.QueryContext(ctx,
-		`SELECT flow, count(*) AS n FROM consignments WHERE created_at >= $1 GROUP BY flow`, since)
+		`SELECT co.flow,`+
+			` count(*) FILTER (WHERE co.created_at >= $1) AS created_today,`+
+			` count(*) FILTER (WHERE c.state = 'IN_PROGRESS') AS in_progress,`+
+			` count(*) FILTER (WHERE c.state = 'FINISHED' AND c.updated_at >= $1) AS finished_today`+
+			` FROM consignments co LEFT JOIN cases c ON c.id = co.id`+
+			` GROUP BY co.flow`, since)
 	if err != nil {
-		return nil, fmt.Errorf("count consignments created today: %w", err)
+		return nil, fmt.Errorf("count consignments: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var flow string
-		var n int64
-		if err := rows.Scan(&flow, &n); err != nil {
-			return nil, fmt.Errorf("count consignments created today: %w", err)
+		var createdToday, inProgress, finishedToday int64
+		if err := rows.Scan(&flow, &createdToday, &inProgress, &finishedToday); err != nil {
+			return nil, fmt.Errorf("count consignments: %w", err)
 		}
-		out.CreatedToday.ByFlow[flow] = n
-		out.CreatedToday.Count += n
+		if createdToday > 0 {
+			out.CreatedToday.ByFlow[flow] = createdToday
+			out.CreatedToday.Count += createdToday
+		}
+		out.InProgress.Count += inProgress
+		out.InProgress.FinishedToday += finishedToday
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("count consignments created today: %w", err)
+		return nil, fmt.Errorf("count consignments: %w", err)
 	}
-
-	var inProgress, finishedToday int64
-	if err := c.db.QueryRowContext(ctx,
-		`SELECT count(*) FILTER (WHERE c.state = 'IN_PROGRESS') AS in_progress,`+
-			` count(*) FILTER (WHERE c.state = 'FINISHED' AND c.updated_at >= $1) AS finished_today`+
-			` FROM cases c JOIN consignments co ON co.id = c.id`, since,
-	).Scan(&inProgress, &finishedToday); err != nil {
-		return nil, fmt.Errorf("count consignments by state: %w", err)
-	}
-	out.InProgress = admindashboard.InProgress{Count: inProgress, FinishedToday: finishedToday}
 	return out, nil
 }

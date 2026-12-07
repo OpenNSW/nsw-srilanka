@@ -149,8 +149,8 @@ paths:
           required: true
           description: >-
             The start of "today" in the caller's time zone (their local
-            midnight), as an RFC 3339 time. Remember to encode a `+` offset
-            as `%2B`.
+            midnight), as an RFC 3339 time. A `+` offset may be sent as is
+            or encoded as `%2B`.
           schema:
             type: string
             format: date-time
@@ -776,8 +776,8 @@ components:
           description: >-
             TNSW: consignments IN_PROGRESS, and those FINISHED since `since`.
             Agency: the agency's open tasks, those COMPLETED since `since`,
-            and the open ones waiting on the officer (PENDING_USER or
-            PENDING_PAYMENT) in `awaitingUser`, which is always 0 in TNSW.
+            and the open ones waiting on the officer (PENDING_USER) in
+            `awaitingUser`, which is always 0 in TNSW.
           properties:
             count:
               type: integer
