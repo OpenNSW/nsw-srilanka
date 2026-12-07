@@ -34,7 +34,7 @@ flowchart LR
 
     subgraph tnsw["TNSW backend"]
         catalog["config.yaml catalog<br/>roles.trader → Trader<br/>roles.cha → CHA"]
-        company[("company_records<br/>id: acme-exports<br/>ou_handle: acme-exports<br/>has_cha: true | false<br/>data: br_no, tin_no, ...")]
+        company[("company_records<br/>id: acme-exports<br/>ou_handle: acme-exports<br/>roles: {cha} | {}<br/>data: br_no, tin_no, ...")]
     end
 
     user --> token
@@ -58,9 +58,9 @@ flowchart LR
 - **What the portal shows comes from the scopes.** The portal shows each screen, menu item
   and button only to a user whose token carries the scope its API calls need (below). A
   signed-in user whose scopes reach none of its screens sees **Access Restricted**.
-- **Whether traders can pick a company as their CHA comes from `has_cha`.** The CHA picker
-  in the trader portal lists companies with `has_cha = true`, and the `cha_persist` plugin
-  refuses to assign a company without it.
+- **Whether traders can pick a company as their CHA comes from its `cha` role.** The CHA
+  picker in the trader portal lists companies whose `roles` hold `cha`, and the `cha_persist`
+  plugin refuses to assign a company without it.
 
 A consignment belongs to the trader's company, plus the CHA company the trader picks.
 A user acts as trader on consignments their company owns, and as CHA on consignments that
@@ -93,7 +93,7 @@ You need:
   | -------------------------------------- | ------------------------ | ----------------------------------------------------------- |
   | Company ID                             | `acme-exports`           | Lowercase, hyphenated, permanent. Used as the OU handle too |
   | Legal name                             | `ACME EXPORTS (PVT) LTD` |                                                             |
-  | Acts as CHA?                           | yes / no                 | Becomes `hasCha`                                            |
+  | Acts as CHA?                           | yes / no                 | Yes becomes `"roles": ["cha"]`                              |
   | Address, BR no., VAT no., TIN          | `PV-00123456`, ...       | Stored in `data`; read by workflows and forms               |
   | SLPA CMS client key                    | `agztNvLSUA`             | Only if registered with SLPA; else omit                     |
   | Agency registration numbers (e.g. CDA) | `CDA-EXP-000123`         | Only for agencies the company is registered with            |
@@ -196,7 +196,7 @@ Roles are inherited through groups. Never assign `Trader` or `CHA` to a user dir
 | act as CHA on other traders' consignments   | `CHA`               |
 | do both                                     | `Traders` and `CHA` |
 
-Adding a user to `CHA` only makes sense if the company will have `hasCha: true` in Step 4.
+Adding a user to `CHA` only makes sense if the company will have the `cha` role in Step 4.
 
 **Console:** Groups → `Traders` (or `CHA`) in the `Private Sector` OU → add members.
 
@@ -239,7 +239,7 @@ Write the company to a file. The shape is the one in
       "id": "acme-exports",
       "name": "ACME EXPORTS (PVT) LTD",
       "ouHandle": "acme-exports",
-      "hasCha": true,
+      "roles": ["cha"],
       "data": {
         "address": "No. 12, Main Street, Colombo 01, Sri Lanka",
         "br_no": "PV-00123456",
@@ -272,7 +272,7 @@ kubectl exec -i -n "$NS" "$POD" -- otc company apply -f /dev/stdin < acme-export
 Applied 1/1 company definitions (0 failed).
 ```
 
-`apply` is an upsert keyed on `id`: re-running it updates `name`, `ouHandle`, `hasCha` and
+`apply` is an upsert keyed on `id`: re-running it updates `name`, `ouHandle`, `roles` and
 **replaces `data` as a whole**. Always apply the complete record, not just the fields you
 are changing. That makes the file a good source of truth to keep, wherever your team keeps
 deployment config.
@@ -305,7 +305,7 @@ Confirm that `OU Handle` matches the handle from Step 1 character for character.
    If no company shows, the `ouHandle` in the token and the record's `ou_handle` differ.
 2. A **trader** sees **New consignment** and can create a consignment. A CHA-only user
    doesn't see it.
-3. If `hasCha` is true, a trader from **another** company sees ACME in the CHA picker,
+3. If ACME has the `cha` role, a trader from **another** company sees ACME in the CHA picker,
    and a CHA user from ACME sees consignments assigned to ACME once one is.
 4. A user in both groups sees, in one list, the consignments ACME is the trader on and
    those it is the CHA on.
@@ -319,7 +319,7 @@ JWT decoder you trust) and check `ouHandle`, `roles` and `aud`
 | Task                                    | Where                                                                                                                    |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Add another user to an existing company | Steps 2 and 3 only, in the company's existing OU                                                                         |
-| Make a trader company a CHA too         | Set `hasCha: true` and re-apply (Step 4), then add the CHA users to `CHA` (Step 3)                                       |
+| Make a trader company a CHA too         | Add `cha` to `roles` and re-apply (Step 4), then add the CHA users to `CHA` (Step 3)                                     |
 | Update BR / VAT / TIN / SLPA key        | Edit the file and re-apply, or `otc company edit <id>` (interactive; needs `-it`)                                        |
 | Remove a user's access                  | Disable or delete the user in ThunderID, or remove them from the groups. Nothing to change in TNSW                       |
 | Rename an OU handle                     | Avoid. If it can't be helped, change it in ThunderID and update `ouHandle` in TNSW together, since `ou_handle` is unique |
@@ -338,8 +338,8 @@ ThunderID.
 | **Access Restricted** after sign-in                   | The token lacks the screen's scope: the user isn't in `Traders` / `CHA`, or the portal's `IDP_SCOPES` doesn't request it              |
 | `403` on consignments or tasks                        | User not in `Traders` / `CHA`, or `catalog.roles` in `config.yaml` doesn't match the IdP role names                                   |
 | Token has no API scopes / `invalid_target` at sign-in | The portal isn't sending `resource=https://api.nsw-srilanka.local`; see [idp/README.md](../../idp/README.md#api-authorization-oauth2) |
-| Company missing from the CHA picker                   | `hasCha` is `false`                                                                                                                   |
-| `cha_persist: company "…" is not enabled as a CHA`    | Same: a trader picked a company whose `hasCha` was turned off since                                                                   |
+| Company missing from the CHA picker                   | `roles` doesn't hold `cha`                                                                                                            |
+| `cha_persist: company "…" is not enabled as a CHA`    | Same: a trader picked a company whose `cha` role was removed since                                                                    |
 | `ou_handle "…" is already used by another company`    | Two records claim the same OU. Each OU maps to exactly one company                                                                    |
 | `otc`: `Failed to load configuration`                 | Running outside the pod without `CONFIG_PATH`, or a `{{env:…}}` placeholder in `config.yaml` is unset                                 |
 | User created but can't sign in to the trader portal   | Wrong user type. `TraderApp` admits `Private_User` (traders and CHAs) and `Admin_User` (NSW admins)                                   |

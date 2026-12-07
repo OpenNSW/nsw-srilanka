@@ -124,7 +124,7 @@ func TestHandler_HandleGetProfile_Success(t *testing.T) {
 		ID:       "company-1",
 		Name:     "Test Company",
 		OUHandle: "ou-handle-1",
-		HasCHA:   true,
+		Roles:    company.Roles{"cha"},
 	}
 
 	uSvc := &stubUserService{
@@ -157,6 +157,9 @@ func TestHandler_HandleGetProfile_Success(t *testing.T) {
 	}
 	if resp.Company == nil || resp.Company.ID != "company-1" {
 		t.Errorf("expected company id 'company-1', got %+v", resp.Company)
+	}
+	if resp.Company != nil && (len(resp.Company.Roles) != 1 || resp.Company.Roles[0] != "cha") {
+		t.Errorf("expected company roles [cha], got %v", resp.Company.Roles)
 	}
 }
 

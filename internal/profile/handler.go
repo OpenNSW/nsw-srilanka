@@ -77,7 +77,7 @@ func (h *Handler) HandleGetProfile(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else if comp != nil {
-			companySummary = &company.Summary{ID: comp.ID, Name: comp.Name, HasCHA: comp.HasCHA}
+			companySummary = &company.Summary{ID: comp.ID, Name: comp.Name, Roles: comp.Roles}
 		}
 	}
 

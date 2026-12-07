@@ -12,12 +12,14 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
 	"gorm.io/gorm"
 
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
+	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 )
 
@@ -221,7 +223,7 @@ func handleAddCompany() {
 		ID:       id,
 		Name:     name,
 		OUHandle: ouHandle,
-		HasCHA:   hasCHA,
+		Roles:    withCHARole(nil, hasCHA),
 		Data:     dataBytes,
 	}
 
@@ -257,13 +259,13 @@ func handleListCompanies() {
 	fmt.Printf("Found %d company record(s):\n\n", len(result.Items))
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	_, _ = fmt.Fprintln(w, "ID\tNAME\tHAS CHA")
-	_, _ = fmt.Fprintln(w, "--\t----\t-------")
+	_, _ = fmt.Fprintln(w, "ID\tNAME\tROLES")
+	_, _ = fmt.Fprintln(w, "--\t----\t-----")
 	for _, r := range result.Items {
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%t\n",
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n",
 			r.ID,
 			r.Name,
-			r.HasCHA,
+			strings.Join(r.Roles, ","),
 		)
 	}
 	_ = w.Flush()
@@ -282,11 +284,31 @@ type applyFile struct {
 // It's a dedicated type (rather than reusing Record directly) so the file format doesn't
 // accidentally expose DB-managed fields like CreatedAt/UpdatedAt.
 type companySpec struct {
-	ID       string          `json:"id"`
-	Name     string          `json:"name"`
-	OUHandle string          `json:"ouHandle"`
-	HasCHA   bool            `json:"hasCha"`
-	Data     json.RawMessage `json:"data"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	OUHandle string   `json:"ouHandle"`
+	Roles    []string `json:"roles"`
+	// HasCHA true gives the company the cha role, as "roles": ["cha"] does.
+	HasCHA bool            `json:"hasCha"`
+	Data   json.RawMessage `json:"data"`
+}
+
+// roles is the spec's roles, with the cha role when HasCHA is set.
+func (s companySpec) roles() []string {
+	if !s.HasCHA {
+		return s.Roles
+	}
+	return withCHARole(s.Roles, true)
+}
+
+// withCHARole returns roles with the cha role added when cha is true, or removed when it is
+// false. It leaves roles itself unchanged.
+func withCHARole(roles []string, isCHA bool) []string {
+	out := slices.DeleteFunc(slices.Clone(roles), func(role string) bool { return role == cha.CompanyRole })
+	if isCHA {
+		out = append(out, cha.CompanyRole)
+	}
+	return out
 }
 
 // parseApplyFile decodes a declarative apply file. The "companies" key must be present
@@ -339,7 +361,7 @@ func handleApplyCompanies(args []string) {
 			ID:       spec.ID,
 			Name:     spec.Name,
 			OUHandle: spec.OUHandle,
-			HasCHA:   spec.HasCHA,
+			Roles:    spec.roles(),
 			Data:     spec.Data,
 		}
 		if err := svc.UpsertCompany(context.Background(), record); err != nil {
@@ -378,7 +400,7 @@ func handleViewCompany(id string) {
 	fmt.Printf("ID:         %s\n", r.ID)
 	fmt.Printf("Name:       %s\n", r.Name)
 	fmt.Printf("OU Handle:  %s\n", r.OUHandle)
-	fmt.Printf("Has CHA:    %t\n", r.HasCHA)
+	fmt.Printf("Roles:      %s\n", strings.Join(r.Roles, ", "))
 	fmt.Printf("Created At: %s\n", r.CreatedAt.Format("2006-01-02 15:04:05"))
 	fmt.Printf("Updated At: %s\n", r.UpdatedAt.Format("2006-01-02 15:04:05"))
 	fmt.Println("Metadata (Data JSON):")
@@ -416,7 +438,8 @@ func handleEditCompany(id string) {
 
 	name := promptString(reader, "Company Name", true, record.Name)
 	ouHandle := promptString(reader, "IdP Organisational Unit Handle (ou_handle)", true, record.OUHandle)
-	hasCHA := promptBool(reader, "Has Customs House Agent (CHA) capability?", record.HasCHA)
+	isCHA := record.HasRole(cha.CompanyRole)
+	hasCHA := promptBool(reader, "Has Customs House Agent (CHA) capability?", isCHA)
 
 	var fields company.CompanyFieldsUpdate
 	if name != record.Name {
@@ -425,8 +448,9 @@ func handleEditCompany(id string) {
 	if ouHandle != record.OUHandle {
 		fields.OUHandle = &ouHandle
 	}
-	if hasCHA != record.HasCHA {
-		fields.HasCHA = &hasCHA
+	if hasCHA != isCHA {
+		roles := withCHARole(record.Roles, hasCHA)
+		fields.Roles = &roles
 	}
 	if err := svc.UpdateCompanyFields(context.Background(), id, fields); err != nil {
 		if errors.Is(err, company.ErrOUHandleConflict) {

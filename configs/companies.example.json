@@ -4,7 +4,7 @@
       "id": "adam-pvt-ltd",
       "name": "ADAM PVT LTD",
       "ouHandle": "adam-pvt-ltd",
-      "hasCha": true,
+      "roles": ["cha"],
       "data": {
         "br_no": "PV-00123456",
         "vat_no": "VAT-409123456-7000",
@@ -34,7 +34,7 @@
       "id": "edward-pvt-ltd",
       "name": "EDWARD PVT LTD",
       "ouHandle": "edward-pvt-ltd",
-      "hasCha": true,
+      "roles": ["cha"],
       "data": {
         "br_no": "PV-00876543",
         "vat_no": "VAT-409876543-7000",
@@ -64,7 +64,7 @@
       "id": "cda",
       "name": "CDA Company",
       "ouHandle": "cda-company",
-      "hasCha": true,
+      "roles": ["cha"],
       "data": {
         "br_no": "PV-00123456",
         "vat_no": "VAT-409123456-7000",
@@ -94,7 +94,7 @@
       "id": "fcau",
       "name": "FCAU Company",
       "ouHandle": "fcau-company",
-      "hasCha": true,
+      "roles": ["cha"],
       "data": {
         "br_no": "PV-00876543",
         "vat_no": "VAT-409876543-7000",
@@ -124,7 +124,7 @@
       "id": "npqs",
       "name": "NPQS Company",
       "ouHandle": "npqs-company",
-      "hasCha": true,
+      "roles": ["cha"],
       "data": {
         "br_no": "PV-00000001",
         "vat_no": "VAT-409000000-7000",
@@ -154,7 +154,7 @@
       "id": "govtech",
       "name": "GovTech Company",
       "ouHandle": "govtech-company",
-      "hasCha": true,
+      "roles": ["cha"],
       "data": {
         "br_no": "PV-00000002",
         "vat_no": "VAT-409000001-7000",
@@ -184,7 +184,7 @@
       "id": "piu",
       "name": "PIU Company",
       "ouHandle": "piu-company",
-      "hasCha": true,
+      "roles": ["cha"],
       "data": {
         "br_no": "PV-00000004",
         "vat_no": "VAT-409000003-7000",
@@ -214,7 +214,7 @@
       "id": "sltb",
       "name": "SLTB Company",
       "ouHandle": "sltb-company",
-      "hasCha": true,
+      "roles": ["cha"],
       "data": {
         "br_no": "PV-00000005",
         "vat_no": "VAT-409000004-7000",
