@@ -177,6 +177,8 @@ type row struct {
 
 // Attention lists a page of the needs-attention list, newest first (by since, when the item
 // started needing attention) so new consignments are on top, with the size of the whole list.
+// The page query computes the total too, so both come from the same snapshot. Only a page past
+// the end, which has no row to carry it, counts the list in a second query.
 // An on-hold task whose task workflow has failed is reported as ReasonTaskFailed; only the
 // page's tasks are read from the engine, so the total and the paging come from the database alone.
 func (s *Service) Attention(ctx context.Context, offset, limit int) ([]Item, int64, error) {
@@ -185,18 +187,17 @@ func (s *Service) Attention(ctx context.Context, offset, limit int) ([]Item, int
 	}
 	q, args := s.listSQL()
 
-	var total int64
-	// #nosec G202 -- listSQL's text holds only constants and numbered placeholders; every value is bound.
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM (`+q+`) a`, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count needs-attention items: %w", err)
-	}
-	if total == 0 || int64(offset) >= total {
-		return []Item{}, total, nil
-	}
-
-	rows, err := s.page(ctx, q, args, offset, limit)
+	rows, total, err := s.page(ctx, q, args, offset, limit)
 	if err != nil {
 		return nil, 0, err
+	}
+	if len(rows) == 0 {
+		if offset > 0 {
+			if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM (`+q+`) a`, args...).Scan(&total); err != nil {
+				return nil, 0, fmt.Errorf("count needs-attention items: %w", err)
+			}
+		}
+		return []Item{}, total, nil
 	}
 
 	items := make([]Item, 0, len(rows))
@@ -234,29 +235,32 @@ func (s *Service) Attention(ctx context.Context, offset, limit int) ([]Item, int
 	return items, total, nil
 }
 
-// page reads one page of the list q, whose arguments are args.
-func (s *Service) page(ctx context.Context, q string, args []any, offset, limit int) ([]row, error) {
+// page reads one page of the list q, whose arguments are args, and the size of the whole list.
+// The size is 0 when the page is empty.
+func (s *Service) page(ctx context.Context, q string, args []any, offset, limit int) ([]row, int64, error) {
 	// #nosec G202 -- listSQL's text holds only constants and numbered placeholders; every value is bound.
-	query := `SELECT reason, case_id, task_id, task_template_id, manifest_version, since, item_id, workflow_id FROM (` + q + `) a` +
+	query := `SELECT reason, case_id, task_id, task_template_id, manifest_version, since, item_id, workflow_id,` +
+		` count(*) OVER () AS total FROM (` + q + `) a` +
 		fmt.Sprintf(` ORDER BY since DESC, case_id, item_id OFFSET $%d LIMIT $%d`, len(args)+1, len(args)+2)
 	rs, err := s.db.QueryContext(ctx, query, append(args, offset, limit)...)
 	if err != nil {
-		return nil, fmt.Errorf("list needs-attention items: %w", err)
+		return nil, 0, fmt.Errorf("list needs-attention items: %w", err)
 	}
 	defer func() { _ = rs.Close() }()
 
 	var rows []row
+	var total int64
 	for rs.Next() {
 		var r row
-		if err := rs.Scan(&r.Reason, &r.CaseID, &r.TaskID, &r.TaskTemplateID, &r.ManifestVersion, &r.Since, &r.ItemID, &r.WorkflowID); err != nil {
-			return nil, fmt.Errorf("list needs-attention items: %w", err)
+		if err := rs.Scan(&r.Reason, &r.CaseID, &r.TaskID, &r.TaskTemplateID, &r.ManifestVersion, &r.Since, &r.ItemID, &r.WorkflowID, &total); err != nil {
+			return nil, 0, fmt.Errorf("list needs-attention items: %w", err)
 		}
 		rows = append(rows, r)
 	}
 	if err := rs.Err(); err != nil {
-		return nil, fmt.Errorf("list needs-attention items: %w", err)
+		return nil, 0, fmt.Errorf("list needs-attention items: %w", err)
 	}
-	return rows, nil
+	return rows, total, nil
 }
 
 // failedTaskWorkflows reads the task workflows of the page's on-hold items (keyed by their index)

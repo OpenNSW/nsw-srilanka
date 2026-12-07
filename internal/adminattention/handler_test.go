@@ -60,10 +60,9 @@ func TestHandler_GetAttention(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			db, mock, _ := newRecordingMockDB(t)
-			mock.ExpectQuery(attentionCountQuery).WillReturnRows(attentionCount(30))
 			mock.ExpectQuery(attentionListQuery).WithArgs(tc.offset, tc.limit).
 				WillReturnRows(sqlmock.NewRows(attentionColumns).
-					AddRow(ReasonOnHold, "case-1", "task-1", "sltb-blendsheet", 1, heldAt(5), "task-1", nil))
+					AddRow(ReasonOnHold, "case-1", "task-1", "sltb-blendsheet", 1, heldAt(5), "task-1", nil, 30))
 
 			h := NewHandler(NewService(db, emptyArtifactSet(t), nil, false, nil))
 			rec := httptest.NewRecorder()
@@ -90,7 +89,7 @@ func TestHandler_GetAttention(t *testing.T) {
 
 	t.Run("database error", func(t *testing.T) {
 		db, mock, _ := newRecordingMockDB(t)
-		mock.ExpectQuery(attentionCountQuery).WillReturnError(errors.New("connection reset"))
+		mock.ExpectQuery(attentionListQuery).WillReturnError(errors.New("connection reset"))
 		h := NewHandler(NewService(db, emptyArtifactSet(t), nil, false, nil))
 		rec := httptest.NewRecorder()
 		h.HandleGetAttention(rec, attentionRequest(adminUser, ""))
@@ -100,7 +99,7 @@ func TestHandler_GetAttention(t *testing.T) {
 
 	t.Run("empty list", func(t *testing.T) {
 		db, mock, _ := newRecordingMockDB(t)
-		mock.ExpectQuery(attentionCountQuery).WillReturnRows(attentionCount(0))
+		mock.ExpectQuery(attentionListQuery).WillReturnRows(sqlmock.NewRows(attentionColumns))
 		h := NewHandler(NewService(db, emptyArtifactSet(t), nil, false, nil))
 		rec := httptest.NewRecorder()
 		h.HandleGetAttention(rec, attentionRequest(adminUser, ""))

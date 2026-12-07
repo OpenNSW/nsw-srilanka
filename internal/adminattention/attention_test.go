@@ -51,7 +51,7 @@ func emptyArtifactSet(t *testing.T) *artifact.Set {
 	return set
 }
 
-var attentionColumns = []string{"reason", "case_id", "task_id", "task_template_id", "manifest_version", "since", "item_id", "workflow_id"}
+var attentionColumns = []string{"reason", "case_id", "task_id", "task_template_id", "manifest_version", "since", "item_id", "workflow_id", "total"}
 
 func attentionCount(n int64) *sqlmock.Rows { return sqlmock.NewRows([]string{"count"}).AddRow(n) }
 
@@ -59,8 +59,9 @@ func heldAt(h int) time.Time { return time.Date(2026, 11, 25, h, 0, 0, 0, time.U
 
 const (
 	attentionCountQuery = `SELECT count\(\*\) FROM \(SELECT 'ON_HOLD' AS reason`
-	attentionListQuery  = `SELECT reason, case_id, task_id, task_template_id, manifest_version, since, item_id, workflow_id FROM \(SELECT 'ON_HOLD' AS reason`
-	attentionOrder      = `ORDER BY since DESC, case_id, item_id OFFSET \$\d+ LIMIT \$\d+`
+	attentionListQuery  = `SELECT reason, case_id, task_id, task_template_id, manifest_version, since, item_id, workflow_id,` +
+		` count\(\*\) OVER \(\) AS total FROM \(SELECT 'ON_HOLD' AS reason`
+	attentionOrder = `ORDER BY since DESC, case_id, item_id OFFSET \$\d+ LIMIT \$\d+`
 )
 
 func TestService_Attention_TNSW(t *testing.T) {
@@ -75,17 +76,15 @@ func TestService_Attention_TNSW(t *testing.T) {
 		`JOIN cases c ON c.id = d.case_id WHERE d.status = 'FAILED' AND c.state = 'IN_PROGRESS' UNION ALL .*` +
 		`FROM dispatch_notes .* ORDER BY case_id, workflow_id, created_at DESC, id DESC\) d ` +
 		`JOIN cases c ON c.id = d.case_id WHERE d.status = 'FAILED' AND c.state = 'IN_PROGRESS'\) r`
-	mock.ExpectQuery(attentionCountQuery + `.*` + rejected + `\) a$`).
-		WillReturnRows(attentionCount(5))
 	mock.ExpectQuery(attentionListQuery+`.*`+rejected+`\) a `+attentionOrder).
 		WithArgs(0, 10).
 		WillReturnRows(sqlmock.NewRows(attentionColumns).
-			AddRow(ReasonOnHold, "case-1", "task-1", "npqs-phyto-review", 2, heldAt(1), "task-1", "task-wf-1").
-			AddRow(ReasonOnHold, "case-2", "task-2", "customs-cusdec-prep", 1, heldAt(2), "task-2", "task-wf-2").
-			AddRow(ReasonAsycudaRejected, "case-3", nil, asycudaKindCusdec, 0, heldAt(0), "cusdec-3", nil).
-			AddRow(ReasonAsycudaRejected, "case-4", nil, asycudaKindCDN, 0, heldAt(3), "cdn-4a", nil).
+			AddRow(ReasonOnHold, "case-1", "task-1", "npqs-phyto-review", 2, heldAt(1), "task-1", "task-wf-1", 5).
+			AddRow(ReasonOnHold, "case-2", "task-2", "customs-cusdec-prep", 1, heldAt(2), "task-2", "task-wf-2", 5).
+			AddRow(ReasonAsycudaRejected, "case-3", nil, asycudaKindCusdec, 0, heldAt(0), "cusdec-3", nil, 5).
+			AddRow(ReasonAsycudaRejected, "case-4", nil, asycudaKindCDN, 0, heldAt(3), "cdn-4a", nil, 5).
 			// A second rejected dispatch note on the same case (another CDN workflow) is its own row.
-			AddRow(ReasonAsycudaRejected, "case-4", nil, asycudaKindCDN, 0, heldAt(3), "cdn-4b", nil))
+			AddRow(ReasonAsycudaRejected, "case-4", nil, asycudaKindCDN, 0, heldAt(3), "cdn-4b", nil, 5))
 
 	items, total, err := svc.Attention(context.Background(), 0, 10)
 	require.NoError(t, err)
@@ -111,11 +110,10 @@ func TestService_Attention_TNSW(t *testing.T) {
 func TestService_Attention_TNSW_UnprefixedTemplateID(t *testing.T) {
 	db, mock, _ := newRecordingMockDB(t)
 	svc := NewService(db, emptyArtifactSet(t), nil, false, nil)
-	mock.ExpectQuery(attentionCountQuery).WillReturnRows(attentionCount(1))
 	mock.ExpectQuery(attentionListQuery).
 		WithArgs(0, 10).
 		WillReturnRows(sqlmock.NewRows(attentionColumns).
-			AddRow(ReasonOnHold, "case-1", "task-1", "review", 1, heldAt(1), "task-1", nil))
+			AddRow(ReasonOnHold, "case-1", "task-1", "review", 1, heldAt(1), "task-1", nil, 1))
 
 	items, _, err := svc.Attention(context.Background(), 0, 10)
 	require.NoError(t, err)
@@ -131,13 +129,10 @@ func TestService_Attention_Agency(t *testing.T) {
 	svc := NewService(db, emptyArtifactSet(t), nil, true, []string{"nppo_officer", "officer"})
 
 	ownFilter := `WHERE t.state = 'ON_HOLD' AND EXISTS \(SELECT 1 FROM taskflow_task_roles r WHERE r.task_id = t.task_id AND r.role IN \(\$1,\$2\)\)\) a`
-	mock.ExpectQuery(attentionCountQuery+`.*`+ownFilter+`$`).
-		WithArgs("nppo_officer", "officer").
-		WillReturnRows(attentionCount(1))
 	mock.ExpectQuery(attentionListQuery+`.*`+ownFilter+` `+regexp.QuoteMeta(`ORDER BY since DESC, case_id, item_id OFFSET $3 LIMIT $4`)).
 		WithArgs("nppo_officer", "officer", 0, 10).
 		WillReturnRows(sqlmock.NewRows(attentionColumns).
-			AddRow(ReasonOnHold, "case-9", "task-9", "npqs-inspection-booking", 3, heldAt(4), "task-9", "task-wf-9"))
+			AddRow(ReasonOnHold, "case-9", "task-9", "npqs-inspection-booking", 3, heldAt(4), "task-9", "task-wf-9", 1))
 
 	items, total, err := svc.Attention(context.Background(), 0, 10)
 	require.NoError(t, err)
@@ -173,42 +168,72 @@ func TestService_Attention_AgencyWithoutRoles(t *testing.T) {
 	}
 }
 
-// A page past the end of the list, or an empty list, reads no page.
-func TestService_Attention_PastTheEnd(t *testing.T) {
-	for name, tc := range map[string]struct {
-		total  int64
-		offset int
-	}{
-		"empty list":   {total: 0, offset: 0},
-		"past the end": {total: 3, offset: 10},
-	} {
-		t.Run(name, func(t *testing.T) {
-			db, mock, _ := newRecordingMockDB(t)
-			svc := NewService(db, emptyArtifactSet(t), nil, false, nil)
-			mock.ExpectQuery(attentionCountQuery).WillReturnRows(attentionCount(tc.total))
+// The page query carries the total, so a page with items needs no second query.
+func TestService_Attention_TotalFromThePageQuery(t *testing.T) {
+	db, mock, ran := newRecordingMockDB(t)
+	svc := NewService(db, emptyArtifactSet(t), nil, false, nil)
+	mock.ExpectQuery(attentionListQuery).
+		WithArgs(10, 10).
+		WillReturnRows(sqlmock.NewRows(attentionColumns).
+			AddRow(ReasonOnHold, "case-1", "task-1", "npqs-apply", 1, heldAt(1), "task-1", nil, 11))
 
-			items, total, err := svc.Attention(context.Background(), tc.offset, 10)
-			require.NoError(t, err)
-			require.NoError(t, mock.ExpectationsWereMet())
-			assert.Equal(t, tc.total, total)
-			assert.Equal(t, []Item{}, items)
-		})
-	}
+	items, total, err := svc.Attention(context.Background(), 10, 10)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	assert.Equal(t, int64(11), total)
+	assert.Len(t, items, 1)
+	assert.Len(t, *ran, 1, "the total comes with the page")
+}
+
+// An empty first page means an empty list, so nothing more is read.
+func TestService_Attention_EmptyList(t *testing.T) {
+	db, mock, ran := newRecordingMockDB(t)
+	svc := NewService(db, emptyArtifactSet(t), nil, false, nil)
+	mock.ExpectQuery(attentionListQuery).
+		WithArgs(0, 10).
+		WillReturnRows(sqlmock.NewRows(attentionColumns))
+
+	items, total, err := svc.Attention(context.Background(), 0, 10)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	assert.Equal(t, int64(0), total)
+	assert.Equal(t, []Item{}, items)
+	assert.Len(t, *ran, 1)
+}
+
+// A page past the end has no row to carry the total, so the list is counted, letting the
+// client go back to a page that has items.
+func TestService_Attention_PastTheEnd(t *testing.T) {
+	db, mock, _ := newRecordingMockDB(t)
+	svc := NewService(db, emptyArtifactSet(t), nil, false, nil)
+	mock.ExpectQuery(attentionListQuery).
+		WithArgs(10, 10).
+		WillReturnRows(sqlmock.NewRows(attentionColumns))
+	mock.ExpectQuery(attentionCountQuery).WillReturnRows(attentionCount(3))
+
+	items, total, err := svc.Attention(context.Background(), 10, 10)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+
+	assert.Equal(t, int64(3), total)
+	assert.Equal(t, []Item{}, items)
 }
 
 func TestService_Attention_CountError(t *testing.T) {
 	db, mock, _ := newRecordingMockDB(t)
 	svc := NewService(db, emptyArtifactSet(t), nil, false, nil)
+	mock.ExpectQuery(attentionListQuery).WillReturnRows(sqlmock.NewRows(attentionColumns))
 	mock.ExpectQuery(attentionCountQuery).WillReturnError(errors.New("connection reset"))
 
-	_, _, err := svc.Attention(context.Background(), 0, 10)
+	_, _, err := svc.Attention(context.Background(), 10, 10)
 	assert.ErrorContains(t, err, "count needs-attention items")
 }
 
 func TestService_Attention_QueryError(t *testing.T) {
 	db, mock, _ := newRecordingMockDB(t)
 	svc := NewService(db, emptyArtifactSet(t), nil, false, nil)
-	mock.ExpectQuery(attentionCountQuery).WillReturnRows(attentionCount(2))
 	mock.ExpectQuery(attentionListQuery).WillReturnError(errors.New("connection reset"))
 
 	_, _, err := svc.Attention(context.Background(), 0, 10)
@@ -249,16 +274,15 @@ func TestService_Attention_FailedTaskWorkflows(t *testing.T) {
 		missing: map[string]bool{"task-wf-missing": true},
 	}
 	svc := NewService(db, emptyArtifactSet(t), engine, false, nil)
-	mock.ExpectQuery(attentionCountQuery).WillReturnRows(attentionCount(6))
 	mock.ExpectQuery(attentionListQuery).
 		WithArgs(0, 10).
 		WillReturnRows(sqlmock.NewRows(attentionColumns).
-			AddRow(ReasonOnHold, "case-1", "task-1", "npqs-apply", 1, heldAt(1), "task-1", "task-wf-aborted").
-			AddRow(ReasonOnHold, "case-2", "task-2", "npqs-apply", 1, heldAt(2), "task-2", "task-wf-parked").
-			AddRow(ReasonOnHold, "case-3", "task-3", "npqs-apply", 1, heldAt(3), "task-3", "task-wf-unreadable").
-			AddRow(ReasonOnHold, "case-4", "task-4", "npqs-apply", 1, heldAt(4), "task-4", nil).
-			AddRow(ReasonOnHold, "case-6", "task-6", "npqs-apply", 1, heldAt(5), "task-6", "task-wf-missing").
-			AddRow(ReasonAsycudaRejected, "case-5", nil, asycudaKindCusdec, 0, heldAt(0), "cusdec-5", nil))
+			AddRow(ReasonOnHold, "case-1", "task-1", "npqs-apply", 1, heldAt(1), "task-1", "task-wf-aborted", 6).
+			AddRow(ReasonOnHold, "case-2", "task-2", "npqs-apply", 1, heldAt(2), "task-2", "task-wf-parked", 6).
+			AddRow(ReasonOnHold, "case-3", "task-3", "npqs-apply", 1, heldAt(3), "task-3", "task-wf-unreadable", 6).
+			AddRow(ReasonOnHold, "case-4", "task-4", "npqs-apply", 1, heldAt(4), "task-4", nil, 6).
+			AddRow(ReasonOnHold, "case-6", "task-6", "npqs-apply", 1, heldAt(5), "task-6", "task-wf-missing", 6).
+			AddRow(ReasonAsycudaRejected, "case-5", nil, asycudaKindCusdec, 0, heldAt(0), "cusdec-5", nil, 6))
 
 	items, total, err := svc.Attention(context.Background(), 0, 10)
 	require.NoError(t, err)
