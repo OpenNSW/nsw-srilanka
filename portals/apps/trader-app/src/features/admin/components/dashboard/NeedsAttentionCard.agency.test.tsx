@@ -47,6 +47,8 @@ describe('NeedsAttentionCard in an agency', () => {
             }}
             page={0}
             onPageChange={vi.fn()}
+            expanded={false}
+            onExpandedChange={vi.fn()}
           />
         </MemoryRouter>
       </Theme>,

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@radix-ui/themes'
 import { ReloadIcon } from '@radix-ui/react-icons'
-import { useDashboardAttention, useDashboardSummary } from '@/features/admin/hooks'
+import { ATTENTION_PAGE_SIZE, useDashboardAttention, useDashboardSummary } from '@/features/admin/hooks'
 import { formatClock } from '@/features/admin/components/dashboard/format'
 import { KpiRow } from '@/features/admin/components/dashboard/KpiRow'
 import { DASHBOARD_SUBTITLE } from '@/features/admin/components/search/copy'
@@ -10,14 +10,25 @@ import { NeedsAttentionCard } from '@/features/admin/components/dashboard/NeedsA
 // The admin's landing page (/admin): an operational overview of consignments, or an agency's
 // cases, with a quick ID lookup and the work waiting on an admin. The search tab (/admin/search)
 // has the full search. Every figure is read when the page opens; Refresh reads them all again.
+//
+// The screen owns the needs-attention list's page and whether it is expanded, and keeps them in
+// step with what a load brought back: once the list fits on one page it collapses, and it goes
+// back to the first page when the page on screen empties or the list collapses. An empty list
+// stays where it is, since the card shows all clear and the first page has nothing more to show.
 export function AdminDashboardScreen() {
   const summary = useDashboardSummary()
   const [attentionPage, setAttentionPage] = useState(0)
+  const [attentionExpanded, setAttentionExpanded] = useState(false)
   const attention = useDashboardAttention(attentionPage)
 
-  // A refresh can empty the page on screen (its items were dealt with): go back to the first.
-  if (attentionPage > 0 && !attention.isFetching && attention.page?.items.length === 0) {
-    setAttentionPage(0)
+  const settled = !attention.isFetching && !attention.error ? attention.page : null
+  if (settled) {
+    if (attentionExpanded && settled.total <= ATTENTION_PAGE_SIZE) {
+      setAttentionExpanded(false)
+    }
+    if (attentionPage > 0 && settled.total > 0 && (settled.items.length === 0 || !attentionExpanded)) {
+      setAttentionPage(0)
+    }
   }
 
   const isFetching = summary.isFetching || attention.isFetching
@@ -52,7 +63,13 @@ export function AdminDashboardScreen() {
         </div>
         <KpiRow summary={summary.summary} error={summary.error} onRetry={summary.refetch} />
         <div className="mt-4">
-          <NeedsAttentionCard attention={attention} page={attentionPage} onPageChange={setAttentionPage} />
+          <NeedsAttentionCard
+            attention={attention}
+            page={attentionPage}
+            onPageChange={setAttentionPage}
+            expanded={attentionExpanded}
+            onExpandedChange={setAttentionExpanded}
+          />
         </div>
       </div>
     </div>

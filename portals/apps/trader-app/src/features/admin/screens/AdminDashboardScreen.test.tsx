@@ -274,5 +274,55 @@ describe('AdminDashboardScreen', () => {
         expect(mockGetAttention).toHaveBeenLastCalledWith({ offset: 10, limit: 10 }, expect.any(AbortSignal)),
       )
     })
+
+    // Expands a 25-item list and moves to its second page, which holds second.
+    async function openSecondPage(second = ITEM) {
+      mockGetAttention.mockImplementation(({ offset }) =>
+        Promise.resolve({ items: [offset === 0 ? ITEM : second], total: 25, offset, limit: 10 }),
+      )
+      renderScreen()
+      fireEvent.click(await screen.findByRole('button', { name: 'View all →' }))
+      fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+      expect(await screen.findByText('Page 2 of 3')).toBeTruthy()
+    }
+
+    it('drops the pager and Show less once a refresh fits the list on one page', async () => {
+      mockGetAttention.mockResolvedValue({ items: [ITEM], total: 25, offset: 0, limit: 10 })
+      renderScreen()
+      fireEvent.click(await screen.findByRole('button', { name: 'View all →' }))
+      expect(screen.getByText('Page 1 of 3')).toBeTruthy()
+
+      mockGetAttention.mockResolvedValue({ items: [ITEM], total: 8, offset: 0, limit: 10 })
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+      await waitFor(() => expect(screen.queryByText(/^Page \d+ of/)).toBeNull())
+      expect(screen.queryByRole('button', { name: 'Show less' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'View all →' })).toBeNull()
+      expect(screen.getByRole('cell', { name: 'Export permit' })).toBeTruthy()
+    })
+
+    it('goes back to the first page when a refresh empties the page on screen', async () => {
+      await openSecondPage({ ...ITEM, itemId: 't-2', taskName: 'Import licence' })
+      expect(await screen.findByRole('cell', { name: 'Import licence' })).toBeTruthy()
+
+      mockGetAttention.mockImplementation(({ offset }) =>
+        Promise.resolve({ items: offset === 0 ? [ITEM] : [], total: 5, offset, limit: 10 }),
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+      expect(await screen.findByRole('cell', { name: 'Export permit' })).toBeTruthy()
+      expect(mockGetAttention).toHaveBeenLastCalledWith({ offset: 0, limit: 10 }, expect.any(AbortSignal))
+      expect(screen.queryByText(/^Page \d+ of/)).toBeNull()
+    })
+
+    it('shows all clear without asking for the first page when a refresh empties the whole list', async () => {
+      await openSecondPage()
+
+      mockGetAttention.mockImplementation(({ offset }) => Promise.resolve({ items: [], total: 0, offset, limit: 10 }))
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+      expect(await screen.findByText('Nothing needs attention right now.')).toBeTruthy()
+      const calls = mockGetAttention.mock.calls.length
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(mockGetAttention).toHaveBeenCalledTimes(calls)
+      expect(mockGetAttention).toHaveBeenLastCalledWith({ offset: 10, limit: 10 }, expect.any(AbortSignal))
+    })
   })
 })

@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Badge, Button, Skeleton } from '@radix-ui/themes'
 import { CheckIcon, ChevronRightIcon } from '@radix-ui/react-icons'
@@ -200,13 +199,21 @@ interface NeedsAttentionCardProps {
   // The page on screen, counting from 0, and how to move it.
   page: number
   onPageChange: (page: number) => void
+  expanded: boolean
+  onExpandedChange: (expanded: boolean) => void
 }
 
 // The dashboard's needs-attention list: tasks parked for an admin (or failed while parked) and,
 // in TNSW, consignments ASYCUDA rejected a declaration for, newest first. It shows its first page; "View all" pages
-// through the rest in place.
-export function NeedsAttentionCard({ attention, page, onPageChange }: NeedsAttentionCardProps) {
-  const [expanded, setExpanded] = useState(false)
+// through the rest in place. The dashboard owns the page and whether the list is expanded; the
+// pager shows only while there is more than a page, so it can't outlast "Show less".
+export function NeedsAttentionCard({
+  attention,
+  page,
+  onPageChange,
+  expanded,
+  onExpandedChange,
+}: NeedsAttentionCardProps) {
   const now = new Date()
   const items = attention.page?.items ?? []
   const total = attention.page?.total ?? 0
@@ -215,7 +222,7 @@ export function NeedsAttentionCard({ attention, page, onPageChange }: NeedsAtten
 
   function toggleExpanded() {
     if (expanded) onPageChange(0)
-    setExpanded(!expanded)
+    onExpandedChange(!expanded)
   }
 
   return (
@@ -258,7 +265,7 @@ export function NeedsAttentionCard({ attention, page, onPageChange }: NeedsAtten
         <>
           <ItemTable items={items} loading={attention.loading} now={now} />
           <ItemList items={items} loading={attention.loading} now={now} />
-          {expanded && (
+          {expanded && canExpand && (
             <div className="border-t border-border">
               <PaginationControl
                 currentPage={page + 1}

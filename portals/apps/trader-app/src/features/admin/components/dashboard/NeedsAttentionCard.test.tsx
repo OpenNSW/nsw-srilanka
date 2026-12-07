@@ -1,6 +1,7 @@
 import { Theme } from '@radix-ui/themes'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from 'react-router-dom'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NeedsAttentionCard } from '@/features/admin/components/dashboard/NeedsAttentionCard'
 import type { UseDashboardAttentionResult } from '@/features/admin/hooks'
@@ -43,11 +44,35 @@ function attention(overrides: Partial<UseDashboardAttentionResult> = {}): UseDas
   }
 }
 
-function renderCard(result: UseDashboardAttentionResult, page = 0, onPageChange = vi.fn()) {
+// The card with its expanded state held as the dashboard holds it, starting as expanded says.
+function Card({
+  result,
+  page,
+  onPageChange,
+  expanded: initiallyExpanded,
+}: {
+  result: UseDashboardAttentionResult
+  page: number
+  onPageChange: (page: number) => void
+  expanded: boolean
+}) {
+  const [expanded, setExpanded] = useState(initiallyExpanded)
+  return (
+    <NeedsAttentionCard
+      attention={result}
+      page={page}
+      onPageChange={onPageChange}
+      expanded={expanded}
+      onExpandedChange={setExpanded}
+    />
+  )
+}
+
+function renderCard(result: UseDashboardAttentionResult, page = 0, onPageChange = vi.fn(), expanded = false) {
   render(
     <Theme>
       <MemoryRouter>
-        <NeedsAttentionCard attention={result} page={page} onPageChange={onPageChange} />
+        <Card result={result} page={page} onPageChange={onPageChange} expanded={expanded} />
       </MemoryRouter>
     </Theme>,
   )
@@ -158,6 +183,13 @@ describe('NeedsAttentionCard', () => {
     expect(screen.queryByRole('button', { name: /Next/ })).toBeNull()
   })
 
+  it('shows no pager or Show less while expanded once the list fits on one page', () => {
+    renderCard(attention({ page: { items: [ON_HOLD], total: 5, offset: 0, limit: 10 } }), 0, vi.fn(), true)
+    expect(screen.queryByText(/^Page \d+ of/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Show less' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'View all →' })).toBeNull()
+  })
+
   describe('copying an ID', () => {
     afterEach(() => {
       Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
@@ -207,7 +239,7 @@ describe('NeedsAttentionCard', () => {
         [
           {
             path: '/admin',
-            element: <NeedsAttentionCard attention={attention()} page={0} onPageChange={vi.fn()} />,
+            element: <Card result={attention()} page={0} onPageChange={vi.fn()} expanded={false} />,
           },
           { path: '/admin/consignments/:consignmentId', element: <Debugger /> },
         ],
