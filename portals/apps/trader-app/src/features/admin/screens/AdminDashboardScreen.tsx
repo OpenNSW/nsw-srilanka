@@ -21,9 +21,10 @@ export function AdminDashboardScreen() {
           </div>
           <div className="flex items-center gap-2 text-xs text-foreground-muted">
             <span aria-live="polite">
+              {/* After a failed refresh the tiles show an error, so no "Updated" time beside it. */}
               {summary.isFetching
                 ? 'Updating…'
-                : summary.fetchedAt
+                : !summary.error && summary.fetchedAt
                   ? `Updated ${formatClock(summary.fetchedAt)}`
                   : null}
             </span>

@@ -195,6 +195,18 @@ describe('AdminDashboardScreen', () => {
       expect(mockGetSummary).toHaveBeenCalledTimes(2)
     })
 
+    it('drops the Updated time when a refresh fails, so it never sits beside the error', async () => {
+      renderScreen()
+      expect(await screen.findByText('42')).toBeTruthy()
+      expect(screen.getByText(/^Updated /)).toBeTruthy()
+
+      mockGetSummary.mockRejectedValueOnce(new Error('server down'))
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+      expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load this section.")
+      expect(screen.queryByText(/^Updated /)).toBeNull()
+      expect(screen.queryByText('Updating…')).toBeNull()
+    })
+
     it('reads the figures again on Refresh', async () => {
       renderScreen()
       expect(await screen.findByText('42')).toBeTruthy()
