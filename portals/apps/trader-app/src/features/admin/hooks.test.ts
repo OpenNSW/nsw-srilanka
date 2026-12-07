@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   useAdminConsignment,
   useAdminConsignmentLookup,
+  useDashboardSummary,
   useEngineStatus,
   useForcePark,
   useResolveAdminIntervention,
@@ -11,11 +12,12 @@ import {
   forceParkNode,
   getCaseForAdmin,
   getConsignmentForAdmin,
+  getDashboardSummary,
   getTaskWorkflowEngineStatus,
   getWorkflowEngineStatus,
   resolveAdminIntervention,
 } from '@/features/admin/service'
-import type { AdminConsignmentDetail, EngineStatus } from '@/features/admin/types'
+import type { AdminConsignmentDetail, DashboardSummary, EngineStatus } from '@/features/admin/types'
 
 // config.js sets this in the app; @/constants reads it as it loads.
 vi.hoisted(() => {
@@ -29,6 +31,7 @@ vi.mock('@/features/admin/service', () => ({
   getTaskWorkflowEngineStatus: vi.fn(),
   forceParkNode: vi.fn(),
   resolveAdminIntervention: vi.fn(),
+  getDashboardSummary: vi.fn(),
 }))
 
 const mockGetConsignment = vi.mocked(getConsignmentForAdmin)
@@ -354,5 +357,56 @@ describe('useAdminConsignmentLookup', () => {
     expect(onFound).toHaveBeenCalledTimes(1)
     expect(onFound).toHaveBeenCalledWith(makeConsignment('c-2'))
     expect(result.current.isPending).toBe(false)
+  })
+})
+
+describe('useDashboardSummary', () => {
+  const SUMMARY: DashboardSummary = {
+    mode: 'tnsw',
+    createdToday: { count: 42, byFlow: { EXPORT: 42 } },
+    inProgress: { count: 318, finishedToday: 25, awaitingUser: 0 },
+  }
+
+  afterEach(() => {
+    vi.resetAllMocks()
+  })
+
+  it("loads the summary from the local day's start and stamps when it arrived", async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValue(SUMMARY)
+    const { result } = renderHook(() => useDashboardSummary())
+    expect(result.current.loading).toBe(true)
+
+    await waitFor(() => expect(result.current.summary).toEqual(SUMMARY))
+    expect(result.current.loading).toBe(false)
+    expect(result.current.error).toBe(false)
+    expect(result.current.fetchedAt).toBeInstanceOf(Date)
+    const since = new Date(vi.mocked(getDashboardSummary).mock.calls[0][0])
+    expect([since.getHours(), since.getMinutes(), since.getSeconds(), since.getMilliseconds()]).toEqual([0, 0, 0, 0])
+  })
+
+  it('reports a failure, and refetch loads it again', async () => {
+    vi.mocked(getDashboardSummary).mockRejectedValueOnce(new Error('server down'))
+    vi.mocked(getDashboardSummary).mockResolvedValueOnce(SUMMARY)
+    const { result } = renderHook(() => useDashboardSummary())
+    await waitFor(() => expect(result.current.error).toBe(true))
+    expect(result.current.summary).toBeNull()
+
+    act(() => result.current.refetch())
+    await waitFor(() => expect(result.current.summary).toEqual(SUMMARY))
+    expect(result.current.error).toBe(false)
+  })
+
+  // The dashboard's header must not show this fetchedAt as "Updated hh:mm" once error is set.
+  it('keeps the last figures and their time when a refresh fails', async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValueOnce(SUMMARY)
+    vi.mocked(getDashboardSummary).mockRejectedValueOnce(new Error('server down'))
+    const { result } = renderHook(() => useDashboardSummary())
+    await waitFor(() => expect(result.current.summary).toEqual(SUMMARY))
+    const fetchedAt = result.current.fetchedAt
+
+    act(() => result.current.refetch())
+    await waitFor(() => expect(result.current.error).toBe(true))
+    expect(result.current.isFetching).toBe(false)
+    expect(result.current.fetchedAt).toBe(fetchedAt)
   })
 })
