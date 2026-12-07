@@ -767,8 +767,8 @@ func TestService_UpsertCompany_NoRolesWritesEmptyArray(t *testing.T) {
 func TestService_UpsertCompany_BlankRoleRefused(t *testing.T) {
 	svc := NewService(nil)
 	err := svc.UpsertCompany(context.Background(), &Record{ID: "co-1", Name: "ACME", Roles: Roles{"cha", " "}})
-	if !errors.Is(err, errBlankRole) {
-		t.Fatalf("expected errBlankRole, got %v", err)
+	if !errors.Is(err, ErrBlankRole) {
+		t.Fatalf("expected ErrBlankRole, got %v", err)
 	}
 }
 
@@ -793,16 +793,16 @@ func TestService_CreateCompany_NormalizesRoles(t *testing.T) {
 func TestService_CreateCompany_BlankRoleRefused(t *testing.T) {
 	svc := NewService(nil)
 	err := svc.CreateCompany(context.Background(), &Record{ID: "co-1", Name: "ACME", Roles: Roles{""}})
-	if !errors.Is(err, errBlankRole) {
-		t.Fatalf("expected errBlankRole, got %v", err)
+	if !errors.Is(err, ErrBlankRole) {
+		t.Fatalf("expected ErrBlankRole, got %v", err)
 	}
 }
 
 func TestService_UpdateCompanyFields_BlankRoleRefused(t *testing.T) {
 	svc := NewService(nil)
 	err := svc.UpdateCompanyFields(context.Background(), "co-1", CompanyFieldsUpdate{Roles: &[]string{"cha", ""}})
-	if !errors.Is(err, errBlankRole) {
-		t.Fatalf("expected errBlankRole, got %v", err)
+	if !errors.Is(err, ErrBlankRole) {
+		t.Fatalf("expected ErrBlankRole, got %v", err)
 	}
 }
 

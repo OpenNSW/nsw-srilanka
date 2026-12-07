@@ -99,6 +99,6 @@ func TestNormalizeRoles(t *testing.T) {
 
 	for _, blank := range []string{"", "  "} {
 		_, err = normalizeRoles([]string{"cha", blank})
-		assert.True(t, errors.Is(err, errBlankRole), "role %q: %v", blank, err)
+		assert.True(t, errors.Is(err, ErrBlankRole), "role %q: %v", blank, err)
 	}
 }

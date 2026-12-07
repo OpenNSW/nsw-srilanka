@@ -301,7 +301,7 @@ func (s companySpec) roles() []string {
 	return withCHARole(s.Roles, true)
 }
 
-// withCHARole returns roles with the cha role added when cha is true, or removed when it is
+// withCHARole returns roles with the cha role added when isCHA is true, or removed when it is
 // false. It leaves roles itself unchanged.
 func withCHARole(roles []string, isCHA bool) []string {
 	out := slices.DeleteFunc(slices.Clone(roles), func(role string) bool { return role == cha.CompanyRole })

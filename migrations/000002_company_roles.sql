@@ -13,7 +13,7 @@ ALTER TABLE company_records DROP COLUMN has_cha;
 
 -- @DOWN
 ALTER TABLE company_records ADD COLUMN has_cha boolean DEFAULT false NOT NULL;
-UPDATE company_records SET has_cha = 'cha' = ANY (roles);
+UPDATE company_records SET has_cha = true WHERE 'cha' = ANY (roles);
 DROP INDEX IF EXISTS idx_company_records_roles;
 ALTER TABLE company_records DROP COLUMN roles;
 -- 000001 puts has_cha before data, created_at and updated_at, and a column is added only at the

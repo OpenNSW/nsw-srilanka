@@ -3,7 +3,6 @@ package company
 import (
 	"database/sql/driver"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -34,9 +33,9 @@ func (r *Record) HasRole(role string) bool {
 	return slices.Contains(r.Roles, role)
 }
 
-// Roles are the roles a company holds, such as a deployment's "cha" for a company that may act
-// as a Customs House Agent. The deployment names them. It is stored as a Postgres text[] and
-// encodes as a JSON array, never null.
+// Roles are the roles a company holds, such as the parts it may be picked for on a case. The
+// deployment names them. It is stored as a Postgres text[] and encodes as a JSON array, never
+// null.
 type Roles []string
 
 // Scan reads a text[] column.
@@ -73,9 +72,6 @@ func (r Roles) MarshalJSON() ([]byte, error) {
 	return json.Marshal([]string(r))
 }
 
-// errBlankRole is returned for a role that is empty or only spaces.
-var errBlankRole = errors.New("company role cannot be empty")
-
 // normalizeRoles returns roles with each role trimmed and duplicates dropped, in their first
 // order, and never nil. It refuses a blank role.
 func normalizeRoles(roles []string) (Roles, error) {
@@ -83,7 +79,7 @@ func normalizeRoles(roles []string) (Roles, error) {
 	for _, role := range roles {
 		role = strings.TrimSpace(role)
 		if role == "" {
-			return nil, errBlankRole
+			return nil, ErrBlankRole
 		}
 		if !slices.Contains(out, role) {
 			out = append(out, role)
@@ -112,7 +108,7 @@ type ListFilter struct {
 }
 
 // Summary is the trimmed projection of a company returned by the list endpoint. It carries only
-// the fields callers (e.g. the trader-app CHA-company picker) actually consume, so the response
+// the fields callers (e.g. a picker that lists companies by role) actually consume, so the response
 // stays small and the storage shape of Record can evolve independently.
 type Summary struct {
 	ID    string `json:"id"`
