@@ -429,6 +429,7 @@ describe('useDashboardAttention', () => {
 
     await waitFor(() => expect(result.current.page).toEqual(page(20, 25)))
     expect(getDashboardAttention).toHaveBeenCalledWith({ offset: 20, limit: 10 }, expect.any(AbortSignal))
+    expect(result.current.fetchedAt).toBeInstanceOf(Date)
   })
 
   it('keeps the page on screen while the next one loads', async () => {
@@ -438,9 +439,11 @@ describe('useDashboardAttention', () => {
     vi.mocked(getDashboardAttention).mockReturnValueOnce(next)
     const { result, rerender } = renderHook(({ n }) => useDashboardAttention(n), { initialProps: { n: 0 } })
     await waitFor(() => expect(result.current.page).toEqual(page(0, 25)))
+    const firstFetchedAt = result.current.fetchedAt
 
     rerender({ n: 1 })
     expect(result.current.page).toEqual(page(0, 25))
+    expect(result.current.fetchedAt).toBe(firstFetchedAt)
     expect(result.current.loading).toBe(false)
     expect(result.current.isFetching).toBe(true)
 
@@ -455,5 +458,6 @@ describe('useDashboardAttention', () => {
     vi.mocked(getDashboardAttention).mockRejectedValue(new Error('server down'))
     const { result } = renderHook(() => useDashboardAttention(0))
     await waitFor(() => expect(result.current.error).toBe(true))
+    expect(result.current.fetchedAt).toBeNull()
   })
 })

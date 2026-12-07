@@ -210,6 +210,8 @@ export interface UseDashboardAttentionResult {
   loading: boolean
   error: boolean
   isFetching: boolean
+  // When the page on screen arrived, for the dashboard's "Updated hh:mm".
+  fetchedAt: Date | null
   refetch: () => void
 }
 
@@ -218,15 +220,19 @@ export function useDashboardAttention(page: number): UseDashboardAttentionResult
   const offset = page * ATTENTION_PAGE_SIZE
   const query = useQuery(
     ['admin-dashboard-attention', offset],
-    (signal) => getDashboardAttention({ offset, limit: ATTENTION_PAGE_SIZE }, signal),
+    async (signal) => ({
+      page: await getDashboardAttention({ offset, limit: ATTENTION_PAGE_SIZE }, signal),
+      fetchedAt: new Date(),
+    }),
     { keepPreviousData: true },
   )
 
   return {
-    page: query.data ?? null,
+    page: query.data?.page ?? null,
     loading: query.status === 'pending',
     error: query.status === 'error',
     isFetching: query.isFetching,
+    fetchedAt: query.data?.fetchedAt ?? null,
     refetch: () => void query.refetch(),
   }
 }

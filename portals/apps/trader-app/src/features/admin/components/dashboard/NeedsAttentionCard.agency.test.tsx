@@ -43,6 +43,7 @@ describe('NeedsAttentionCard in an agency', () => {
               loading: false,
               error: false,
               isFetching: false,
+              fetchedAt: null,
               refetch: vi.fn(),
             }}
             page={0}

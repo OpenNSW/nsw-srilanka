@@ -39,6 +39,7 @@ function attention(overrides: Partial<UseDashboardAttentionResult> = {}): UseDas
     loading: false,
     error: false,
     isFetching: false,
+    fetchedAt: null,
     refetch: vi.fn(),
     ...overrides,
   }

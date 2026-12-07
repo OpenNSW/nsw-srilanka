@@ -7,6 +7,12 @@ import { KpiRow } from '@/features/admin/components/dashboard/KpiRow'
 import { DASHBOARD_SUBTITLE } from '@/features/admin/components/search/copy'
 import { NeedsAttentionCard } from '@/features/admin/components/dashboard/NeedsAttentionCard'
 
+// The later of two load times, either of which may be missing.
+function latestOf(a: Date | null, b: Date | null): Date | null {
+  if (!a || !b) return a ?? b
+  return a > b ? a : b
+}
+
 // The admin's landing page (/admin): an operational overview of consignments, or an agency's
 // cases, with a quick ID lookup and the work waiting on an admin. The search tab (/admin/search)
 // has the full search. Every figure is read when the page opens; Refresh reads them all again.
@@ -15,6 +21,9 @@ import { NeedsAttentionCard } from '@/features/admin/components/dashboard/NeedsA
 // step with what a load brought back: once the list fits on one page it collapses, and it goes
 // back to the first page when the page on screen empties or the list collapses. An empty list
 // stays where it is, since the card shows all clear and the first page has nothing more to show.
+//
+// The header's "Updated hh:mm" is the latest load of a section that isn't showing an error, so a
+// failed section doesn't hold it back and a retried one moves it on. With both failed it is hidden.
 export function AdminDashboardScreen() {
   const summary = useDashboardSummary()
   const [attentionPage, setAttentionPage] = useState(0)
@@ -32,6 +41,7 @@ export function AdminDashboardScreen() {
   }
 
   const isFetching = summary.isFetching || attention.isFetching
+  const updatedAt = latestOf(summary.error ? null : summary.fetchedAt, attention.error ? null : attention.fetchedAt)
 
   function refresh() {
     summary.refetch()
@@ -48,12 +58,7 @@ export function AdminDashboardScreen() {
           </div>
           <div className="flex items-center gap-2 text-xs text-foreground-muted">
             <span aria-live="polite">
-              {/* After a failed refresh the tiles show an error, so no "Updated" time beside it. */}
-              {isFetching
-                ? 'Updating…'
-                : !summary.error && summary.fetchedAt
-                  ? `Updated ${formatClock(summary.fetchedAt)}`
-                  : null}
+              {isFetching ? 'Updating…' : updatedAt ? `Updated ${formatClock(updatedAt)}` : null}
             </span>
             <Button type="button" variant="ghost" color="gray" size="2" onClick={refresh} disabled={isFetching}>
               <ReloadIcon />

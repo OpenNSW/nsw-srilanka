@@ -2,6 +2,7 @@ import { Theme } from '@radix-ui/themes'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatClock } from '@/features/admin/components/dashboard/format'
 import { AdminDashboardScreen } from '@/features/admin/screens/AdminDashboardScreen'
 import {
   getCaseForAdmin,
@@ -205,16 +206,59 @@ describe('AdminDashboardScreen', () => {
       expect(mockGetSummary).toHaveBeenCalledTimes(2)
     })
 
-    it('drops the Updated time when a refresh fails, so it never sits beside the error', async () => {
+    it('drops the Updated time when a refresh fails in both sections, so it never sits beside an error', async () => {
       renderScreen()
       expect(await screen.findByText('42')).toBeTruthy()
       expect(screen.getByText(/^Updated /)).toBeTruthy()
 
       mockGetSummary.mockRejectedValueOnce(new Error('server down'))
+      mockGetAttention.mockRejectedValueOnce(new Error('server down'))
       fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-      expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load this section.")
+      await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
       expect(screen.queryByText(/^Updated /)).toBeNull()
       expect(screen.queryByText('Updating…')).toBeNull()
+    })
+
+    describe('the Updated time', () => {
+      const NINE = new Date(2026, 11, 7, 9, 0)
+      const NINE_SEVEN = new Date(2026, 11, 7, 9, 7)
+
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(NINE)
+      })
+
+      afterEach(() => {
+        vi.useRealTimers()
+      })
+
+      it("shows the list's time when only the summary failed", async () => {
+        mockGetSummary.mockRejectedValueOnce(new Error('server down'))
+        renderScreen()
+        expect(await screen.findByText(`Updated ${formatClock(NINE)}`)).toBeTruthy()
+        expect(within(screen.getByRole('region', { name: 'Needs attention' })).queryByRole('alert')).toBeNull()
+      })
+
+      it('shows no time when both sections failed', async () => {
+        mockGetSummary.mockRejectedValueOnce(new Error('server down'))
+        mockGetAttention.mockRejectedValueOnce(new Error('server down'))
+        renderScreen()
+        await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2))
+        expect(screen.queryByText(/^Updated /)).toBeNull()
+      })
+
+      it("moves on when the list's Retry loads it", async () => {
+        mockGetAttention.mockRejectedValueOnce(new Error('server down'))
+        renderScreen()
+        expect(await screen.findByText(`Updated ${formatClock(NINE)}`)).toBeTruthy()
+        const card = screen.getByRole('region', { name: 'Needs attention' })
+        expect(await within(card).findByRole('alert')).toBeTruthy()
+
+        vi.setSystemTime(NINE_SEVEN)
+        fireEvent.click(within(card).getByRole('button', { name: 'Retry' }))
+        expect(await screen.findByText(`Updated ${formatClock(NINE_SEVEN)}`)).toBeTruthy()
+        expect(mockGetSummary).toHaveBeenCalledTimes(1)
+      })
     })
 
     it('reads the figures again on Refresh', async () => {
