@@ -53,7 +53,7 @@ const TILES: [TileCopy, TileCopy] = isAgencyMode
 const ICONS = [<CubeIcon key="today" className={ICON_CLASS} />, <ClockIcon key="open" className={ICON_CLASS} />]
 
 interface KpiRowProps {
-  // Null while loading or after a failure.
+  // Null until the first load succeeds.
   summary: DashboardSummary | null
   error: boolean
   onRetry: () => void

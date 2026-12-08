@@ -164,9 +164,8 @@ export function useAdminConsignmentLookup(
 }
 
 export interface UseDashboardSummaryResult {
+  // Null until the first load succeeds: the tiles show skeletons until then.
   summary: DashboardSummary | null
-  // No result yet: the first load, or a retry after a failure.
-  loading: boolean
   error: boolean
   // Any load in flight, including a refresh that keeps the current figures on screen.
   isFetching: boolean
@@ -175,8 +174,9 @@ export interface UseDashboardSummaryResult {
   refetch: () => void
 }
 
-// The dashboard's KPI tiles. "Today" starts at the admin's local midnight; the key changes with
-// the day, so a dashboard left open past midnight reloads for the new day.
+// The dashboard's KPI tiles. "Today" starts at the admin's local midnight, worked out again on
+// each render. Nothing re-renders at midnight, so a dashboard left open overnight keeps the
+// previous day's counts until the next Refresh loads the new day.
 export function useDashboardSummary(): UseDashboardSummaryResult {
   const since = startOfLocalDay(new Date()).toISOString()
   const query = useQuery(['admin-dashboard-summary', since], async (signal) => ({
@@ -186,7 +186,6 @@ export function useDashboardSummary(): UseDashboardSummaryResult {
 
   return {
     summary: query.data?.summary ?? null,
-    loading: query.status === 'pending',
     error: query.status === 'error',
     isFetching: query.isFetching,
     fetchedAt: query.data?.fetchedAt ?? null,

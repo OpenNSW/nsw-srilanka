@@ -374,10 +374,10 @@ describe('useDashboardSummary', () => {
   it("loads the summary from the local day's start and stamps when it arrived", async () => {
     vi.mocked(getDashboardSummary).mockResolvedValue(SUMMARY)
     const { result } = renderHook(() => useDashboardSummary())
-    expect(result.current.loading).toBe(true)
+    expect(result.current.summary).toBeNull()
+    expect(result.current.isFetching).toBe(true)
 
     await waitFor(() => expect(result.current.summary).toEqual(SUMMARY))
-    expect(result.current.loading).toBe(false)
     expect(result.current.error).toBe(false)
     expect(result.current.fetchedAt).toBeInstanceOf(Date)
     const since = new Date(vi.mocked(getDashboardSummary).mock.calls[0][0])
