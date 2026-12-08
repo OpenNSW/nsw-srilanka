@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
-	github.com/OpenNSW/core v0.0.0-20261207120724-ae68af6d5868
+	github.com/OpenNSW/core v0.0.0-20261208163457-95d7523f2000
 	github.com/OpenNSW/core/authz v0.1.0
 	github.com/OpenNSW/core/configyaml v0.0.0-20260921095813-be9ef41509ea
 	github.com/OpenNSW/core/cors v0.1.0
@@ -14,7 +14,7 @@ require (
 	github.com/OpenNSW/core/notification v0.3.0
 	github.com/OpenNSW/core/pagination v0.1.0
 	github.com/OpenNSW/core/payment v0.6.0
-	github.com/OpenNSW/core/platform v0.0.0-20261204094011-68efa359f7b7
+	github.com/OpenNSW/core/platform v0.0.0-20261208163659-71e5ea94895e
 	github.com/OpenNSW/core/refid v0.5.0
 	github.com/OpenNSW/core/remote v0.9.0
 	github.com/OpenNSW/core/replay v0.0.0-20261119070135-f8da807a00b9
@@ -22,6 +22,7 @@ require (
 	github.com/OpenNSW/core/shared v0.4.0
 	github.com/OpenNSW/core/staticdata v0.0.0-20261119094345-8e4e7a003f80
 	github.com/OpenNSW/core/storage v0.5.0
+	github.com/OpenNSW/core/telemetry v0.0.0-20261208163756-19fd1a71786a
 	github.com/OpenNSW/core/temporal v0.1.0
 	github.com/OpenNSW/core/trace v0.2.0
 	github.com/OpenNSW/core/uiprojector v0.3.0
@@ -93,6 +94,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
+	go.opentelemetry.io/contrib/instrumentation/runtime v0.72.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0 // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.temporal.io/api v1.64.3 // indirect

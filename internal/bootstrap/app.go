@@ -26,6 +26,7 @@ import (
 	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/caseparty"
 	"github.com/OpenNSW/core/platform/catalog"
+	platformmetrics "github.com/OpenNSW/core/platform/metrics"
 	"github.com/OpenNSW/core/platform/payloadschema"
 	nswpayment "github.com/OpenNSW/core/platform/payment"
 	platformrenderer "github.com/OpenNSW/core/platform/renderer"
@@ -51,6 +52,7 @@ import (
 	"github.com/OpenNSW/core/taskflow/renderer/zoneview"
 	"github.com/OpenNSW/core/taskflow/store"
 	gormstore "github.com/OpenNSW/core/taskflow/store/gorm"
+	coretelemetry "github.com/OpenNSW/core/telemetry"
 	"github.com/OpenNSW/core/temporal"
 	"github.com/OpenNSW/core/trace"
 	"github.com/OpenNSW/core/uiprojector"
@@ -137,6 +139,9 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	if err != nil {
 		return nil, fmt.Errorf("failed to start telemetry: %w", err)
 	}
+	if err := coretelemetry.StartRuntimeMetrics(tel.MeterProvider()); err != nil {
+		return nil, fmt.Errorf("failed to start runtime metrics: %w", err)
+	}
 	exportLogs := tel.SlogHandler()
 	configureLogging(cfg, os.Stdout, exportLogs)
 
@@ -177,6 +182,16 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		_ = database.Close(db)
 		return nil, fmt.Errorf("failed to get sql.DB: %w", err)
 	}
+	unregisterDBStats, err := coretelemetry.RegisterDBStats(tel.MeterProvider(), sqlDB, "primary")
+	if err != nil {
+		_ = database.Close(db)
+		return nil, fmt.Errorf("failed to register database pool metrics: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = unregisterDBStats()
+		}
+	}()
 
 	var auditLogger *slog.Logger
 	if h := auditExportHandler(cfg, exportLogs); h != nil {
@@ -318,11 +333,23 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 			RenderConfigOf: tasks.RenderConfigs(artifacts),
 		}
 	}
+	taskObserver, err := platformmetrics.NewWorkflowObserver(tel.MeterProvider(), "task")
+	if err != nil {
+		temporalClient.Close()
+		_ = database.Close(db)
+		return nil, fmt.Errorf("failed to build task workflow metrics observer: %w", err)
+	}
+	parentObserver, err := platformmetrics.NewWorkflowObserver(tel.MeterProvider(), "workflow")
+	if err != nil {
+		temporalClient.Close()
+		_ = database.Close(db)
+		return nil, fmt.Errorf("failed to build parent workflow metrics observer: %w", err)
+	}
 	// One caseflow repository serves both the flows started on cases and the case
 	// attributes EXTERNAL_REVIEW sends, of which only the keys consignment lists.
 	flowRepo := caseflow.NewRepository(sqlDB)
 	sharedAttrs := caseflow.SharedAttributes{Repo: flowRepo, Keys: consignment.SharedCaseAttributes}
-	task, stopTask, err := initTask(db, temporalClient, remoteManager, paymentService, refIDs, companyService, storageStack.Service, fileTokens, sharedAttrs, artifacts, globalCatalog, cfg, onTaskCompleted)
+	task, stopTask, err := initTask(db, temporalClient, remoteManager, paymentService, refIDs, companyService, storageStack.Service, fileTokens, sharedAttrs, artifacts, globalCatalog, cfg, onTaskCompleted, taskObserver)
 	if err != nil {
 		temporalClient.Close()
 		_ = database.Close(db)
@@ -373,7 +400,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		}
 	}
 
-	pr, stopParentRunner, err := wireParentRunner(temporalClient, cfg.Temporal.Namespace, tm, flowService)
+	pr, stopParentRunner, err := wireParentRunner(temporalClient, cfg.Temporal.Namespace, tm, flowService, parentObserver)
 	if err != nil {
 		_ = stopTask()
 		temporalClient.Close()
@@ -651,6 +678,9 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		if err := authnManager.Close(); err != nil {
 			closeErrs = append(closeErrs, fmt.Errorf("failed to close authn manager: %w", err))
 		}
+		if err := unregisterDBStats(); err != nil {
+			closeErrs = append(closeErrs, fmt.Errorf("failed to unregister database pool metrics: %w", err))
+		}
 		if err := database.Close(db); err != nil {
 			closeErrs = append(closeErrs, fmt.Errorf("failed to close database: %w", err))
 		}
@@ -754,7 +784,7 @@ func newAdminParkLogger(scope string) func(workflow.AdminParkPayload) error {
 // activator's StartTask is invoked to spawn the corresponding task workflow.
 // On parent-workflow completion, upstream.CompletionHandler is invoked so
 // the workflow's case can advance its state.
-func wireParentRunner(c client.Client, namespace string, activator parentTaskActivator, upstream parentUpstreamService) (workflow.TemporalManager, func() error, error) {
+func wireParentRunner(c client.Client, namespace string, activator parentTaskActivator, upstream parentUpstreamService, observer workflow.LifecycleObserver) (workflow.TemporalManager, func() error, error) {
 	if activator == nil {
 		return nil, nil, fmt.Errorf("parent task activator cannot be nil")
 	}
@@ -773,7 +803,7 @@ func wireParentRunner(c client.Client, namespace string, activator parentTaskAct
 		return nil
 	}
 
-	runner := workflow.NewTemporalManager(c, namespace, parentWorkflowQueue, onActivation, onCompletion)
+	runner := workflow.NewTemporalManager(c, namespace, parentWorkflowQueue, onActivation, onCompletion, workflow.WithLifecycleObserver(observer))
 	runner.RegisterAdminParkHandler(newAdminParkLogger("top-level workflow"))
 	if err := runner.StartWorker(); err != nil {
 		return nil, nil, fmt.Errorf("failed to start parent workflow worker: %w", err)
@@ -1092,6 +1122,7 @@ func initTask(
 	globalCatalog *catalog.Catalog,
 	cfg *config.Config,
 	onTaskCompleted orchestrator.TaskCompletedCallback,
+	observer workflow.LifecycleObserver,
 ) (*taskStack, func() error, error) {
 	// Instantiate flow plugins registry
 	pluginsRegistry := plugins.NewRegistry()
@@ -1144,7 +1175,7 @@ func initTask(
 		return tm.HandleTaskCompletion(ctx, completion)
 	}
 
-	workflowRunner := workflow.NewTemporalManager(temporalClient, cfg.Temporal.Namespace, "MICRO_WORKFLOW_QUEUE", microActivationHandler, microCompletionHandler)
+	workflowRunner := workflow.NewTemporalManager(temporalClient, cfg.Temporal.Namespace, "MICRO_WORKFLOW_QUEUE", microActivationHandler, microCompletionHandler, workflow.WithLifecycleObserver(observer))
 	logTaskPark := newAdminParkLogger("task workflow")
 	workflowRunner.RegisterAdminParkHandler(func(payload workflow.AdminParkPayload) error {
 		_ = logTaskPark(payload)

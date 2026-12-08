@@ -293,6 +293,26 @@ type testMeterProvider struct {
 	reader *sdkmetric.ManualReader
 }
 
+func TestMeterProvider(t *testing.T) {
+	var nilProvider *Provider
+	if nilProvider.MeterProvider() == nil {
+		t.Fatal("nil Provider.MeterProvider() returned nil")
+	}
+
+	disabled, err := Start(t.Context(), Config{})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if disabled.MeterProvider() == nil {
+		t.Fatal("disabled Provider.MeterProvider() returned nil")
+	}
+
+	enabled := testProvider(t)
+	if enabled.MeterProvider() != enabled.mp {
+		t.Fatal("enabled Provider.MeterProvider() did not return configured provider")
+	}
+}
+
 func testProvider(t *testing.T) *testMeterProvider {
 	t.Helper()
 	reader := sdkmetric.NewManualReader()
