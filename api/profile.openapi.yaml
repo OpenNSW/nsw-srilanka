@@ -69,11 +69,13 @@ paths:
         Requires scope `company:read`.
       operationId: listCompanies
       parameters:
-        - name: has_cha
+        - name: role
           in: query
-          description: Filter to companies whose `hasCha` flag matches.
+          description: |
+            Filter to companies that hold this role, such as `cha` for the
+            companies a trader may pick as their CHA. Empty means no filter.
           schema:
-            type: boolean
+            type: string
         - name: name
           in: query
           description: Case-insensitive substring filter on company name.
@@ -100,7 +102,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CompanyListResult'
         '400':
-          description: Invalid `has_cha`, or invalid pagination parameters.
+          description: Invalid pagination parameters.
           content:
             application/json:
               schema:
@@ -150,14 +152,17 @@ components:
       required:
         - id
         - name
-        - hasCha
+        - roles
       properties:
         id:
           type: string
         name:
           type: string
-        hasCha:
-          type: boolean
+        roles:
+          type: array
+          description: The roles the company holds, such as `cha`. Empty when it holds none.
+          items:
+            type: string
 
     UserProfile:
       type: object

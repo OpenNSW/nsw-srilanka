@@ -25,7 +25,7 @@ type Service interface {
 	GetCompanyByOUHandle(ctx context.Context, ouHandle string) (*Record, error)
 
 	// ListCompanies returns a paginated list of companies ordered by name, optionally filtered by
-	// HasCHA and a case-insensitive substring match on Name.
+	// a role they hold and a case-insensitive substring match on Name.
 	ListCompanies(ctx context.Context, filter ListFilter) (*ListResult, error)
 
 	// UpdateCompany performs an append-only merge of data into the company's Data field.
@@ -34,8 +34,9 @@ type Service interface {
 	// Returns ErrCompanyNotFound if the company does not exist.
 	UpdateCompany(ctx context.Context, id string, data map[string]any) error
 
-	// UpdateCompanyFields updates the mutable core fields (Name, OUHandle, HasCHA) of a company
-	// record. Only fields set (non-nil) in fields are changed; the rest are left untouched.
+	// UpdateCompanyFields updates the mutable core fields (Name, OUHandle, Roles) of a company
+	// record. Only fields set (non-nil) in fields are changed; the rest are left untouched. Roles
+	// replace the company's roles as a whole; a blank role is refused.
 	// Returns ErrCompanyNotFound if the company does not exist, or ErrOUHandleConflict if the
 	// requested OUHandle is already used by another company.
 	UpdateCompanyFields(ctx context.Context, id string, fields CompanyFieldsUpdate) error
@@ -46,7 +47,7 @@ type Service interface {
 	ReplaceCompanyData(ctx context.Context, id string, data json.RawMessage) error
 
 	// UpsertCompany creates the company record if its ID does not exist, or replaces Name,
-	// OUHandle, HasCHA, Data, and UpdatedAt if it does, as a single atomic INSERT ... ON CONFLICT
+	// OUHandle, Roles, Data, and UpdatedAt if it does, as a single atomic INSERT ... ON CONFLICT
 	// statement (safe under concurrent callers, e.g. declarative bulk loading via
 	// `otc company apply`). Returns ErrOUHandleConflict if OUHandle collides with a
 	// different company's existing OUHandle.
@@ -118,8 +119,10 @@ func (s *service) ListCompanies(ctx context.Context, filter ListFilter) (*ListRe
 	// from being contaminated by pagination (LIMIT/OFFSET) set on the list query.
 	baseQuery := func() *gorm.DB {
 		q := s.db.WithContext(ctx).Model(&Record{})
-		if filter.HasCHA != nil {
-			q = q.Where("has_cha = ?", *filter.HasCHA)
+		if filter.Role != nil {
+			if role := strings.TrimSpace(*filter.Role); role != "" {
+				q = q.Where("roles @> ARRAY[?]::text[]", role)
+			}
 		}
 		if filter.Name != nil {
 			name := strings.TrimSpace(*filter.Name)
@@ -131,7 +134,7 @@ func (s *service) ListCompanies(ctx context.Context, filter ListFilter) (*ListRe
 	}
 
 	var items []Summary
-	if err := baseQuery().Select("id, name, has_cha").Order("name ASC").Offset(finalOffset).Limit(finalLimit).Scan(&items).Error; err != nil {
+	if err := baseQuery().Select("id, name, roles").Order("name ASC").Offset(finalOffset).Limit(finalLimit).Scan(&items).Error; err != nil {
 		slog.Error("failed to list company records", "error", err)
 		return nil, fmt.Errorf("database query failed: %w", err)
 	}
@@ -201,8 +204,12 @@ func (s *service) UpdateCompanyFields(ctx context.Context, id string, fields Com
 	if fields.OUHandle != nil {
 		updates["ou_handle"] = *fields.OUHandle
 	}
-	if fields.HasCHA != nil {
-		updates["has_cha"] = *fields.HasCHA
+	if fields.Roles != nil {
+		roles, err := normalizeRoles(*fields.Roles)
+		if err != nil {
+			return err
+		}
+		updates["roles"] = roles
 	}
 	if len(updates) == 0 {
 		return nil
@@ -280,10 +287,15 @@ func (s *service) UpsertCompany(ctx context.Context, record *Record) error {
 	if len(record.Data) == 0 {
 		record.Data = json.RawMessage("{}")
 	}
+	roles, err := normalizeRoles(record.Roles)
+	if err != nil {
+		return err
+	}
+	record.Roles = roles
 
 	result := s.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"name", "ou_handle", "has_cha", "data", "updated_at"}),
+		DoUpdates: clause.AssignmentColumns([]string{"name", "ou_handle", "roles", "data", "updated_at"}),
 	}).Create(record)
 
 	if result.Error != nil {
@@ -307,6 +319,11 @@ func (s *service) CreateCompany(ctx context.Context, record *Record) error {
 	if record.OUHandle == "" {
 		record.OUHandle = record.ID
 	}
+	roles, err := normalizeRoles(record.Roles)
+	if err != nil {
+		return err
+	}
+	record.Roles = roles
 
 	result := s.db.WithContext(ctx).Create(record)
 	if result.Error != nil {

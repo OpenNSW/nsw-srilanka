@@ -4,7 +4,7 @@ import { API_BASE_URL } from '@/constants'
 export interface CompanyProfile {
   id: string
   name: string
-  hasCha: boolean
+  roles: string[]
 }
 
 export interface UserProfile {

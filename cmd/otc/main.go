@@ -12,6 +12,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -207,7 +208,7 @@ func handleAddCompany() {
 	id := promptString(reader, "Company ID (e.g. my-company-pvt-ltd)", true, "")
 	name := promptString(reader, "Company Name (e.g. My Company Pvt Ltd)", true, "")
 	ouHandle := promptString(reader, "IdP Organisational Unit Handle (ou_handle)", false, id)
-	hasCHA := promptBool(reader, "Has Customs House Agent (CHA) capability?", false)
+	roles := promptRoles(reader, nil)
 
 	fmt.Println()
 	fmt.Println("--- Company Metadata ---")
@@ -221,7 +222,7 @@ func handleAddCompany() {
 		ID:       id,
 		Name:     name,
 		OUHandle: ouHandle,
-		HasCHA:   hasCHA,
+		Roles:    roles,
 		Data:     dataBytes,
 	}
 
@@ -257,13 +258,13 @@ func handleListCompanies() {
 	fmt.Printf("Found %d company record(s):\n\n", len(result.Items))
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	_, _ = fmt.Fprintln(w, "ID\tNAME\tHAS CHA")
-	_, _ = fmt.Fprintln(w, "--\t----\t-------")
+	_, _ = fmt.Fprintln(w, "ID\tNAME\tROLES")
+	_, _ = fmt.Fprintln(w, "--\t----\t-----")
 	for _, r := range result.Items {
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%t\n",
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n",
 			r.ID,
 			r.Name,
-			r.HasCHA,
+			strings.Join(r.Roles, ","),
 		)
 	}
 	_ = w.Flush()
@@ -285,16 +286,50 @@ type companySpec struct {
 	ID       string          `json:"id"`
 	Name     string          `json:"name"`
 	OUHandle string          `json:"ouHandle"`
-	HasCHA   bool            `json:"hasCha"`
+	Roles    []string        `json:"roles"`
 	Data     json.RawMessage `json:"data"`
 }
 
+// noRoles is what a user enters at the roles prompt for a company with no roles.
+const noRoles = "-"
+
+// promptRoles asks for a company's roles as a comma-separated list, showing current as the
+// default kept on Enter. noRoles clears them.
+func promptRoles(reader *bufio.Reader, current []string) []string {
+	def := noRoles
+	if len(current) > 0 {
+		def = strings.Join(current, ", ")
+	}
+	return parseRoles(promptString(reader, "Roles, comma-separated (e.g. cha), or - for none", false, def))
+}
+
+// parseRoles splits a comma-separated roles answer, dropping blank entries. noRoles, or an
+// answer with no roles in it, gives an empty list.
+func parseRoles(input string) []string {
+	roles := []string{}
+	if strings.TrimSpace(input) == noRoles {
+		return roles
+	}
+	for _, role := range strings.Split(input, ",") {
+		if role = strings.TrimSpace(role); role != "" {
+			roles = append(roles, role)
+		}
+	}
+	return roles
+}
+
 // parseApplyFile decodes a declarative apply file. The "companies" key must be present
-// and non-null; an explicit empty array is allowed and yields a zero-length slice.
+// and non-null; an explicit empty array is allowed and yields a zero-length slice. Unknown
+// fields are refused, so a misspelt or unsupported field fails the apply.
 func parseApplyFile(raw []byte) ([]companySpec, error) {
 	var file applyFile
-	if err := json.Unmarshal(raw, &file); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&file); err != nil {
 		return nil, err
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return nil, errors.New("unexpected data after the JSON object")
 	}
 	if file.Companies == nil {
 		return nil, errors.New(`"companies" array is required (must not be omitted or null)`)
@@ -339,7 +374,7 @@ func handleApplyCompanies(args []string) {
 			ID:       spec.ID,
 			Name:     spec.Name,
 			OUHandle: spec.OUHandle,
-			HasCHA:   spec.HasCHA,
+			Roles:    spec.Roles,
 			Data:     spec.Data,
 		}
 		if err := svc.UpsertCompany(context.Background(), record); err != nil {
@@ -378,7 +413,7 @@ func handleViewCompany(id string) {
 	fmt.Printf("ID:         %s\n", r.ID)
 	fmt.Printf("Name:       %s\n", r.Name)
 	fmt.Printf("OU Handle:  %s\n", r.OUHandle)
-	fmt.Printf("Has CHA:    %t\n", r.HasCHA)
+	fmt.Printf("Roles:      %s\n", strings.Join(r.Roles, ", "))
 	fmt.Printf("Created At: %s\n", r.CreatedAt.Format("2006-01-02 15:04:05"))
 	fmt.Printf("Updated At: %s\n", r.UpdatedAt.Format("2006-01-02 15:04:05"))
 	fmt.Println("Metadata (Data JSON):")
@@ -416,7 +451,7 @@ func handleEditCompany(id string) {
 
 	name := promptString(reader, "Company Name", true, record.Name)
 	ouHandle := promptString(reader, "IdP Organisational Unit Handle (ou_handle)", true, record.OUHandle)
-	hasCHA := promptBool(reader, "Has Customs House Agent (CHA) capability?", record.HasCHA)
+	roles := promptRoles(reader, record.Roles)
 
 	var fields company.CompanyFieldsUpdate
 	if name != record.Name {
@@ -425,8 +460,8 @@ func handleEditCompany(id string) {
 	if ouHandle != record.OUHandle {
 		fields.OUHandle = &ouHandle
 	}
-	if hasCHA != record.HasCHA {
-		fields.HasCHA = &hasCHA
+	if !slices.Equal(roles, []string(record.Roles)) {
+		fields.Roles = &roles
 	}
 	if err := svc.UpdateCompanyFields(context.Background(), id, fields); err != nil {
 		if errors.Is(err, company.ErrOUHandleConflict) {
