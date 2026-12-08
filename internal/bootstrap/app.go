@@ -68,6 +68,7 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
+	userpg "github.com/OpenNSW/nsw-srilanka/internal/profile/user/store/postgres"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 	taskplugins "github.com/OpenNSW/nsw-srilanka/internal/tasks/plugins"
 	taskrenderer "github.com/OpenNSW/nsw-srilanka/internal/tasks/renderer"
@@ -241,7 +242,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 
 	chaService := cha.NewService(db)
 	companyService := company.NewService(db)
-	userProfileService := user.NewService(sqlDB)
+	userProfileService := user.NewService(userpg.New(sqlDB))
 
 	// Outbound HTTP caller configurations. Set before storage, which in
 	// proxy mode reaches the service that owns the files through it.

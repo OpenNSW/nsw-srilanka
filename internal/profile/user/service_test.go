@@ -2,472 +2,248 @@ package user
 
 import (
 	"context"
-	"database/sql"
-	"database/sql/driver"
 	"errors"
-	"regexp"
-	"strings"
+	"reflect"
 	"testing"
-	"time"
 
-	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 )
 
-var now = time.Now()
+// fakeStore is an in-memory Store. Each err field, when set, is what its method returns.
+type fakeStore struct {
+	records  map[string]*Record
+	byIDP    map[string]string
+	inserted []*Record
 
-func setupTestDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock) {
-	t.Helper()
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatalf("failed to open sqlmock: %v", err)
+	// raceIDP, when set, makes InsertIfAbsent add nothing and report a user with this ID as
+	// created by another caller first.
+	raceIDP string
+
+	getErr, lookupErr, insertErr, updateErr, pingErr error
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{records: map[string]*Record{}, byIDP: map[string]string{}}
+}
+
+func (f *fakeStore) Get(_ context.Context, id string) (*Record, error) {
+	if f.getErr != nil {
+		return nil, f.getErr
 	}
-	t.Cleanup(func() { db.Close() })
-	return db, mock
-}
-
-func setupPingTestDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock) {
-	t.Helper()
-	db, mock, err := sqlmock.New(sqlmock.MonitorPingsOption(true))
-	if err != nil {
-		t.Fatalf("failed to open sqlmock: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
-	return db, mock
-}
-
-// exactly matches statement and nothing else; sqlmock collapses runs of whitespace in both.
-func exactly(statement string) string {
-	return "^" + regexp.QuoteMeta(statement) + "$"
-}
-
-var (
-	selectUser  = exactly(`SELECT id, idp_user_id, email, phone_number, ou_id, ou_handle, data, created_at, updated_at FROM user_records WHERE id = $1`)
-	selectIDP   = exactly(`SELECT id FROM user_records WHERE idp_user_id = $1`)
-	insertUser  = exactly(`INSERT INTO user_records (id, idp_user_id, email, phone_number, ou_id, ou_handle, data, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, '{}'::jsonb, now(), now()) ON CONFLICT (idp_user_id) DO NOTHING`)
-	updateData  = exactly(`UPDATE user_records SET data = $1, updated_at = now() WHERE id = $2`)
-	userColumns = []string{"id", "idp_user_id", "email", "phone_number", "ou_id", "ou_handle", "data", "created_at", "updated_at"}
-)
-
-func idRows(ids ...string) *sqlmock.Rows {
-	rows := sqlmock.NewRows([]string{"id"})
-	for _, id := range ids {
-		rows.AddRow(id)
-	}
-	return rows
-}
-
-// newUserID matches an argument that is a UUID, the ID GetOrCreateUser gives a new user.
-type newUserID struct{}
-
-func (newUserID) Match(v driver.Value) bool {
-	s, ok := v.(string)
+	r, ok := f.records[id]
 	if !ok {
-		return false
+		return nil, ErrUserNotFound
 	}
-	_, err := uuid.Parse(s)
-	return err == nil
+	return r, nil
 }
 
-func expectMet(t *testing.T, mock sqlmock.Sqlmock) {
-	t.Helper()
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
+func (f *fakeStore) FindIDByIDPUserID(_ context.Context, idpUserID string) (string, bool, error) {
+	if f.lookupErr != nil {
+		return "", false, f.lookupErr
 	}
+	id, ok := f.byIDP[idpUserID]
+	return id, ok, nil
 }
 
-// --- GetUser ---
+func (f *fakeStore) InsertIfAbsent(_ context.Context, record *Record) (bool, error) {
+	if f.insertErr != nil {
+		return false, f.insertErr
+	}
+	if f.raceIDP != "" {
+		f.byIDP[record.IDPUserID] = f.raceIDP
+		return false, nil
+	}
+	if _, ok := f.byIDP[record.IDPUserID]; ok {
+		return false, nil
+	}
+	f.inserted = append(f.inserted, record)
+	f.records[record.ID] = record
+	f.byIDP[record.IDPUserID] = record.ID
+	return true, nil
+}
 
-func TestService_GetUser_InvalidID(t *testing.T) {
+func (f *fakeStore) UpdateData(_ context.Context, id string, data []byte) error {
+	if f.updateErr != nil {
+		return f.updateErr
+	}
+	r, ok := f.records[id]
+	if !ok {
+		return ErrUserNotFound
+	}
+	r.Data = data
+	return nil
+}
+
+func (f *fakeStore) Ping(context.Context) error { return f.pingErr }
+
+var errStore = errors.New("store failed")
+
+func TestService_InvalidIDNeverReachesTheStore(t *testing.T) {
 	svc := NewService(nil)
-	if _, err := svc.GetUser(context.Background(), ""); !errors.Is(err, ErrInvalidUserID) {
-		t.Fatalf("expected ErrInvalidUserID, got %v", err)
+	ctx := context.Background()
+	if _, err := svc.GetUser(ctx, ""); !errors.Is(err, ErrInvalidUserID) {
+		t.Errorf("GetUser: expected ErrInvalidUserID, got %v", err)
+	}
+	if _, err := svc.GetOrCreateUser(ctx, "", "e", "p", "ou", "h"); !errors.Is(err, ErrInvalidUserID) {
+		t.Errorf("GetOrCreateUser: expected ErrInvalidUserID, got %v", err)
+	}
+	if err := svc.UpdateUserData(ctx, "", []byte(`{}`)); !errors.Is(err, ErrInvalidUserID) {
+		t.Errorf("UpdateUserData: expected ErrInvalidUserID, got %v", err)
 	}
 }
 
-func TestService_GetUser_NotFound(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
+func TestService_GetUser(t *testing.T) {
+	store := newFakeStore()
+	store.records["u-1"] = &Record{ID: "u-1", Email: "a@example.com"}
+	svc := NewService(store)
 
-	mock.ExpectQuery(selectUser).
-		WithArgs("missing-id").
-		WillReturnRows(sqlmock.NewRows(userColumns))
-
-	if _, err := svc.GetUser(context.Background(), "missing-id"); !errors.Is(err, ErrUserNotFound) {
-		t.Fatalf("expected ErrUserNotFound, got %v", err)
+	got, err := svc.GetUser(context.Background(), "u-1")
+	if err != nil || got.Email != "a@example.com" {
+		t.Fatalf("expected u-1, got %+v, %v", got, err)
 	}
-	expectMet(t, mock)
+	if _, err := svc.GetUser(context.Background(), "missing"); !errors.Is(err, ErrUserNotFound) {
+		t.Errorf("expected ErrUserNotFound, got %v", err)
+	}
+	store.getErr = errStore
+	if _, err := svc.GetUser(context.Background(), "u-1"); !errors.Is(err, errStore) {
+		t.Errorf("expected the store's error, got %v", err)
+	}
 }
 
-func TestService_GetUser_Success(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
+func TestService_GetOrCreateUser_CreatesWithUUIDAndEmptyData(t *testing.T) {
+	store := newFakeStore()
+	svc := NewService(store)
 
-	userID := "user-123"
-	idpUserID := "idp-123"
-	created := now.Add(-time.Hour)
-	rows := sqlmock.NewRows(userColumns).
-		AddRow(userID, idpUserID, "user@example.com", "+61400111222", "OU-001", "ou-001", []byte(`{"k":"v"}`), created, now)
-
-	mock.ExpectQuery(selectUser).
-		WithArgs(userID).
-		WillReturnRows(rows)
-
-	record, err := svc.GetUser(context.Background(), userID)
+	id, err := svc.GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "+94", "OU-1", "ou-1")
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if record == nil || record.ID != userID || record.IDPUserID != idpUserID || record.Email != "user@example.com" ||
-		record.PhoneNumber != "+61400111222" || record.OUID != "OU-001" || record.OUHandle != "ou-001" ||
-		string(record.Data) != `{"k":"v"}` || !record.CreatedAt.Equal(created) || !record.UpdatedAt.Equal(now) {
-		t.Fatalf("unexpected record: %#v", record)
+	if _, err := uuid.Parse(id); err != nil {
+		t.Errorf("expected a UUID, got %q", id)
 	}
-	expectMet(t, mock)
-}
-
-func TestService_GetUser_NullColumnsReadAsZero(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(selectUser).
-		WithArgs("user-123").
-		WillReturnRows(sqlmock.NewRows(userColumns).
-			AddRow("user-123", "idp-123", "user@example.com", nil, "OU-001", "ou-001", []byte(`{}`), nil, nil))
-
-	record, err := svc.GetUser(context.Background(), "user-123")
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
+	if len(store.inserted) != 1 {
+		t.Fatalf("expected one insert, got %d", len(store.inserted))
 	}
-	if record.PhoneNumber != "" || !record.CreatedAt.IsZero() || !record.UpdatedAt.IsZero() {
-		t.Fatalf("expected zero values for NULL columns, got %#v", record)
+	want := Record{ID: id, IDPUserID: "idp-1", Email: "a@example.com", PhoneNumber: "+94", OUID: "OU-1", OUHandle: "ou-1"}
+	got := *store.inserted[0]
+	if string(got.Data) != `{}` {
+		t.Errorf("expected data {}, got %s", got.Data)
 	}
-	expectMet(t, mock)
-}
-
-func TestService_GetUser_ScanError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(selectUser).
-		WithArgs("user-123").
-		WillReturnRows(sqlmock.NewRows(userColumns).
-			AddRow("user-123", "idp-123", "user@example.com", "", "OU-001", "ou-001", []byte(`{}`), "not a time", now))
-
-	_, err := svc.GetUser(context.Background(), "user-123")
-	if err == nil || errors.Is(err, ErrUserNotFound) || !strings.Contains(err.Error(), "database query failed") {
-		t.Fatalf("expected wrapped scan error, got %v", err)
-	}
-	expectMet(t, mock)
-}
-
-func TestService_GetUser_DBError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(selectUser).
-		WithArgs("user-123").
-		WillReturnError(errors.New("connection reset"))
-
-	_, err := svc.GetUser(context.Background(), "user-123")
-	if err == nil || !strings.Contains(err.Error(), "database query failed") {
-		t.Fatalf("expected wrapped DB error, got %v", err)
-	}
-	expectMet(t, mock)
-}
-
-// --- GetOrCreateUser ---
-
-func TestService_GetOrCreateUser_InvalidID(t *testing.T) {
-	svc := NewService(nil)
-	if _, err := svc.GetOrCreateUser(context.Background(), "", "user@example.com", "+61400111222", "OU-001", "ou-001"); !errors.Is(err, ErrInvalidUserID) {
-		t.Fatalf("expected ErrInvalidUserID, got %v", err)
+	got.Data = nil
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("inserted %+v, want %+v", got, want)
 	}
 }
 
-func TestService_GetOrCreateUser_AlreadyExists(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
+func TestService_GetOrCreateUser_ReturnsExistingWithoutInsert(t *testing.T) {
+	store := newFakeStore()
+	store.byIDP["idp-1"] = "u-1"
+	svc := NewService(store)
 
-	mock.ExpectQuery(selectIDP).
-		WithArgs("idp-123").
-		WillReturnRows(idRows("user-123"))
-
-	userID, err := svc.GetOrCreateUser(context.Background(), "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001")
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
+	id, err := svc.GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
+	if err != nil || id != "u-1" {
+		t.Fatalf("expected u-1, got %q, %v", id, err)
 	}
-	if userID != "user-123" {
-		t.Fatalf("expected existing user id, got %v", userID)
+	if len(store.inserted) != 0 {
+		t.Errorf("expected no insert, got %d", len(store.inserted))
 	}
-	expectMet(t, mock)
 }
 
-func TestService_GetOrCreateUser_ExistsCheckDBError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
+func TestService_GetOrCreateUser_ReturnsTheIDAnotherCallerCreated(t *testing.T) {
+	store := newFakeStore()
+	store.raceIDP = "u-other"
+	svc := NewService(store)
 
-	mock.ExpectQuery(selectIDP).
-		WithArgs("idp-123").
-		WillReturnError(errors.New("query failed"))
-
-	_, err := svc.GetOrCreateUser(context.Background(), "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001")
-	if err == nil || !strings.Contains(err.Error(), "database query failed") {
-		t.Fatalf("expected wrapped DB error, got %v", err)
+	id, err := svc.GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
+	if err != nil || id != "u-other" {
+		t.Fatalf("expected u-other, got %q, %v", id, err)
 	}
-	expectMet(t, mock)
 }
 
-func TestService_GetOrCreateUser_Success(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	idpUserID := "idp-123"
-	email := "user@example.com"
-	phone := "+61400111222"
-	ouID := "OU-001"
-	ouHandle := "ou-001"
-
-	mock.ExpectQuery(selectIDP).
-		WithArgs(idpUserID).
-		WillReturnRows(idRows())
-
-	mock.ExpectExec(insertUser).
-		WithArgs(newUserID{}, idpUserID, email, phone, ouID, ouHandle).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	userID, err := svc.GetOrCreateUser(context.Background(), idpUserID, email, phone, ouID, ouHandle)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
+func TestService_GetOrCreateUser_Errors(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(*fakeStore)
+	}{
+		{name: "lookup fails", setup: func(f *fakeStore) { f.lookupErr = errStore }},
+		{name: "insert fails", setup: func(f *fakeStore) { f.insertErr = errStore }},
 	}
-	if _, err := uuid.Parse(userID); err != nil {
-		t.Fatalf("expected a UUID user id, got %q", userID)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newFakeStore()
+			tt.setup(store)
+			id, err := NewService(store).GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
+			if !errors.Is(err, errStore) || id != "" {
+				t.Fatalf("expected the store's error and no ID, got %q, %v", id, err)
+			}
+		})
 	}
-	expectMet(t, mock)
 }
 
-func TestService_GetOrCreateUser_NewIDIsUUID(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
+// skipStore adds nothing on insert and never finds the user: a row that blocked the insert
+// and was gone before the second lookup.
+type skipStore struct{ fakeStore }
 
-	mock.ExpectQuery(selectIDP).
-		WithArgs("idp-123").
-		WillReturnRows(idRows())
-	// An empty phone is written as "", not NULL.
-	mock.ExpectExec(insertUser).
-		WithArgs(newUserID{}, "idp-123", "user@example.com", "", "OU-001", "ou-001").
-		WillReturnResult(sqlmock.NewResult(0, 1))
+func (s *skipStore) InsertIfAbsent(context.Context, *Record) (bool, error) { return false, nil }
 
-	if _, err := svc.GetOrCreateUser(context.Background(), "idp-123", "user@example.com", "", "OU-001", "ou-001"); err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	expectMet(t, mock)
+// secondLookupFails adds nothing on insert, and fails the lookup after it.
+type secondLookupFails struct {
+	skipStore
+	lookups int
 }
 
-func TestService_GetOrCreateUser_DBError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(selectIDP).
-		WithArgs("idp-123").
-		WillReturnRows(idRows())
-
-	mock.ExpectExec(insertUser).
-		WithArgs(newUserID{}, "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001").
-		WillReturnError(errors.New("insert failed"))
-
-	_, err := svc.GetOrCreateUser(context.Background(), "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001")
-	if err == nil || !strings.Contains(err.Error(), "database insert failed") {
-		t.Fatalf("expected wrapped insert error, got %v", err)
+func (s *secondLookupFails) FindIDByIDPUserID(context.Context, string) (string, bool, error) {
+	s.lookups++
+	if s.lookups > 1 {
+		return "", false, errStore
 	}
-	expectMet(t, mock)
-}
-
-func TestService_GetOrCreateUser_RowsAffectedError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(selectIDP).
-		WithArgs("idp-123").
-		WillReturnRows(idRows())
-
-	mock.ExpectExec(insertUser).
-		WithArgs(newUserID{}, "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001").
-		WillReturnResult(sqlmock.NewErrorResult(errors.New("no count")))
-
-	_, err := svc.GetOrCreateUser(context.Background(), "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001")
-	if err == nil || !strings.Contains(err.Error(), "database insert failed") {
-		t.Fatalf("expected wrapped error, got %v", err)
-	}
-	expectMet(t, mock)
-}
-
-func TestService_GetOrCreateUser_DuplicateInsertReturnsExisting(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(selectIDP).
-		WithArgs("idp-123").
-		WillReturnRows(idRows())
-
-	// INSERT: 0 rows affected (another writer inserted the same idp_user_id first)
-	mock.ExpectExec(insertUser).
-		WithArgs(newUserID{}, "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001").
-		WillReturnResult(sqlmock.NewResult(0, 0))
-
-	mock.ExpectQuery(selectIDP).
-		WithArgs("idp-123").
-		WillReturnRows(idRows("user-123"))
-
-	userID, err := svc.GetOrCreateUser(context.Background(), "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001")
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if userID != "user-123" {
-		t.Fatalf("expected existing user id, got %v", userID)
-	}
-	expectMet(t, mock)
+	return "", false, nil
 }
 
 func TestService_GetOrCreateUser_InsertSkippedAndLookupFails(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	// Initial lookup: not found
-	mock.ExpectQuery(selectIDP).
-		WithArgs("idp-123").
-		WillReturnRows(idRows())
-
-	// INSERT: 0 rows affected (race with another writer)
-	mock.ExpectExec(insertUser).
-		WithArgs(newUserID{}, "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001").
-		WillReturnResult(sqlmock.NewResult(0, 0))
-
-	// Follow-up lookup: also not found (pathological case)
-	mock.ExpectQuery(selectIDP).
-		WithArgs("idp-123").
-		WillReturnRows(idRows())
-
-	_, err := svc.GetOrCreateUser(context.Background(), "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001")
-	if err == nil || !strings.Contains(err.Error(), "insert skipped") {
-		t.Fatalf("expected insert-skipped sentinel error, got %v", err)
-	}
-	expectMet(t, mock)
-}
-
-func TestService_GetOrCreateUser_InsertSkippedAndLookupDBError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	// Initial lookup: not found
-	mock.ExpectQuery(selectIDP).
-		WithArgs("idp-123").
-		WillReturnRows(idRows())
-
-	// INSERT: 0 rows affected (race with another writer)
-	mock.ExpectExec(insertUser).
-		WithArgs(newUserID{}, "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001").
-		WillReturnResult(sqlmock.NewResult(0, 0))
-
-	// Follow-up lookup: real DB error (covers the lookupErr != nil branch)
-	mock.ExpectQuery(selectIDP).
-		WithArgs("idp-123").
-		WillReturnError(errors.New("connection reset"))
-
-	_, err := svc.GetOrCreateUser(context.Background(), "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001")
-	if err == nil || !strings.Contains(err.Error(), "database query failed") {
-		t.Fatalf("expected wrapped DB error, got %v", err)
-	}
-	expectMet(t, mock)
-}
-
-// --- UpdateUserData ---
-
-func TestService_UpdateUserData_InvalidID(t *testing.T) {
-	svc := NewService(nil)
-	if err := svc.UpdateUserData(context.Background(), "", []byte(`{"k":"v"}`)); !errors.Is(err, ErrInvalidUserID) {
-		t.Fatalf("expected ErrInvalidUserID, got %v", err)
+	store := &secondLookupFails{skipStore: skipStore{fakeStore: *newFakeStore()}}
+	id, err := NewService(store).GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
+	if !errors.Is(err, errStore) || id != "" || store.lookups != 2 {
+		t.Fatalf("expected the second lookup's error and no ID, got %q, %v after %d lookups", id, err, store.lookups)
 	}
 }
 
-func TestService_UpdateUserData_NotFound(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectExec(updateData).
-		WithArgs([]byte(`{"k":"v"}`), "missing-id").
-		WillReturnResult(sqlmock.NewResult(0, 0))
-
-	if err := svc.UpdateUserData(context.Background(), "missing-id", []byte(`{"k":"v"}`)); !errors.Is(err, ErrUserNotFound) {
-		t.Fatalf("expected ErrUserNotFound, got %v", err)
+func TestService_GetOrCreateUser_InsertSkippedAndUserGone(t *testing.T) {
+	store := &skipStore{fakeStore: *newFakeStore()}
+	id, err := NewService(store).GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
+	if err == nil || id != "" {
+		t.Fatalf("expected an error and no ID, got %q, %v", id, err)
 	}
-	expectMet(t, mock)
 }
 
-func TestService_UpdateUserData_DBError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
+func TestService_UpdateUserData(t *testing.T) {
+	store := newFakeStore()
+	store.records["u-1"] = &Record{ID: "u-1", Data: []byte(`{}`)}
+	svc := NewService(store)
 
-	mock.ExpectExec(updateData).
-		WithArgs([]byte(`{"k":"v"}`), "user-123").
-		WillReturnError(errors.New("update failed"))
-
-	if err := svc.UpdateUserData(context.Background(), "user-123", []byte(`{"k":"v"}`)); err == nil || !strings.Contains(err.Error(), "database update failed") {
-		t.Fatalf("expected wrapped error, got %v", err)
-	}
-	expectMet(t, mock)
-}
-
-func TestService_UpdateUserData_RowsAffectedError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectExec(updateData).
-		WithArgs([]byte(`{"k":"v"}`), "user-123").
-		WillReturnResult(sqlmock.NewErrorResult(errors.New("no count")))
-
-	err := svc.UpdateUserData(context.Background(), "user-123", []byte(`{"k":"v"}`))
-	if err == nil || errors.Is(err, ErrUserNotFound) || !strings.Contains(err.Error(), "database update failed") {
-		t.Fatalf("expected wrapped error, got %v", err)
-	}
-	expectMet(t, mock)
-}
-
-func TestService_UpdateUserData_Success(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectExec(updateData).
-		WithArgs([]byte(`{"k":"v"}`), "user-123").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	if err := svc.UpdateUserData(context.Background(), "user-123", []byte(`{"k":"v"}`)); err != nil {
+	if err := svc.UpdateUserData(context.Background(), "u-1", []byte(`{"k":"v"}`)); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	expectMet(t, mock)
+	if string(store.records["u-1"].Data) != `{"k":"v"}` {
+		t.Errorf("expected data to be replaced, got %s", store.records["u-1"].Data)
+	}
+	if err := svc.UpdateUserData(context.Background(), "missing", []byte(`{}`)); !errors.Is(err, ErrUserNotFound) {
+		t.Errorf("expected ErrUserNotFound, got %v", err)
+	}
+	store.updateErr = errStore
+	if err := svc.UpdateUserData(context.Background(), "u-1", []byte(`{}`)); !errors.Is(err, errStore) {
+		t.Errorf("expected the store's error, got %v", err)
+	}
 }
 
-// --- Health ---
-
-func TestService_Health_Success(t *testing.T) {
-	db, mock := setupPingTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectPing()
-
+func TestService_Health(t *testing.T) {
+	store := newFakeStore()
+	svc := NewService(store)
 	if err := svc.Health(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	expectMet(t, mock)
-}
-
-func TestService_Health_DBError(t *testing.T) {
-	db, mock := setupPingTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectPing().WillReturnError(errors.New("health failed"))
-
-	if err := svc.Health(context.Background()); err == nil || !strings.Contains(err.Error(), "user service health check failed") {
-		t.Fatalf("expected wrapped error, got %v", err)
+	store.pingErr = errStore
+	if err := svc.Health(context.Background()); !errors.Is(err, errStore) {
+		t.Errorf("expected the store's error, got %v", err)
 	}
-	expectMet(t, mock)
 }
