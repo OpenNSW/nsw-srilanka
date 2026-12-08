@@ -8,9 +8,6 @@ import (
 	"log/slog"
 	"strings"
 
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
-
 	"github.com/OpenNSW/core/pagination"
 )
 
@@ -47,109 +44,72 @@ type Service interface {
 	ReplaceCompanyData(ctx context.Context, id string, data json.RawMessage) error
 
 	// UpsertCompany creates the company record if its ID does not exist, or replaces Name,
-	// OUHandle, Roles, Data, and UpdatedAt if it does, as a single atomic INSERT ... ON CONFLICT
-	// statement (safe under concurrent callers, e.g. declarative bulk loading via
-	// `otc company apply`). Returns ErrOUHandleConflict if OUHandle collides with a
-	// different company's existing OUHandle.
+	// OUHandle, Roles, Data, and UpdatedAt if it does, in one atomic step that concurrent
+	// callers can run safely, e.g. declarative bulk loading via `otc company apply`. Returns
+	// ErrOUHandleConflict if OUHandle collides with a different company's existing OUHandle.
+	// record's CreatedAt and UpdatedAt are set from the record stored.
 	UpsertCompany(ctx context.Context, record *Record) error
 
-	// Health checks if the service can access the database.
+	// Health checks if the service can reach its store.
 	Health(ctx context.Context) error
 
-	// CreateCompany creates a new company record in the database.
+	// CreateCompany creates a new company record. record's CreatedAt and UpdatedAt are set
+	// from the record stored.
 	CreateCompany(ctx context.Context, record *Record) error
 }
 
 type service struct {
-	db *gorm.DB
+	store Store
 }
 
-// NewService creates a new company service instance.
-func NewService(db *gorm.DB) Service {
-	return &service{db: db}
-}
-
-func (s *service) getByID(ctx context.Context, id string) (*Record, error) {
-	var record Record
-	result := s.db.WithContext(ctx).Where("id = ?", id).First(&record)
-	if result.Error != nil {
-		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			slog.Debug("company record not found", "id", id)
-			return nil, ErrCompanyNotFound
-		}
-		slog.Error("failed to fetch company record", "id", id, "error", result.Error)
-		return nil, fmt.Errorf("database query failed: %w", result.Error)
-	}
-	return &record, nil
-}
-
-func (s *service) getByOUHandle(ctx context.Context, handle string) (*Record, error) {
-	var record Record
-	result := s.db.WithContext(ctx).Where("ou_handle = ?", handle).First(&record)
-	if result.Error != nil {
-		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			slog.Debug("company record not found", "ou_handle", handle)
-			return nil, ErrCompanyNotFound
-		}
-		slog.Error("failed to fetch company record", "ou_handle", handle, "error", result.Error)
-		return nil, fmt.Errorf("database query failed: %w", result.Error)
-	}
-	return &record, nil
+// NewService creates a new company service instance on store.
+func NewService(store Store) Service {
+	return &service{store: store}
 }
 
 func (s *service) GetCompanyByID(ctx context.Context, id string) (*Record, error) {
 	if id == "" {
 		return nil, ErrInvalidCompanyID
 	}
-	return s.getByID(ctx, id)
+	record, err := s.store.Get(ctx, id)
+	return record, logGet(err, "id", id)
 }
 
 func (s *service) GetCompanyByOUHandle(ctx context.Context, ouHandle string) (*Record, error) {
 	if ouHandle == "" {
 		return nil, ErrInvalidCompanyID
 	}
-	return s.getByOUHandle(ctx, ouHandle)
+	record, err := s.store.GetByOUHandle(ctx, ouHandle)
+	return record, logGet(err, "ou_handle", ouHandle)
+}
+
+// logGet logs the error of a lookup by key, and returns it.
+func logGet(err error, key, value string) error {
+	switch {
+	case errors.Is(err, ErrCompanyNotFound):
+		slog.Debug("company record not found", key, value)
+	case err != nil:
+		slog.Error("failed to fetch company record", key, value, "error", err)
+	}
+	return err
 }
 
 func (s *service) ListCompanies(ctx context.Context, filter ListFilter) (*ListResult, error) {
-	finalOffset, finalLimit := pagination.ResolvePaginationParams(filter.Offset, filter.Limit)
-
-	// baseQuery builds a fresh *gorm.DB with only the filter conditions applied.
-	// A new instance is constructed each time to prevent GORM's shared Clauses map
-	// from being contaminated by pagination (LIMIT/OFFSET) set on the list query.
-	baseQuery := func() *gorm.DB {
-		q := s.db.WithContext(ctx).Model(&Record{})
-		if filter.Role != nil {
-			if role := strings.TrimSpace(*filter.Role); role != "" {
-				q = q.Where("roles @> ARRAY[?]::text[]", role)
-			}
-		}
-		if filter.Name != nil {
-			name := strings.TrimSpace(*filter.Name)
-			if name != "" {
-				q = q.Where("name ILIKE ?", "%"+name+"%")
-			}
-		}
-		return q
+	offset, limit := pagination.ResolvePaginationParams(filter.Offset, filter.Limit)
+	query := ListQuery{Offset: offset, Limit: limit}
+	if filter.Role != nil {
+		query.Role = strings.TrimSpace(*filter.Role)
+	}
+	if filter.Name != nil {
+		query.Name = strings.TrimSpace(*filter.Name)
 	}
 
-	var items []Summary
-	if err := baseQuery().Select("id, name, roles").Order("name ASC").Offset(finalOffset).Limit(finalLimit).Scan(&items).Error; err != nil {
+	items, total, err := s.store.List(ctx, query)
+	if err != nil {
 		slog.Error("failed to list company records", "error", err)
-		return nil, fmt.Errorf("database query failed: %w", err)
+		return nil, err
 	}
-
-	var totalCount int64
-	if len(items) < finalLimit && finalOffset == 0 {
-		totalCount = int64(len(items))
-	} else {
-		if err := baseQuery().Count(&totalCount).Error; err != nil {
-			slog.Error("failed to count company records", "error", err)
-			return nil, fmt.Errorf("database query failed: %w", err)
-		}
-	}
-
-	result := pagination.NewPageResult(items, totalCount, finalOffset, finalLimit)
+	result := pagination.NewPageResult(items, total, offset, limit)
 	return &result, nil
 }
 
@@ -157,85 +117,52 @@ func (s *service) UpdateCompany(ctx context.Context, id string, data map[string]
 	if id == "" {
 		return ErrInvalidCompanyID
 	}
-
 	if len(data) == 0 {
 		return nil
 	}
-
 	jsonBytes, err := json.Marshal(data)
 	if err != nil {
 		return fmt.Errorf("failed to marshal company data: %w", err)
 	}
+	return logWrite(s.store.MergeData(ctx, id, jsonBytes), "failed to update company data", id)
+}
 
-	// Use PostgreSQL's JSONB concatenation operator (||) for an atomic merge.
-	// This avoids race conditions inherent in a read-modify-write cycle.
-	result := s.db.WithContext(ctx).Model(&Record{}).
-		Where("id = ?", id).
-		Update("data", gorm.Expr("data || ?::jsonb", string(jsonBytes)))
-
-	if result.Error != nil {
-		slog.Error("failed to update company data", "id", id, "error", result.Error)
-		return fmt.Errorf("failed to update company data: %w", result.Error)
+// logWrite logs err unless it is nil or one of the errors a caller acts on, and returns it.
+func logWrite(err error, msg, id string) error {
+	if err != nil && !errors.Is(err, ErrCompanyNotFound) && !errors.Is(err, ErrOUHandleConflict) {
+		slog.Error(msg, "id", id, "error", err)
 	}
-
-	if result.RowsAffected == 0 {
-		return ErrCompanyNotFound
-	}
-
-	return nil
+	return err
 }
 
 func (s *service) UpdateCompanyFields(ctx context.Context, id string, fields CompanyFieldsUpdate) error {
 	if id == "" {
 		return ErrInvalidCompanyID
 	}
-
 	if fields.Name != nil && strings.TrimSpace(*fields.Name) == "" {
 		return fmt.Errorf("company name cannot be empty")
 	}
 	if fields.OUHandle != nil && strings.TrimSpace(*fields.OUHandle) == "" {
 		return fmt.Errorf("ou_handle cannot be empty")
 	}
-
-	updates := make(map[string]any, 3)
-	if fields.Name != nil {
-		updates["name"] = *fields.Name
-	}
-	if fields.OUHandle != nil {
-		updates["ou_handle"] = *fields.OUHandle
-	}
 	if fields.Roles != nil {
 		roles, err := normalizeRoles(*fields.Roles)
 		if err != nil {
 			return err
 		}
-		updates["roles"] = roles
+		normalized := []string(roles)
+		fields.Roles = &normalized
 	}
-	if len(updates) == 0 {
+	if fields.Name == nil && fields.OUHandle == nil && fields.Roles == nil {
 		return nil
 	}
-
-	result := s.db.WithContext(ctx).Model(&Record{}).Where("id = ?", id).Updates(updates)
-	if result.Error != nil {
-		if errors.Is(result.Error, gorm.ErrDuplicatedKey) {
-			return ErrOUHandleConflict
-		}
-		slog.Error("failed to update company fields", "id", id, "error", result.Error)
-		return fmt.Errorf("failed to update company fields: %w", result.Error)
-	}
-
-	if result.RowsAffected == 0 {
-		return ErrCompanyNotFound
-	}
-
-	return nil
+	return logWrite(s.store.UpdateFields(ctx, id, fields), "failed to update company fields", id)
 }
 
 func (s *service) ReplaceCompanyData(ctx context.Context, id string, data json.RawMessage) error {
 	if id == "" {
 		return ErrInvalidCompanyID
 	}
-
 	if len(data) == 0 {
 		data = json.RawMessage("{}")
 	}
@@ -243,38 +170,20 @@ func (s *service) ReplaceCompanyData(ctx context.Context, id string, data json.R
 	if err := json.Unmarshal(data, &object); err != nil || object == nil {
 		return fmt.Errorf("company data must be a valid JSON object")
 	}
-
-	result := s.db.WithContext(ctx).Model(&Record{}).
-		Where("id = ?", id).
-		Update("data", gorm.Expr("?::jsonb", string(data)))
-
-	if result.Error != nil {
-		slog.Error("failed to replace company data", "id", id, "error", result.Error)
-		return fmt.Errorf("failed to replace company data: %w", result.Error)
-	}
-
-	if result.RowsAffected == 0 {
-		return ErrCompanyNotFound
-	}
-
-	return nil
+	return logWrite(s.store.ReplaceData(ctx, id, data), "failed to replace company data", id)
 }
 
 func (s *service) Health(ctx context.Context) error {
-	sqlDB, err := s.db.DB()
-	if err != nil {
-		slog.Error("failed to retrieve underlying sql db", "error", err)
-		return fmt.Errorf("failed to retrieve database: %w", err)
-	}
-
-	if err := sqlDB.PingContext(ctx); err != nil {
+	if err := s.store.Ping(ctx); err != nil {
 		slog.Error("company service health check failed", "error", err)
 		return fmt.Errorf("company service health check failed: %w", err)
 	}
 	return nil
 }
 
-func (s *service) UpsertCompany(ctx context.Context, record *Record) error {
+// prepareWrite validates record for an insert or upsert and fills its defaults: OUHandle is
+// the ID when empty, Data is {} when empty, and Roles are normalized.
+func prepareWrite(record *Record) error {
 	if record.ID == "" {
 		return ErrInvalidCompanyID
 	}
@@ -292,43 +201,19 @@ func (s *service) UpsertCompany(ctx context.Context, record *Record) error {
 		return err
 	}
 	record.Roles = roles
-
-	result := s.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"name", "ou_handle", "roles", "data", "updated_at"}),
-	}).Create(record)
-
-	if result.Error != nil {
-		if errors.Is(result.Error, gorm.ErrDuplicatedKey) {
-			return ErrOUHandleConflict
-		}
-		slog.Error("failed to upsert company record", "id", record.ID, "error", result.Error)
-		return fmt.Errorf("failed to upsert company record: %w", result.Error)
-	}
-
 	return nil
 }
 
-func (s *service) CreateCompany(ctx context.Context, record *Record) error {
-	if record.ID == "" {
-		return ErrInvalidCompanyID
-	}
-	if record.Name == "" {
-		return fmt.Errorf("company name is required")
-	}
-	if record.OUHandle == "" {
-		record.OUHandle = record.ID
-	}
-	roles, err := normalizeRoles(record.Roles)
-	if err != nil {
+func (s *service) UpsertCompany(ctx context.Context, record *Record) error {
+	if err := prepareWrite(record); err != nil {
 		return err
 	}
-	record.Roles = roles
+	return logWrite(s.store.Upsert(ctx, record), "failed to upsert company record", record.ID)
+}
 
-	result := s.db.WithContext(ctx).Create(record)
-	if result.Error != nil {
-		slog.Error("failed to create company record", "id", record.ID, "error", result.Error)
-		return fmt.Errorf("database insert failed: %w", result.Error)
+func (s *service) CreateCompany(ctx context.Context, record *Record) error {
+	if err := prepareWrite(record); err != nil {
+		return err
 	}
-	return nil
+	return logWrite(s.store.Insert(ctx, record), "failed to create company record", record.ID)
 }

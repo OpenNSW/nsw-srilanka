@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -16,10 +17,9 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"gorm.io/gorm"
-
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
+	companypg "github.com/OpenNSW/nsw-srilanka/internal/profile/company/store/postgres"
 )
 
 // Simple helper to load .env file if it exists (for local development/testing).
@@ -122,7 +122,7 @@ func printCompanyUsage() {
 	fmt.Println("  otc company apply -f <file> Declaratively create/update companies from a JSON file")
 }
 
-func initDB() *gorm.DB {
+func initDB() *sql.DB {
 	cfg, err := Load()
 	if err != nil {
 		log.Fatalf("Failed to load configuration: %v", err)
@@ -131,7 +131,11 @@ func initDB() *gorm.DB {
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
-	return db
+	sqlDB, err := db.DB()
+	if err != nil {
+		log.Fatalf("Failed to connect to database: %v", err)
+	}
+	return sqlDB
 }
 
 func promptString(reader *bufio.Reader, promptText string, required bool, defaultValue string) string {
@@ -215,7 +219,7 @@ func handleAddCompany() {
 	dataBytes, _ := promptMetadataEditor(reader, json.RawMessage("{}"), "Do you want to add metadata now in your text editor?", false)
 
 	db := initDB()
-	svc := company.NewService(db)
+	svc := company.NewService(companypg.New(db))
 
 	// Build the record
 	record := company.Record{
@@ -238,7 +242,7 @@ func handleAddCompany() {
 
 func handleListCompanies() {
 	db := initDB()
-	svc := company.NewService(db)
+	svc := company.NewService(companypg.New(db))
 
 	limit := 1000
 	filter := company.ListFilter{
@@ -366,7 +370,7 @@ func handleApplyCompanies(args []string) {
 	}
 
 	db := initDB()
-	svc := company.NewService(db)
+	svc := company.NewService(companypg.New(db))
 
 	failed := 0
 	for i, spec := range specs {
@@ -398,7 +402,7 @@ func handleApplyCompanies(args []string) {
 
 func handleViewCompany(id string) {
 	db := initDB()
-	svc := company.NewService(db)
+	svc := company.NewService(companypg.New(db))
 
 	r, err := svc.GetCompanyByID(context.Background(), id)
 	if err != nil {
@@ -433,7 +437,7 @@ func printIndentedJSON(data []byte) {
 
 func handleEditCompany(id string) {
 	db := initDB()
-	svc := company.NewService(db)
+	svc := company.NewService(companypg.New(db))
 
 	record, err := svc.GetCompanyByID(context.Background(), id)
 	if err != nil {

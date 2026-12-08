@@ -1,31 +1,23 @@
 package company
 
 import (
-	"database/sql/driver"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/OpenNSW/core/pagination"
 )
 
-// Record represents a company's persisted profile in the database.
+// Record represents a company's persisted profile.
 type Record struct {
-	ID        string          `gorm:"type:varchar(100);column:id;primaryKey;not null" json:"id"`
-	Name      string          `gorm:"type:varchar(255);column:name;not null" json:"name"`
-	OUHandle  string          `gorm:"type:varchar(255);column:ou_handle;unique;not null" json:"ouHandle"`
-	Roles     Roles           `gorm:"type:text[];column:roles;not null;default:'{}'" json:"roles"`
-	Data      json.RawMessage `gorm:"type:jsonb;column:data;not null;default:'{}'" json:"data"`
-	CreatedAt time.Time       `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
-	UpdatedAt time.Time       `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
-}
-
-func (r *Record) TableName() string {
-	return "company_records"
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	OUHandle  string          `json:"ouHandle"`
+	Roles     Roles           `json:"roles"`
+	Data      json.RawMessage `json:"data"`
+	CreatedAt time.Time       `json:"createdAt"`
+	UpdatedAt time.Time       `json:"updatedAt"`
 }
 
 // HasRole reports whether the company holds role.
@@ -34,35 +26,8 @@ func (r *Record) HasRole(role string) bool {
 }
 
 // Roles are the roles a company holds, such as the parts it may be picked for on a case. The
-// deployment names them. It is stored as a Postgres text[] and encodes as a JSON array, never
-// null.
+// deployment names them. It encodes as a JSON array, never null.
 type Roles []string
-
-// Scan reads a text[] column.
-func (r *Roles) Scan(src any) error {
-	var roles []string
-	if err := pgtype.NewMap().SQLScanner(&roles).Scan(src); err != nil {
-		return fmt.Errorf("company: reading roles: %w", err)
-	}
-	if roles == nil {
-		roles = []string{}
-	}
-	*r = roles
-	return nil
-}
-
-// Value writes r as a text[] literal; nil writes an empty array.
-func (r Roles) Value() (driver.Value, error) {
-	roles := []string(r)
-	if roles == nil {
-		roles = []string{}
-	}
-	b, err := pgtype.NewMap().Encode(pgtype.TextArrayOID, pgtype.TextFormatCode, roles, nil)
-	if err != nil {
-		return nil, fmt.Errorf("company: writing roles: %w", err)
-	}
-	return string(b), nil
-}
 
 // MarshalJSON encodes r as a JSON array, [] when it is empty.
 func (r Roles) MarshalJSON() ([]byte, error) {
