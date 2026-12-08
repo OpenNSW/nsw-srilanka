@@ -4,6 +4,10 @@ import (
 	"time"
 )
 
+// CompanyRole is the company role of a company that may act as a Customs House Agent: a trader
+// may pick it as the CHA on a consignment.
+const CompanyRole = "cha"
+
 // Record represents a Customs House Agent's persisted profile in the database.
 type Record struct {
 	ID          string    `gorm:"type:varchar(100);column:id;primaryKey;not null" json:"id"`

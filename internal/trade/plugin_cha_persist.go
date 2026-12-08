@@ -10,6 +10,7 @@ import (
 	"github.com/OpenNSW/core/platform/caseparty"
 	"github.com/OpenNSW/core/taskflow/plugins"
 	"github.com/OpenNSW/nsw-srilanka/internal/consignment"
+	chaprofile "github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 	"gorm.io/gorm"
 )
@@ -69,7 +70,7 @@ func (p *CHAPersistPlugin) Execute(ctx plugins.PluginContext, config json.RawMes
 		}
 		return err
 	}
-	if !record.HasCHA {
+	if !record.HasRole(chaprofile.CompanyRole) {
 		return plugins.Permanent(plugins.ErrorTypeInput, fmt.Errorf("cha_persist: company %q is not enabled as a CHA", chaCompanyID))
 	}
 	// Read before anything is written, so unreadable data fails the step with nothing saved.

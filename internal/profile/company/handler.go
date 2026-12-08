@@ -3,7 +3,6 @@ package company
 import (
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"github.com/OpenNSW/core/httputil"
 	"github.com/OpenNSW/core/pagination"
@@ -20,16 +19,12 @@ func NewHandler(svc Service) *Handler {
 }
 
 // HandleGetCompanies handles GET /api/v1/companies.
-// Optional query params: has_cha (true|false), name (substring, case-insensitive), offset, limit.
+// Optional query params: role (a role the company holds), name (substring, case-insensitive),
+// offset, limit.
 func (h *Handler) HandleGetCompanies(w http.ResponseWriter, r *http.Request) {
 	filter := ListFilter{}
-	if v := r.URL.Query().Get("has_cha"); v != "" {
-		parsed, err := strconv.ParseBool(v)
-		if err != nil {
-			httputil.Error(w, r, http.StatusBadRequest, "invalid has_cha (expected true or false)")
-			return
-		}
-		filter.HasCHA = &parsed
+	if role := r.URL.Query().Get("role"); role != "" {
+		filter.Role = &role
 	}
 	if name := r.URL.Query().Get("name"); name != "" {
 		filter.Name = &name

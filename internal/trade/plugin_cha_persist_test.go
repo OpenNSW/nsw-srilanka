@@ -26,7 +26,7 @@ type chaCompanies struct {
 }
 
 func (chaCompanies) GetCompanyByID(_ context.Context, id string) (*company.Record, error) {
-	return &company.Record{ID: id, OUHandle: id + "-ou", HasCHA: true,
+	return &company.Record{ID: id, OUHandle: id + "-ou", Roles: company.Roles{"forwarder", "cha"},
 		Data: json.RawMessage(`{"tin_no": "134256789", "slpacmsuser_key": "secret-slpa-key"}`)}, nil
 }
 
@@ -210,7 +210,31 @@ type unreadableCHA struct {
 }
 
 func (unreadableCHA) GetCompanyByID(_ context.Context, id string) (*company.Record, error) {
-	return &company.Record{ID: id, OUHandle: id + "-ou", HasCHA: true, Data: json.RawMessage(`[]`)}, nil
+	return &company.Record{ID: id, OUHandle: id + "-ou", Roles: company.Roles{"cha"}, Data: json.RawMessage(`[]`)}, nil
+}
+
+// notCHACompanies answers GetCompanyByID with a company that holds roles, but not the cha role.
+type notCHACompanies struct {
+	company.Service
+}
+
+func (notCHACompanies) GetCompanyByID(_ context.Context, id string) (*company.Record, error) {
+	return &company.Record{ID: id, OUHandle: id + "-ou", Roles: company.Roles{"forwarder"}, Data: json.RawMessage(`{}`)}, nil
+}
+
+func TestCHAPersistRefusesACompanyWithoutTheCHARole(t *testing.T) {
+	p, mock := newCHAPersist(t)
+	p.companyService = notCHACompanies{}
+
+	ctx := pluginContext(map[string]any{"cha_company_id": "co-1"})
+	err := p.Execute(ctx, nil)
+
+	require.ErrorContains(t, err, `cha_persist: company "co-1" is not enabled as a CHA`)
+	errType, ok := plugins.PermanentType(err)
+	require.True(t, ok, "a company without the cha role should fail the step for good")
+	assert.Equal(t, plugins.ErrorTypeInput, errType)
+	assert.NotContains(t, ctx.Record.Data, "cha")
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 func TestCHAPersistFailsOnUnreadableDataBeforeWriting(t *testing.T) {

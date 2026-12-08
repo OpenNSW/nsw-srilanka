@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 )
 
@@ -43,8 +44,8 @@ func emptyResult() *ListResult {
 func TestHandler_HandleGetCompanies_Success(t *testing.T) { //nolint:gocyclo
 	result := &ListResult{
 		Items: []Summary{
-			{ID: "adam-pvt-ltd", Name: "ADAM PVT LTD", HasCHA: true},
-			{ID: "edward-pvt-ltd", Name: "EDWARD PVT LTD", HasCHA: true},
+			{ID: "adam-pvt-ltd", Name: "ADAM PVT LTD", Roles: Roles{"cha"}},
+			{ID: "edward-pvt-ltd", Name: "EDWARD PVT LTD"},
 		},
 		Total:  2,
 		Offset: 0,
@@ -73,10 +74,10 @@ func TestHandler_HandleGetCompanies_Success(t *testing.T) { //nolint:gocyclo
 	if len(got.Items) != 2 || got.Items[0].ID != "adam-pvt-ltd" || got.Items[1].ID != "edward-pvt-ltd" {
 		t.Fatalf("unexpected items: %+v", got.Items)
 	}
-	if !got.Items[0].HasCHA || got.Items[0].Name != "ADAM PVT LTD" {
+	if !slices.Equal(got.Items[0].Roles, Roles{"cha"}) || got.Items[0].Name != "ADAM PVT LTD" {
 		t.Fatalf("unexpected first item: %+v", got.Items[0])
 	}
-	if stub.lastFilter.HasCHA != nil || stub.lastFilter.Name != nil {
+	if stub.lastFilter.Role != nil || stub.lastFilter.Name != nil {
 		t.Fatalf("expected empty filter, got %+v", stub.lastFilter)
 	}
 
@@ -99,56 +100,47 @@ func TestHandler_HandleGetCompanies_Success(t *testing.T) { //nolint:gocyclo
 				t.Errorf("item %d leaks %q: %+v", i, leaked, item)
 			}
 		}
-		for _, required := range []string{"id", "name", "hasCha"} {
+		for _, required := range []string{"id", "name", "roles"} {
 			if _, ok := item[required]; !ok {
 				t.Errorf("item %d missing %q: %+v", i, required, item)
 			}
 		}
 	}
+	// A company with no roles lists them as an empty array, not null.
+	if roles, ok := rawEnv.Items[1]["roles"].([]any); !ok || len(roles) != 0 {
+		t.Errorf("expected roles [] for a company with none, got %#v", rawEnv.Items[1]["roles"])
+	}
 }
 
-func TestHandler_HandleGetCompanies_HasCHATrue(t *testing.T) {
+func TestHandler_HandleGetCompanies_RoleFilter(t *testing.T) {
 	stub := &stubService{listResult: emptyResult()}
 	h := NewHandler(stub)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/companies?has_cha=true", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/companies?role=cha", nil)
 	w := httptest.NewRecorder()
 	h.HandleGetCompanies(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
 	}
-	if stub.lastFilter.HasCHA == nil || !*stub.lastFilter.HasCHA {
-		t.Fatalf("expected HasCHA=true, got %+v", stub.lastFilter.HasCHA)
+	if stub.lastFilter.Role == nil || *stub.lastFilter.Role != "cha" {
+		t.Fatalf("expected Role=cha, got %+v", stub.lastFilter.Role)
 	}
 }
 
-func TestHandler_HandleGetCompanies_HasCHAFalse(t *testing.T) {
+func TestHandler_HandleGetCompanies_EmptyRoleIsNoFilter(t *testing.T) {
 	stub := &stubService{listResult: emptyResult()}
 	h := NewHandler(stub)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/companies?has_cha=false", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/companies?role=", nil)
 	w := httptest.NewRecorder()
 	h.HandleGetCompanies(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
 	}
-	if stub.lastFilter.HasCHA == nil || *stub.lastFilter.HasCHA {
-		t.Fatalf("expected HasCHA=false, got %+v", stub.lastFilter.HasCHA)
-	}
-}
-
-func TestHandler_HandleGetCompanies_HasCHAInvalid(t *testing.T) {
-	stub := &stubService{listResult: emptyResult()}
-	h := NewHandler(stub)
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/companies?has_cha=notabool", nil)
-	w := httptest.NewRecorder()
-	h.HandleGetCompanies(w, req)
-
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d", w.Code)
+	if stub.lastFilter.Role != nil {
+		t.Fatalf("expected no role filter, got %q", *stub.lastFilter.Role)
 	}
 }
 
@@ -172,15 +164,15 @@ func TestHandler_HandleGetCompanies_CombinedFilter(t *testing.T) {
 	stub := &stubService{listResult: emptyResult()}
 	h := NewHandler(stub)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/companies?has_cha=true&name=adam", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/companies?role=cha&name=adam", nil)
 	w := httptest.NewRecorder()
 	h.HandleGetCompanies(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
 	}
-	if stub.lastFilter.HasCHA == nil || !*stub.lastFilter.HasCHA {
-		t.Fatalf("expected HasCHA=true, got %+v", stub.lastFilter.HasCHA)
+	if stub.lastFilter.Role == nil || *stub.lastFilter.Role != "cha" {
+		t.Fatalf("expected Role=cha, got %+v", stub.lastFilter.Role)
 	}
 	if stub.lastFilter.Name == nil || *stub.lastFilter.Name != "adam" {
 		t.Fatalf("expected Name=adam, got %+v", stub.lastFilter.Name)
