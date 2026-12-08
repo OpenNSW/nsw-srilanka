@@ -171,6 +171,12 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		_ = database.Close(db)
 		return nil, fmt.Errorf("database health check failed: %w", err)
 	}
+	// The pool under db, for the stores that read and write with database/sql.
+	sqlDB, err := db.DB()
+	if err != nil {
+		_ = database.Close(db)
+		return nil, fmt.Errorf("failed to get sql.DB: %w", err)
+	}
 
 	var auditLogger *slog.Logger
 	if h := auditExportHandler(cfg, exportLogs); h != nil {
@@ -235,7 +241,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 
 	chaService := cha.NewService(db)
 	companyService := company.NewService(db)
-	userProfileService := user.NewService(db)
+	userProfileService := user.NewService(sqlDB)
 
 	// Outbound HTTP caller configurations. Set before storage, which in
 	// proxy mode reaches the service that owns the files through it.
@@ -311,12 +317,6 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 			},
 			RenderConfigOf: tasks.RenderConfigs(artifacts),
 		}
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		temporalClient.Close()
-		_ = database.Close(db)
-		return nil, fmt.Errorf("failed to get sql.DB for caseflow: %w", err)
 	}
 	// One caseflow repository serves both the flows started on cases and the case
 	// attributes EXTERNAL_REVIEW sends, of which only the keys consignment lists.
