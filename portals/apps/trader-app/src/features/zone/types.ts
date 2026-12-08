@@ -28,12 +28,23 @@ export type Alert = string | { message: string; title?: string; variant?: AlertV
 // for a FORM zone). i18n holds label translations keyed by language
 // code (e.g. 'si', 'ta'); see handleLabel. Dispatch behavior — whether to
 // gather form data, validation gating — is decided by the renderer based on
-// element, not by any field on the handle itself.
+// element, not by any field on the handle itself. pre_confirm is the one
+// exception: the task's artifacts can word the confirmation dialog for a
+// handle, or skip it; see HandlePreConfirm.
 export type Handle = {
   command: string
   label: string
   i18n?: Record<string, string>
   element?: string
+  pre_confirm?: HandlePreConfirm
+}
+
+// The dialog that asks before a handle is sent. skip sends it without asking;
+// a missing title or description leaves the portal's own text.
+export type HandlePreConfirm = {
+  skip?: boolean
+  title?: string
+  description?: string
 }
 
 export const HANDLE_LABEL_KEYS = {

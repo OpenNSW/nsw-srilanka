@@ -123,6 +123,50 @@ describe('FormRenderer', () => {
     expect(within(dialog).getByRole('button', { name: 'Cancel CDN' }).getAttribute('data-accent-color')).toBe('red')
   })
 
+  it("shows the handle's own title and description in the dialog", () => {
+    const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
+    const handle: Handle = {
+      ...cancelCdn,
+      pre_confirm: { title: 'Cancel this CDN?', description: 'It will be withdrawn from Customs.' },
+    }
+    renderForm({ name: 'Tea' }, onAction, [handle])
+
+    fireEvent.click(formButton('Cancel CDN'))
+
+    const dialog = screen.getByRole('alertdialog', { name: 'Cancel this CDN?' })
+    expect(within(dialog).getByText('It will be withdrawn from Customs.')).toBeTruthy()
+  })
+
+  it('keeps the default for a title or description the handle leaves out', () => {
+    const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
+    renderForm({ name: 'Tea' }, onAction, [{ ...submit, pre_confirm: { description: 'Customs receives it.' } }])
+
+    fireEvent.click(formButton('Submit'))
+
+    const dialog = screen.getByRole('alertdialog', { name: 'Submit?' })
+    expect(within(dialog).getByText('Customs receives it.')).toBeTruthy()
+  })
+
+  it('sends a handle at once when its pre_confirm says skip', () => {
+    const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
+    renderForm({}, onAction, [{ ...sendBack, pre_confirm: { skip: true } }])
+
+    fireEvent.click(formButton('Send Back for Amendment'))
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(onAction).toHaveBeenCalledWith('send_back', {}, { draft: false })
+  })
+
+  it('still shows the missing fields for a skipped handle that needs a complete form', () => {
+    const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
+    renderForm({}, onAction, [{ ...submit, pre_confirm: { skip: true } }])
+
+    fireEvent.click(formButton('Submit'))
+
+    expect(screen.getByText('Please fill in all required fields.')).toBeTruthy()
+    expect(onAction).not.toHaveBeenCalled()
+  })
+
   it('keeps the dialog open and busy while the action is in flight', async () => {
     let finish: () => void = () => {}
     const onAction = vi.fn<ZoneAction>(() => new Promise<void>((resolve) => (finish = resolve)))
