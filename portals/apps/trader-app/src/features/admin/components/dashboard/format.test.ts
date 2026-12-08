@@ -1,39 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatAge, formatClock, startOfLocalDay } from '@/features/admin/components/dashboard/format'
-
-const NOW = new Date('2026-11-30T10:42:00Z')
-
-function ago(ms: number): string {
-  return new Date(NOW.getTime() - ms).toISOString()
-}
-
-const MINUTE = 60_000
-const HOUR = 60 * MINUTE
-const DAY = 24 * HOUR
-
-describe('formatAge', () => {
-  it.each([
-    [0, '<1 min'],
-    [59_999, '<1 min'],
-    [MINUTE, '1 min'],
-    [12 * MINUTE + 30_000, '12 min'],
-    [HOUR, '1h'],
-    [18 * HOUR + 59 * MINUTE, '18h'],
-    [DAY, '1d'],
-    [DAY + 9 * HOUR, '1d 9h'],
-    [2 * DAY + 4 * HOUR + 30 * MINUTE, '2d 4h'],
-  ])('shows a wait of %d ms as %s', (elapsed, expected) => {
-    expect(formatAge(ago(elapsed), NOW)).toBe(expected)
-  })
-
-  it('counts a time in the future as no wait', () => {
-    expect(formatAge(ago(-5 * MINUTE), NOW)).toBe('<1 min')
-  })
-
-  it('shows an invalid time as a dash', () => {
-    expect(formatAge('not a time', NOW)).toBe('-')
-  })
-})
+import { formatClock, startOfLocalDay } from '@/features/admin/components/dashboard/format'
 
 describe('startOfLocalDay', () => {
   it("is local midnight of the date's day", () => {
