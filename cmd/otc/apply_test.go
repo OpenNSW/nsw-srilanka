@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"slices"
 	"strings"
 	"testing"
@@ -111,21 +112,48 @@ func TestParseApplyFileFields(t *testing.T) {
 	})
 }
 
-func TestWithCHARole(t *testing.T) {
-	in := []string{"forwarder", "cha"}
-	if got := withCHARole(in, false); !slices.Equal(got, []string{"forwarder"}) {
-		t.Errorf("removing cha: got %v", got)
+func TestParseRoles(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  []string
+	}{
+		{name: "one", input: "cha", want: []string{"cha"}},
+		{name: "several with spaces", input: " cha , forwarder ", want: []string{"cha", "forwarder"}},
+		{name: "blank entries dropped", input: "cha,, ,forwarder,", want: []string{"cha", "forwarder"}},
+		{name: "none", input: "-", want: []string{}},
+		{name: "none with spaces", input: " - ", want: []string{}},
+		{name: "empty", input: "", want: []string{}},
+		{name: "only commas", input: ",,", want: []string{}},
 	}
-	if got := withCHARole([]string{"forwarder"}, true); !slices.Equal(got, []string{"forwarder", "cha"}) {
-		t.Errorf("adding cha: got %v", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := parseRoles(tt.input)
+			if got == nil || !slices.Equal(got, tt.want) {
+				t.Errorf("parseRoles(%q) = %#v, want %#v", tt.input, got, tt.want)
+			}
+		})
 	}
-	if got := withCHARole(in, true); !slices.Equal(got, []string{"forwarder", "cha"}) {
-		t.Errorf("keeping cha: got %v", got)
+}
+
+func TestPromptRoles(t *testing.T) {
+	tests := []struct {
+		name    string
+		current []string
+		input   string
+		want    []string
+	}{
+		{name: "enter keeps current", current: []string{"cha", "forwarder"}, input: "\n", want: []string{"cha", "forwarder"}},
+		{name: "enter with none keeps none", current: nil, input: "\n", want: []string{}},
+		{name: "new list replaces current", current: []string{"cha"}, input: "forwarder\n", want: []string{"forwarder"}},
+		{name: "dash clears", current: []string{"cha"}, input: "-\n", want: []string{}},
 	}
-	if got := withCHARole(nil, false); len(got) != 0 {
-		t.Errorf("nil without cha: got %v", got)
-	}
-	if !slices.Equal(in, []string{"forwarder", "cha"}) {
-		t.Errorf("withCHARole changed its input: %v", in)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := promptRoles(bufio.NewReader(strings.NewReader(tt.input)), tt.current)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("promptRoles = %#v, want %#v", got, tt.want)
+			}
+		})
 	}
 }

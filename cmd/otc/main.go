@@ -19,7 +19,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 )
 
@@ -209,7 +208,7 @@ func handleAddCompany() {
 	id := promptString(reader, "Company ID (e.g. my-company-pvt-ltd)", true, "")
 	name := promptString(reader, "Company Name (e.g. My Company Pvt Ltd)", true, "")
 	ouHandle := promptString(reader, "IdP Organisational Unit Handle (ou_handle)", false, id)
-	hasCHA := promptBool(reader, "Has Customs House Agent (CHA) capability?", false)
+	roles := promptRoles(reader, nil)
 
 	fmt.Println()
 	fmt.Println("--- Company Metadata ---")
@@ -223,7 +222,7 @@ func handleAddCompany() {
 		ID:       id,
 		Name:     name,
 		OUHandle: ouHandle,
-		Roles:    withCHARole(nil, hasCHA),
+		Roles:    roles,
 		Data:     dataBytes,
 	}
 
@@ -291,14 +290,32 @@ type companySpec struct {
 	Data     json.RawMessage `json:"data"`
 }
 
-// withCHARole returns roles with the cha role added when isCHA is true, or removed when it is
-// false. It leaves roles itself unchanged.
-func withCHARole(roles []string, isCHA bool) []string {
-	out := slices.DeleteFunc(slices.Clone(roles), func(role string) bool { return role == cha.CompanyRole })
-	if isCHA {
-		out = append(out, cha.CompanyRole)
+// noRoles is what a user enters at the roles prompt for a company with no roles.
+const noRoles = "-"
+
+// promptRoles asks for a company's roles as a comma-separated list, showing current as the
+// default kept on Enter. noRoles clears them.
+func promptRoles(reader *bufio.Reader, current []string) []string {
+	def := noRoles
+	if len(current) > 0 {
+		def = strings.Join(current, ", ")
 	}
-	return out
+	return parseRoles(promptString(reader, "Roles, comma-separated (e.g. cha), or - for none", false, def))
+}
+
+// parseRoles splits a comma-separated roles answer, dropping blank entries. noRoles, or an
+// answer with no roles in it, gives an empty list.
+func parseRoles(input string) []string {
+	roles := []string{}
+	if strings.TrimSpace(input) == noRoles {
+		return roles
+	}
+	for _, role := range strings.Split(input, ",") {
+		if role = strings.TrimSpace(role); role != "" {
+			roles = append(roles, role)
+		}
+	}
+	return roles
 }
 
 // parseApplyFile decodes a declarative apply file. The "companies" key must be present
@@ -435,8 +452,7 @@ func handleEditCompany(id string) {
 
 	name := promptString(reader, "Company Name", true, record.Name)
 	ouHandle := promptString(reader, "IdP Organisational Unit Handle (ou_handle)", true, record.OUHandle)
-	isCHA := record.HasRole(cha.CompanyRole)
-	hasCHA := promptBool(reader, "Has Customs House Agent (CHA) capability?", isCHA)
+	roles := promptRoles(reader, record.Roles)
 
 	var fields company.CompanyFieldsUpdate
 	if name != record.Name {
@@ -445,8 +461,7 @@ func handleEditCompany(id string) {
 	if ouHandle != record.OUHandle {
 		fields.OUHandle = &ouHandle
 	}
-	if hasCHA != isCHA {
-		roles := withCHARole(record.Roles, hasCHA)
+	if !slices.Equal(roles, []string(record.Roles)) {
 		fields.Roles = &roles
 	}
 	if err := svc.UpdateCompanyFields(context.Background(), id, fields); err != nil {

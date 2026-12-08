@@ -273,7 +273,8 @@ Applied 1/1 company definitions (0 failed).
 ```
 
 `apply` is an upsert keyed on `id`: re-running it updates `name`, `ouHandle`, `roles` and
-**replaces `data` as a whole**. Always apply the complete record, not just the fields you
+**replaces `data` as a whole**. A field the file format doesn't have, such as a misspelt
+one, fails the whole file before any company is written. Always apply the complete record, not just the fields you
 are changing. That makes the file a good source of truth to keep, wherever your team keeps
 deployment config.
 
@@ -283,8 +284,8 @@ deployment config.
 kubectl exec -it -n "$NS" "$POD" -- otc company add
 ```
 
-It prompts for the ID, name, OU handle (defaulting to the ID) and CHA capability, then
-offers to open an editor for `data`. Set `EDITOR=vi` if it can't find one:
+It prompts for the ID, name, OU handle (defaulting to the ID) and roles (`cha` for a CHA,
+`-` for none), then offers to open an editor for `data`. Set `EDITOR=vi` if it can't find one:
 
 ```sh
 kubectl exec -it -n "$NS" "$POD" -- env EDITOR=vi otc company add
