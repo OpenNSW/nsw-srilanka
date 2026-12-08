@@ -320,8 +320,7 @@ func parseRoles(input string) []string {
 
 // parseApplyFile decodes a declarative apply file. The "companies" key must be present
 // and non-null; an explicit empty array is allowed and yields a zero-length slice. Unknown
-// fields are refused, so a misspelt or unsupported field fails the apply instead of being
-// dropped from the company.
+// fields are refused, so a misspelt or unsupported field fails the apply.
 func parseApplyFile(raw []byte) ([]companySpec, error) {
 	var file applyFile
 	dec := json.NewDecoder(bytes.NewReader(raw))

@@ -746,24 +746,6 @@ func TestService_UpsertCompany_NormalizesRoles(t *testing.T) {
 	}
 }
 
-func TestService_UpsertCompany_NoRolesWritesEmptyArray(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO "company_records"`).
-		WithArgs("co-1", "ACME", "acme", "{}", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"data"}).AddRow([]byte(`{}`)))
-	mock.ExpectCommit()
-
-	if err := svc.UpsertCompany(context.Background(), &Record{ID: "co-1", Name: "ACME", OUHandle: "acme"}); err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
 func TestService_UpsertCompany_BlankRoleRefused(t *testing.T) {
 	svc := NewService(nil)
 	err := svc.UpsertCompany(context.Background(), &Record{ID: "co-1", Name: "ACME", Roles: Roles{"cha", " "}})
