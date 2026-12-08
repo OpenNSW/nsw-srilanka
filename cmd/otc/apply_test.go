@@ -68,30 +68,47 @@ func TestParseApplyFile(t *testing.T) {
 	})
 }
 
-func TestCompanySpecRoles(t *testing.T) {
-	tests := []struct {
-		name string
-		file string
-		want []string
-	}{
-		{name: "roles", file: `{"companies": [{"id":"co-1","roles":["cha","forwarder"]}]}`, want: []string{"cha", "forwarder"}},
-		{name: "hasCha true", file: `{"companies": [{"id":"co-1","hasCha":true}]}`, want: []string{"cha"}},
-		{name: "hasCha true with roles", file: `{"companies": [{"id":"co-1","hasCha":true,"roles":["forwarder"]}]}`, want: []string{"forwarder", "cha"}},
-		{name: "hasCha true with cha listed", file: `{"companies": [{"id":"co-1","hasCha":true,"roles":["cha"]}]}`, want: []string{"cha"}},
-		{name: "hasCha false keeps listed roles", file: `{"companies": [{"id":"co-1","hasCha":false,"roles":["cha"]}]}`, want: []string{"cha"}},
-		{name: "neither", file: `{"companies": [{"id":"co-1"}]}`, want: nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			specs, err := parseApplyFile([]byte(tt.file))
-			if err != nil {
-				t.Fatalf("expected no error, got %v", err)
-			}
-			if got := specs[0].roles(); !slices.Equal(got, tt.want) {
-				t.Errorf("roles() = %v, want %v", got, tt.want)
-			}
-		})
-	}
+func TestParseApplyFileFields(t *testing.T) {
+	t.Run("roles", func(t *testing.T) {
+		specs, err := parseApplyFile([]byte(`{"companies": [{"id":"co-1","roles":["cha","forwarder"]}]}`))
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if !slices.Equal(specs[0].Roles, []string{"cha", "forwarder"}) {
+			t.Errorf("Roles = %v, want [cha forwarder]", specs[0].Roles)
+		}
+	})
+
+	t.Run("unknown company field", func(t *testing.T) {
+		_, err := parseApplyFile([]byte(`{"companies": [{"id":"co-1","hasCha":true}]}`))
+		if err == nil || !strings.Contains(err.Error(), `unknown field "hasCha"`) {
+			t.Fatalf("expected an unknown field error naming hasCha, got %v", err)
+		}
+	})
+
+	t.Run("unknown top-level field", func(t *testing.T) {
+		_, err := parseApplyFile([]byte(`{"companies": [], "users": []}`))
+		if err == nil || !strings.Contains(err.Error(), `unknown field "users"`) {
+			t.Fatalf("expected an unknown field error naming users, got %v", err)
+		}
+	})
+
+	t.Run("free-form data keeps its fields", func(t *testing.T) {
+		specs, err := parseApplyFile([]byte(`{"companies": [{"id":"co-1","data":{"anything":1}}]}`))
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if string(specs[0].Data) != `{"anything":1}` {
+			t.Errorf("Data = %s, want {\"anything\":1}", specs[0].Data)
+		}
+	})
+
+	t.Run("data after the object", func(t *testing.T) {
+		_, err := parseApplyFile([]byte(`{"companies": []} {}`))
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+	})
 }
 
 func TestWithCHARole(t *testing.T) {

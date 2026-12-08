@@ -284,21 +284,11 @@ type applyFile struct {
 // It's a dedicated type (rather than reusing Record directly) so the file format doesn't
 // accidentally expose DB-managed fields like CreatedAt/UpdatedAt.
 type companySpec struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	OUHandle string   `json:"ouHandle"`
-	Roles    []string `json:"roles"`
-	// HasCHA true gives the company the cha role, as "roles": ["cha"] does.
-	HasCHA bool            `json:"hasCha"`
-	Data   json.RawMessage `json:"data"`
-}
-
-// roles is the spec's roles, with the cha role when HasCHA is set.
-func (s companySpec) roles() []string {
-	if !s.HasCHA {
-		return s.Roles
-	}
-	return withCHARole(s.Roles, true)
+	ID       string          `json:"id"`
+	Name     string          `json:"name"`
+	OUHandle string          `json:"ouHandle"`
+	Roles    []string        `json:"roles"`
+	Data     json.RawMessage `json:"data"`
 }
 
 // withCHARole returns roles with the cha role added when isCHA is true, or removed when it is
@@ -312,11 +302,18 @@ func withCHARole(roles []string, isCHA bool) []string {
 }
 
 // parseApplyFile decodes a declarative apply file. The "companies" key must be present
-// and non-null; an explicit empty array is allowed and yields a zero-length slice.
+// and non-null; an explicit empty array is allowed and yields a zero-length slice. Unknown
+// fields are refused, so a misspelt or unsupported field fails the apply instead of being
+// dropped from the company.
 func parseApplyFile(raw []byte) ([]companySpec, error) {
 	var file applyFile
-	if err := json.Unmarshal(raw, &file); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&file); err != nil {
 		return nil, err
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return nil, errors.New("unexpected data after the JSON object")
 	}
 	if file.Companies == nil {
 		return nil, errors.New(`"companies" array is required (must not be omitted or null)`)
@@ -361,7 +358,7 @@ func handleApplyCompanies(args []string) {
 			ID:       spec.ID,
 			Name:     spec.Name,
 			OUHandle: spec.OUHandle,
-			Roles:    spec.roles(),
+			Roles:    spec.Roles,
 			Data:     spec.Data,
 		}
 		if err := svc.UpsertCompany(context.Background(), record); err != nil {
