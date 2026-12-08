@@ -213,7 +213,15 @@ Fill in the PR template's **Deployment Notes** whenever a deployer has to do som
 
 A tag pushed by hand still starts `release.yml`, but only releases if `version.txt` and CHANGELOG.md at that commit agree with it. Never use `git push --tags`.
 
-While on 0.x, a breaking change or a new feature bumps the minor version (0.2.0 → 0.3.0), and fixes alone bump the patch (0.2.0 → 0.2.1).
+### Version numbers
+
+TNSW runs as a single deployment, so a version tells its deployers what an upgrade asks of them:
+
+- **Patch (X.Y.Z):** drop-in fixes. No migration, no new required configuration, no breaking change.
+- **Minor (X.Y.0):** features and planned upgrades. It may contain breaking changes or need downtime, always listed under **Upgrade notes**, and stays backward compatible with released [workflow artifacts](#workflow-artifacts).
+- **Major (X.0.0):** major milestones, and any release that drops compatibility with released workflow artifacts.
+
+Contracts that are released apart from TNSW, the workflow artifacts and external integrations, stay backward compatible. For anything else, a change that is easy to accept the old way, such as ignoring an old config key, warns for one minor release first; otherwise it fails fast with a clear error and is described under **Upgrade notes**.
 
 The Helm chart is released with the app, in lockstep: `release.yml` publishes `lk-tnsw` at the same version, with `appVersion` set to it, so chart X.Y.Z deploys the X.Y.Z images by default. [`Chart.yaml`](deployments/helm/lk-tnsw/Chart.yaml) holds only placeholders — don't bump it. A chart-only change ships in the next release.
 
