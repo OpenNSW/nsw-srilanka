@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Record represents a user's persisted profile: a row of user_records.
+// Record represents a user's persisted profile.
 // This model intentionally excludes roles; roles are derived from the authentication principal.
 type Record struct {
 	ID          string          `json:"id"`
