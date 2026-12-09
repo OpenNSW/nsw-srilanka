@@ -67,7 +67,6 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/internal/profile"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
-	companypg "github.com/OpenNSW/nsw-srilanka/internal/profile/company/store/postgres"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 	taskplugins "github.com/OpenNSW/nsw-srilanka/internal/tasks/plugins"
@@ -241,7 +240,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	}()
 
 	chaService := cha.NewService(db)
-	companyService := company.NewService(companypg.New(sqlDB))
+	companyService := company.NewService(sqlDB)
 	userProfileService := user.NewService(sqlDB)
 
 	// Outbound HTTP caller configurations. Set before storage, which in

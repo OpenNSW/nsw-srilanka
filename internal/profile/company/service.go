@@ -2,6 +2,7 @@ package company
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,12 +60,17 @@ type Service interface {
 }
 
 type service struct {
-	store Store
+	store store
 }
 
-// NewService creates a new company service instance on store.
-func NewService(store Store) Service {
-	return &service{store: store}
+// NewService creates a company service on db, a PostgreSQL database with the company_records
+// table.
+func NewService(db *sql.DB) Service {
+	return newService(&postgresStore{db: db})
+}
+
+func newService(s store) Service {
+	return &service{store: s}
 }
 
 func (s *service) GetCompanyByID(ctx context.Context, id string) (*Record, error) {
@@ -96,7 +102,7 @@ func logGet(err error, key, value string) error {
 
 func (s *service) ListCompanies(ctx context.Context, filter ListFilter) (*ListResult, error) {
 	offset, limit := pagination.ResolvePaginationParams(filter.Offset, filter.Limit)
-	query := ListQuery{Offset: offset, Limit: limit}
+	query := listQuery{Offset: offset, Limit: limit}
 	if filter.Role != nil {
 		query.Role = strings.TrimSpace(*filter.Role)
 	}

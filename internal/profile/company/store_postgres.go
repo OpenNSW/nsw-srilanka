@@ -1,6 +1,4 @@
-// Package postgres is the PostgreSQL company.Store, on the company_records table. The
-// deployment creates that table; this package only reads and writes it.
-package postgres
+package company
 
 import (
 	"context"
@@ -11,21 +9,15 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
-
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 )
 
-// Store is a company.Store on a PostgreSQL database.
-type Store struct {
+// postgresStore is the PostgreSQL store on the company_records table. The deployment creates
+// that table; this store only reads and writes it.
+type postgresStore struct {
 	db *sql.DB
 }
 
-var _ company.Store = (*Store)(nil)
-
-// New returns a Store on db.
-func New(db *sql.DB) *Store {
-	return &Store{db: db}
-}
+var _ store = (*postgresStore)(nil)
 
 // recordColumns are the company_records columns scanRecord reads, in its order.
 const recordColumns = `id, name, ou_handle, roles, data, created_at, updated_at`
@@ -46,9 +38,9 @@ func isUniqueViolation(err error) bool {
 
 // scanRecord reads one row of recordColumns. A NULL created_at or updated_at reads as the zero
 // time.
-func scanRecord(row interface{ Scan(dest ...any) error }) (*company.Record, error) {
+func scanRecord(row interface{ Scan(dest ...any) error }) (*Record, error) {
 	var (
-		record               company.Record
+		record               Record
 		data                 []byte
 		createdAt, updatedAt sql.NullTime
 	)
@@ -61,22 +53,22 @@ func scanRecord(row interface{ Scan(dest ...any) error }) (*company.Record, erro
 	return &record, nil
 }
 
-// Get returns the company with id, or company.ErrCompanyNotFound.
-func (s *Store) Get(ctx context.Context, id string) (*company.Record, error) {
+// Get returns the company with id, or ErrCompanyNotFound.
+func (s *postgresStore) Get(ctx context.Context, id string) (*Record, error) {
 	return s.getOne(ctx, selectByID, id)
 }
 
-// GetByOUHandle returns the company with ouHandle, or company.ErrCompanyNotFound.
-func (s *Store) GetByOUHandle(ctx context.Context, ouHandle string) (*company.Record, error) {
+// GetByOUHandle returns the company with ouHandle, or ErrCompanyNotFound.
+func (s *postgresStore) GetByOUHandle(ctx context.Context, ouHandle string) (*Record, error) {
 	return s.getOne(ctx, selectByOUHandle, ouHandle)
 }
 
 // getOne runs query, one of the select statements, with value and reads the company it finds.
-func (s *Store) getOne(ctx context.Context, query, value string) (*company.Record, error) {
+func (s *postgresStore) getOne(ctx context.Context, query, value string) (*Record, error) {
 	record, err := scanRecord(s.db.QueryRowContext(ctx, query, value))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, company.ErrCompanyNotFound
+			return nil, ErrCompanyNotFound
 		}
 		return nil, fmt.Errorf("database query failed: %w", err)
 	}
@@ -86,7 +78,7 @@ func (s *Store) getOne(ctx context.Context, query, value string) (*company.Recor
 // List returns the page of companies query asks for, ordered by name, and how many companies
 // match in all. When the page is the first and not full, its length is the count, and the
 // count query is skipped.
-func (s *Store) List(ctx context.Context, query company.ListQuery) ([]company.Summary, int64, error) {
+func (s *postgresStore) List(ctx context.Context, query listQuery) ([]Summary, int64, error) {
 	var (
 		conds []string
 		args  []any
@@ -125,15 +117,15 @@ func (s *Store) List(ctx context.Context, query company.ListQuery) ([]company.Su
 
 // listSummaries runs query and reads each row's id, name and roles. An empty result is an
 // empty, non-nil slice.
-func (s *Store) listSummaries(ctx context.Context, query string, args ...any) ([]company.Summary, error) {
+func (s *postgresStore) listSummaries(ctx context.Context, query string, args ...any) ([]Summary, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	items := []company.Summary{}
+	items := []Summary{}
 	for rows.Next() {
-		var item company.Summary
+		var item Summary
 		if err := rows.Scan(&item.ID, &item.Name, rolesScanner{&item.Roles}); err != nil {
 			return nil, err
 		}
@@ -147,20 +139,20 @@ func (s *Store) listSummaries(ctx context.Context, query string, args ...any) ([
 
 // MergeData adds data's keys to the company's data with the jsonb || operator, in one
 // statement, so concurrent merges don't overwrite each other.
-func (s *Store) MergeData(ctx context.Context, id string, data []byte) error {
+func (s *postgresStore) MergeData(ctx context.Context, id string, data []byte) error {
 	return s.exec(ctx, "failed to update company data",
 		`UPDATE company_records SET data = data || $1::jsonb, updated_at = now() WHERE id = $2`, string(data), id)
 }
 
-// ReplaceData replaces the company's data, or returns company.ErrCompanyNotFound.
-func (s *Store) ReplaceData(ctx context.Context, id string, data []byte) error {
+// ReplaceData replaces the company's data, or returns ErrCompanyNotFound.
+func (s *postgresStore) ReplaceData(ctx context.Context, id string, data []byte) error {
 	return s.exec(ctx, "failed to replace company data",
 		`UPDATE company_records SET data = $1::jsonb, updated_at = now() WHERE id = $2`, string(data), id)
 }
 
-// UpdateFields sets the fields that are non-nil, or returns company.ErrCompanyNotFound, or
-// company.ErrOUHandleConflict when another company has the OU handle.
-func (s *Store) UpdateFields(ctx context.Context, id string, fields company.CompanyFieldsUpdate) error {
+// UpdateFields sets the fields that are non-nil, or returns ErrCompanyNotFound, or
+// ErrOUHandleConflict when another company has the OU handle.
+func (s *postgresStore) UpdateFields(ctx context.Context, id string, fields CompanyFieldsUpdate) error {
 	var (
 		sets []string
 		args []any
@@ -192,14 +184,14 @@ func (s *Store) UpdateFields(ctx context.Context, id string, fields company.Comp
 	return s.exec(ctx, "failed to update company fields", query, args...)
 }
 
-// exec runs an UPDATE of one company. It returns company.ErrCompanyNotFound when the update
-// changed no row, company.ErrOUHandleConflict on a unique violation, and other errors wrapped
+// exec runs an UPDATE of one company. It returns ErrCompanyNotFound when the update
+// changed no row, ErrOUHandleConflict on a unique violation, and other errors wrapped
 // with msg.
-func (s *Store) exec(ctx context.Context, msg, query string, args ...any) error {
+func (s *postgresStore) exec(ctx context.Context, msg, query string, args ...any) error {
 	result, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		if isUniqueViolation(err) {
-			return company.ErrOUHandleConflict
+			return ErrOUHandleConflict
 		}
 		return fmt.Errorf("%s: %w", msg, err)
 	}
@@ -208,7 +200,7 @@ func (s *Store) exec(ctx context.Context, msg, query string, args ...any) error 
 		return fmt.Errorf("%s: %w", msg, err)
 	}
 	if n == 0 {
-		return company.ErrCompanyNotFound
+		return ErrCompanyNotFound
 	}
 	return nil
 }
@@ -227,7 +219,7 @@ const returningTimes = `
 RETURNING created_at, updated_at`
 
 // Insert adds record and sets its timestamps from the row.
-func (s *Store) Insert(ctx context.Context, record *company.Record) error {
+func (s *postgresStore) Insert(ctx context.Context, record *Record) error {
 	if err := s.write(ctx, insertCompany+returningTimes, record); err != nil {
 		return fmt.Errorf("database insert failed: %w", err)
 	}
@@ -236,11 +228,11 @@ func (s *Store) Insert(ctx context.Context, record *company.Record) error {
 
 // Upsert adds record, or replaces every column but id and created_at when its id exists, as
 // one INSERT ... ON CONFLICT statement, and sets its timestamps from the row. It returns
-// company.ErrOUHandleConflict when another company has the OU handle.
-func (s *Store) Upsert(ctx context.Context, record *company.Record) error {
+// ErrOUHandleConflict when another company has the OU handle.
+func (s *postgresStore) Upsert(ctx context.Context, record *Record) error {
 	if err := s.write(ctx, upsertCompany+returningTimes, record); err != nil {
 		if isUniqueViolation(err) {
-			return company.ErrOUHandleConflict
+			return ErrOUHandleConflict
 		}
 		return fmt.Errorf("failed to upsert company record: %w", err)
 	}
@@ -248,7 +240,7 @@ func (s *Store) Upsert(ctx context.Context, record *company.Record) error {
 }
 
 // write runs query, an insert or upsert of record, and fills record's timestamps from the row.
-func (s *Store) write(ctx context.Context, query string, record *company.Record) error {
+func (s *postgresStore) write(ctx context.Context, query string, record *Record) error {
 	roles, err := rolesValue(record.Roles)
 	if err != nil {
 		return err
@@ -266,6 +258,6 @@ func (s *Store) write(ctx context.Context, query string, record *company.Record)
 }
 
 // Ping checks that the database can be reached.
-func (s *Store) Ping(ctx context.Context) error {
+func (s *postgresStore) Ping(ctx context.Context) error {
 	return s.db.PingContext(ctx)
 }

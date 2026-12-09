@@ -2,9 +2,9 @@ package company
 
 import "context"
 
-// Store reads and writes company records. It applies no rules: the Service validates input,
+// store reads and writes company records. It applies no rules: the service validates input,
 // fills a new company's defaults, cleans up roles and resolves paging.
-type Store interface {
+type store interface {
 	// Get returns the company with id, or ErrCompanyNotFound.
 	Get(ctx context.Context, id string) (*Record, error)
 
@@ -13,7 +13,7 @@ type Store interface {
 
 	// List returns the page of companies query asks for, ordered by name, and how many
 	// companies match in all. It returns an empty, non-nil slice when none do.
-	List(ctx context.Context, query ListQuery) ([]Summary, int64, error)
+	List(ctx context.Context, query listQuery) ([]Summary, int64, error)
 
 	// MergeData adds data's keys to the company's data in one step, replacing the keys it
 	// already has, and sets its UpdatedAt. It returns ErrCompanyNotFound when there is no
@@ -42,8 +42,8 @@ type Store interface {
 	Ping(ctx context.Context) error
 }
 
-// ListQuery is a page of companies to list. An empty Role or Name matches every company.
-type ListQuery struct {
+// listQuery is a page of companies to list. An empty Role or Name matches every company.
+type listQuery struct {
 	// Role matches companies that hold it.
 	Role string
 	// Name matches companies whose name contains it, ignoring case.

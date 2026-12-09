@@ -1,28 +1,26 @@
-package postgres
+package company
 
 import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 )
 
 func TestRolesScanner(t *testing.T) {
 	tests := []struct {
 		name string
 		src  any
-		want company.Roles
+		want Roles
 	}{
-		{name: "one role", src: "{cha}", want: company.Roles{"cha"}},
-		{name: "several roles", src: []byte("{cha,forwarder}"), want: company.Roles{"cha", "forwarder"}},
-		{name: "quoted role", src: `{"has space","q\"x"}`, want: company.Roles{"has space", `q"x`}},
-		{name: "empty array", src: "{}", want: company.Roles{}},
+		{name: "one role", src: "{cha}", want: Roles{"cha"}},
+		{name: "several roles", src: []byte("{cha,forwarder}"), want: Roles{"cha", "forwarder"}},
+		{name: "quoted role", src: `{"has space","q\"x"}`, want: Roles{"has space", `q"x`}},
+		{name: "empty array", src: "{}", want: Roles{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var got company.Roles
+			var got Roles
 			require.NoError(t, rolesScanner{&got}.Scan(tt.src))
 			assert.Equal(t, tt.want, got)
 		})
@@ -30,16 +28,16 @@ func TestRolesScanner(t *testing.T) {
 }
 
 func TestRolesScanner_RefusesNonArray(t *testing.T) {
-	var got company.Roles
+	var got Roles
 	err := rolesScanner{&got}.Scan("not an array")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "company: reading roles")
 }
 
 func TestRolesScanner_NullIsEmpty(t *testing.T) {
-	got := company.Roles{"stale"}
+	got := Roles{"stale"}
 	require.NoError(t, rolesScanner{&got}.Scan(nil))
-	assert.Equal(t, company.Roles{}, got)
+	assert.Equal(t, Roles{}, got)
 }
 
 func TestRolesValue(t *testing.T) {
@@ -66,7 +64,7 @@ func TestRolesValue_ScanRoundTrip(t *testing.T) {
 	in := []string{"cha", "has space", `q"x`, `back\slash`, "{brace}"}
 	v, err := rolesValue(in)
 	require.NoError(t, err)
-	var out company.Roles
+	var out Roles
 	require.NoError(t, rolesScanner{&out}.Scan(v))
-	assert.Equal(t, company.Roles(in), out)
+	assert.Equal(t, Roles(in), out)
 }

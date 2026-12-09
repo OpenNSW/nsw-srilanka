@@ -19,7 +19,6 @@ import (
 
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
-	companypg "github.com/OpenNSW/nsw-srilanka/internal/profile/company/store/postgres"
 )
 
 // Simple helper to load .env file if it exists (for local development/testing).
@@ -219,7 +218,7 @@ func handleAddCompany() {
 	dataBytes, _ := promptMetadataEditor(reader, json.RawMessage("{}"), "Do you want to add metadata now in your text editor?", false)
 
 	db := initDB()
-	svc := company.NewService(companypg.New(db))
+	svc := company.NewService(db)
 
 	// Build the record
 	record := company.Record{
@@ -242,7 +241,7 @@ func handleAddCompany() {
 
 func handleListCompanies() {
 	db := initDB()
-	svc := company.NewService(companypg.New(db))
+	svc := company.NewService(db)
 
 	limit := 1000
 	filter := company.ListFilter{
@@ -370,7 +369,7 @@ func handleApplyCompanies(args []string) {
 	}
 
 	db := initDB()
-	svc := company.NewService(companypg.New(db))
+	svc := company.NewService(db)
 
 	failed := 0
 	for i, spec := range specs {
@@ -402,7 +401,7 @@ func handleApplyCompanies(args []string) {
 
 func handleViewCompany(id string) {
 	db := initDB()
-	svc := company.NewService(companypg.New(db))
+	svc := company.NewService(db)
 
 	r, err := svc.GetCompanyByID(context.Background(), id)
 	if err != nil {
@@ -437,7 +436,7 @@ func printIndentedJSON(data []byte) {
 
 func handleEditCompany(id string) {
 	db := initDB()
-	svc := company.NewService(companypg.New(db))
+	svc := company.NewService(db)
 
 	record, err := svc.GetCompanyByID(context.Background(), id)
 	if err != nil {

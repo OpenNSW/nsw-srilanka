@@ -1,16 +1,13 @@
-package postgres
+package company
 
 import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5/pgtype"
-
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 )
 
-// rolesScanner reads a text[] column into the company.Roles it points to. NULL reads as no
-// roles.
-type rolesScanner struct{ roles *company.Roles }
+// rolesScanner reads a text[] column into the Roles it points to. NULL reads as no roles.
+type rolesScanner struct{ roles *Roles }
 
 // Scan reads a text[] value.
 func (r rolesScanner) Scan(src any) error {
