@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/metric"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/propagation"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -193,6 +194,15 @@ func (correlationIDGenerator) NewSpanID(context.Context, oteltrace.TraceID) otel
 	var sid oteltrace.SpanID
 	_, _ = rand.Read(sid[:])
 	return sid
+}
+
+// MeterProvider returns the configured OpenTelemetry meter provider, or a
+// no-op provider when export is off or p is nil.
+func (p *Provider) MeterProvider() metric.MeterProvider {
+	if p == nil || !p.enabled || p.mp == nil {
+		return metricnoop.NewMeterProvider()
+	}
+	return p.mp
 }
 
 // SlogHandler returns an slog handler that exports records over OTLP, or nil
