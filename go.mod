@@ -22,7 +22,6 @@ require (
 	github.com/OpenNSW/core/shared v0.4.0
 	github.com/OpenNSW/core/staticdata v0.0.0-20261119094345-8e4e7a003f80
 	github.com/OpenNSW/core/storage v0.5.0
-	github.com/OpenNSW/core/telemetry v0.0.0-20261208163756-19fd1a71786a
 	github.com/OpenNSW/core/temporal v0.1.0
 	github.com/OpenNSW/core/trace v0.2.0
 	github.com/OpenNSW/core/uiprojector v0.3.0
@@ -94,7 +93,6 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
-	go.opentelemetry.io/contrib/instrumentation/runtime v0.72.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0 // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.temporal.io/api v1.64.3 // indirect

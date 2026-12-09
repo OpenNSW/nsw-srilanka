@@ -52,7 +52,6 @@ import (
 	"github.com/OpenNSW/core/taskflow/renderer/zoneview"
 	"github.com/OpenNSW/core/taskflow/store"
 	gormstore "github.com/OpenNSW/core/taskflow/store/gorm"
-	coretelemetry "github.com/OpenNSW/core/telemetry"
 	"github.com/OpenNSW/core/temporal"
 	"github.com/OpenNSW/core/trace"
 	"github.com/OpenNSW/core/uiprojector"
@@ -139,9 +138,6 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	if err != nil {
 		return nil, fmt.Errorf("failed to start telemetry: %w", err)
 	}
-	if err := coretelemetry.StartRuntimeMetrics(tel.MeterProvider()); err != nil {
-		return nil, fmt.Errorf("failed to start runtime metrics: %w", err)
-	}
 	exportLogs := tel.SlogHandler()
 	configureLogging(cfg, os.Stdout, exportLogs)
 
@@ -182,16 +178,6 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		_ = database.Close(db)
 		return nil, fmt.Errorf("failed to get sql.DB: %w", err)
 	}
-	unregisterDBStats, err := coretelemetry.RegisterDBStats(tel.MeterProvider(), sqlDB, "primary")
-	if err != nil {
-		_ = database.Close(db)
-		return nil, fmt.Errorf("failed to register database pool metrics: %w", err)
-	}
-	defer func() {
-		if err != nil {
-			_ = unregisterDBStats()
-		}
-	}()
 
 	var auditLogger *slog.Logger
 	if h := auditExportHandler(cfg, exportLogs); h != nil {
@@ -677,9 +663,6 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		temporalClient.Close()
 		if err := authnManager.Close(); err != nil {
 			closeErrs = append(closeErrs, fmt.Errorf("failed to close authn manager: %w", err))
-		}
-		if err := unregisterDBStats(); err != nil {
-			closeErrs = append(closeErrs, fmt.Errorf("failed to unregister database pool metrics: %w", err))
 		}
 		if err := database.Close(db); err != nil {
 			closeErrs = append(closeErrs, fmt.Errorf("failed to close database: %w", err))
