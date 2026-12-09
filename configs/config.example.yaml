@@ -648,6 +648,18 @@ flows:
     #     label: Add a Cargo Dispatch Note
     #     roles: [trader, cha]
 
+# Optional, and only for an agency (mode: agency): the weekly Customs exchange
+# rates, kept in the customs_exchange_rates table and served to admins at
+# GET and PUT /api/v1/admin/exchange-rates (scope consignment:adminwrite).
+# PUT replaces every rate with a week's; ?dryRun=true only reports the changes.
+# An update is held back (409) when a rate moves more than maxChangePercent
+# either way, a currency goes missing or the week is older than the stored one,
+# unless ?force=true. maxChangePercent: 0 or unset means 10. SLTB turns it on;
+# see configs/agency/sltb/README.md.
+# exchangeRates:
+#   enabled: true
+#   maxChangePercent: 10
+
 # Optional OTLP/HTTP export of metrics, logs and traces. Empty endpoint (or
 # omit the section) leaves export off. Endpoint is the OTLP/HTTP base without
 # /v1/{metrics,traces,logs} — those paths are appended. serviceName is required

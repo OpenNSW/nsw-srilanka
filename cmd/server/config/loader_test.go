@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/OpenNSW/nsw-srilanka/internal/exchangerate"
 )
 
 func writeConfigFile(t *testing.T, body string) string {
@@ -228,6 +230,40 @@ func TestLoad_ConfigFileMode(t *testing.T) {
 			}
 			if cfg.Mode != tc.want {
 				t.Errorf("Mode = %q, want %q", cfg.Mode, tc.want)
+			}
+		})
+	}
+}
+
+// Only an agency keeps the exchange rates, and their change limit must not be negative.
+func TestLoad_ExchangeRates(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body    string
+		want    exchangerate.Config
+		wantErr string
+	}{
+		"off when omitted":           {configYAML(t, agencyYAML), exchangerate.Config{}, ""},
+		"an agency enables it":       {configYAML(t, agencyYAML+"exchangeRates:\n  enabled: true\n  maxChangePercent: 12.5\n"), exchangerate.Config{Enabled: true, MaxChangePercent: 12.5}, ""},
+		"no limit means the default": {configYAML(t, agencyYAML+"exchangeRates:\n  enabled: true\n"), exchangerate.Config{Enabled: true}, ""},
+		"TNSW may not enable it":     {configYAML(t, "mode: tnsw\nexchangeRates:\n  enabled: true\n"), exchangerate.Config{}, "only an agency keeps the exchange rates"},
+		"TNSW may leave it off":      {configYAML(t, "mode: tnsw\nexchangeRates:\n  enabled: false\n"), exchangerate.Config{}, ""},
+		"a negative limit is rejected": {
+			configYAML(t, agencyYAML+"exchangeRates:\n  enabled: true\n  maxChangePercent: -1\n"), exchangerate.Config{}, "maxChangePercent must not be negative",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := loadYAML(t, tc.body)
+			if tc.wantErr != "" {
+				if err == nil || !containsString(err.Error(), tc.wantErr) {
+					t.Fatalf("expected an error containing %q, got: %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() unexpected error: %v", err)
+			}
+			if cfg.ExchangeRates != tc.want {
+				t.Errorf("ExchangeRates = %+v, want %+v", cfg.ExchangeRates, tc.want)
 			}
 		})
 	}

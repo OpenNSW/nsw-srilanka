@@ -10,8 +10,10 @@ import (
 
 	"github.com/OpenNSW/core/artifact"
 	"github.com/OpenNSW/core/platform/agency"
+	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/catalog"
+	"github.com/OpenNSW/nsw-srilanka/internal/exchangerate"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 )
 
@@ -55,4 +57,25 @@ func mountAgency(
 	mux.Handle("GET /api/v1/cases", withAuth(withScope(scopes.ConsignmentRead)(http.HandlerFunc(cases.HandleListCases))))
 	mux.Handle("GET /api/v1/cases/{id}", withAuth(withScope(scopes.ConsignmentRead)(http.HandlerFunc(cases.HandleGetCase))))
 	return nil
+}
+
+// mountExchangeRates registers the admin routes that list the Customs exchange rates and replace
+// them with a week's new ones, when cfg enables them; SLTB's does. Both sit behind
+// ConsignmentAdminWrite, the scope the agency's admins already hold: replacing the rates changes
+// every CusDec drafted after it, and only those admins use the list.
+func mountExchangeRates(
+	mux *http.ServeMux,
+	db *sql.DB,
+	cfg exchangerate.Config,
+	auditor audit.Auditor,
+	maxRequestBytes int64,
+	withAuth func(http.Handler) http.Handler,
+	withScope func(string) func(http.Handler) http.Handler,
+) {
+	if !cfg.Enabled {
+		return
+	}
+	rates := exchangerate.NewHandler(exchangerate.NewService(db, cfg.MaxChangePercent), auditor, maxRequestBytes)
+	mux.Handle(exchangerate.ListRoute, withAuth(withScope(scopes.ConsignmentAdminWrite)(http.HandlerFunc(rates.HandleList))))
+	mux.Handle(exchangerate.UpdateRoute, withAuth(withScope(scopes.ConsignmentAdminWrite)(http.HandlerFunc(rates.HandleUpdate))))
 }

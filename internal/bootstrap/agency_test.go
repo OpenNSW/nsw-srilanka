@@ -14,6 +14,8 @@ import (
 	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/catalog"
 	workflow "github.com/OpenNSW/core/workflow"
+	"github.com/OpenNSW/nsw-srilanka/internal/exchangerate"
+	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 )
 
 // A client flow started on the agency's route gets its variables under the names released
@@ -137,4 +139,38 @@ func TestMountAgency(t *testing.T) {
 			t.Errorf("%s %s is not registered", route.method, route.path)
 		}
 	}
+}
+
+// The exchange rate routes are mounted only when the agency enables them, and both refuse a
+// caller without ConsignmentAdminWrite.
+func TestMountExchangeRates(t *testing.T) {
+	routes := []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/admin/exchange-rates"},
+		{http.MethodPut, "/api/v1/admin/exchange-rates"},
+	}
+
+	t.Run("off", func(t *testing.T) {
+		mux := http.NewServeMux()
+		mountExchangeRates(mux, nil, exchangerate.Config{}, nil, 1<<20, stubAuth, stubScope)
+		for _, route := range routes {
+			if _, pattern := mux.Handler(httptest.NewRequest(route.method, route.path, nil)); pattern != "" {
+				t.Errorf("%s %s is registered as %q with exchange rates off", route.method, route.path, pattern)
+			}
+		}
+	})
+
+	t.Run("on", func(t *testing.T) {
+		mux := http.NewServeMux()
+		mountExchangeRates(mux, nil, exchangerate.Config{Enabled: true}, nil, 1<<20, stubAuth, stubScope)
+		for _, route := range routes {
+			r := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))
+			r.Header.Set("X-Scopes", scopes.ConsignmentRead+" "+scopes.ConsignmentAdminRead)
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, r)
+			if rec.Code != http.StatusForbidden || rec.Header().Get(scopeRefusedHeader) != scopes.ConsignmentAdminWrite {
+				t.Errorf("%s %s: status %d, refused scope %q; want 403 for %q",
+					route.method, route.path, rec.Code, rec.Header().Get(scopeRefusedHeader), scopes.ConsignmentAdminWrite)
+			}
+		}
+	})
 }

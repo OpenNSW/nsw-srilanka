@@ -22,6 +22,7 @@ import (
 	nswstorage "github.com/OpenNSW/core/platform/storage"
 	integrations "github.com/OpenNSW/nsw-srilanka/external-integration"
 	nswdatabase "github.com/OpenNSW/nsw-srilanka/internal/database"
+	"github.com/OpenNSW/nsw-srilanka/internal/exchangerate"
 	"github.com/OpenNSW/nsw-srilanka/internal/telemetry"
 )
 
@@ -73,6 +74,10 @@ type Config struct {
 	// on a case. Optional: with none, nothing outside this deployment's own code starts a
 	// flow.
 	Flows caseflow.Config `yaml:"flows"`
+
+	// ExchangeRates keeps the weekly Customs exchange rates, replaced through an admin route.
+	// Optional, and only for an agency: SLTB converts a CusDec's amounts to LKR with them.
+	ExchangeRates exchangerate.Config `yaml:"exchangeRates"`
 
 	Otel telemetry.Config `yaml:"otel"`
 }
@@ -199,6 +204,9 @@ func (c *Config) validateTNSW() error {
 	if err := c.Integrations.Validate(); err != nil {
 		return fmt.Errorf("invalid external integration configuration: %w", err)
 	}
+	if c.ExchangeRates.Enabled {
+		return fmt.Errorf("invalid exchangeRates configuration: only an agency keeps the exchange rates; set mode: agency or turn exchangeRates.enabled off")
+	}
 	return nil
 }
 
@@ -274,6 +282,9 @@ func (c *Config) validateAuxiliary() error {
 	}
 	if err := c.Flows.Validate(&c.Catalog); err != nil {
 		return fmt.Errorf("invalid flows configuration: %w", err)
+	}
+	if err := c.ExchangeRates.Validate(); err != nil {
+		return fmt.Errorf("invalid exchangeRates configuration: %w", err)
 	}
 	return nil
 }
