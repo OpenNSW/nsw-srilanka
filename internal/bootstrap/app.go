@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 	"github.com/OpenNSW/core/cors"
 	"github.com/OpenNSW/core/notification"
 	"github.com/OpenNSW/core/payment"
+	"github.com/OpenNSW/core/platform/admindashboard"
 	nswaudit "github.com/OpenNSW/core/platform/audit"
 	nswauthn "github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/core/platform/caseflow"
@@ -398,6 +401,13 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		auditor,
 		cfg.Server.MaxRequestBytes,
 	)
+	// The admin dashboard's figures: an agency counts the tasks one of its catalog roles may
+	// read; TNSW counts its consignments.
+	var dashboardCounter admindashboard.Counter = consignment.NewDashboardCounter(sqlDB)
+	if agencyMode {
+		dashboardCounter = admindashboard.NewTaskCounter(sqlDB, slices.Sorted(maps.Keys(globalCatalog.Roles)))
+	}
+	dashboard := admindashboard.NewHandler(dashboardCounter)
 
 	// -------------------------------------------------------------------
 	// Stage 6: Identity Provider (IDP) Authentication Manager
@@ -577,6 +587,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// EngineNodeDTO.TaskWorkflowID). Resolving and force-parking can change workflow data or
 	// force a path the interpreter never chose, so they sit behind ConsignmentAdminWrite,
 	// stricter than the read.
+	mux.Handle("GET /api/v1/admin/dashboard/summary", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(dashboard.HandleGetSummary))))
 	mux.Handle("GET /api/v1/admin/cases/{id}", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(workflowAdmin.HandleGetCase))))
 	mux.Handle("GET /api/v1/admin/workflows/{id}/engine-status", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(workflowAdmin.HandleGetWorkflowEngineStatus))))
 	mux.Handle("GET /api/v1/admin/task/{id}/engine-status", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(workflowAdmin.HandleGetTaskWorkflowEngineStatus))))

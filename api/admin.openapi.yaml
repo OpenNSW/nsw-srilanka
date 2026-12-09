@@ -127,6 +127,66 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/admin/dashboard/summary:
+    get:
+      summary: "[Admin] Dashboard KPI tiles"
+      description: |
+        The admin dashboard's KPI figures, read straight from the database:
+        today's volume and the work in progress. Read-only; nothing is
+        cached or written.
+
+        In TNSW it counts consignments. In agency mode it counts the
+        agency's own tasks (those one of its catalog roles may read), and
+        `inProgress.awaitingUser` counts the open ones waiting on the
+        officer.
+
+        Returns counts only, so no per-consignment audit event is recorded.
+        Served in both modes. Requires scope `consignment:adminread`.
+      operationId: adminGetDashboardSummary
+      parameters:
+        - name: since
+          in: query
+          required: true
+          description: >-
+            The start of "today" in the caller's time zone (their local
+            midnight), as an RFC 3339 time. A `+` offset may be sent as is
+            or encoded as `%2B`.
+          schema:
+            type: string
+            format: date-time
+          example: "2026-11-27T00:00:00+05:30"
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummary'
+        '400':
+          description: "`since` is missing or not an RFC 3339 time."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized. Missing or invalid bearer token, or not a user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden. The bearer token lacks scope `consignment:adminread`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
   /api/v1/admin/workflows/{id}/engine-status:
     get:
       summary: "[Admin] Get a workflow's raw engine state"
@@ -686,6 +746,48 @@ components:
         correlationId:
           type: string
           example: "1d67eb9ce46b7b08c6bcf1bdd91de5d5"
+
+    DashboardSummary:
+      type: object
+      required: [mode, createdToday, inProgress]
+      properties:
+        mode:
+          type: string
+          enum: [tnsw, agency]
+        createdToday:
+          type: object
+          required: [count, byFlow]
+          description: >-
+            Created since `since`: consignments in TNSW, broken down by flow;
+            the agency's own tasks in agency mode, with `byFlow` empty.
+          properties:
+            count:
+              type: integer
+              format: int64
+            byFlow:
+              type: object
+              additionalProperties:
+                type: integer
+                format: int64
+              example: { EXPORT: 30, IMPORT: 12 }
+        inProgress:
+          type: object
+          required: [count, finishedToday, awaitingUser]
+          description: >-
+            TNSW: consignments IN_PROGRESS, and those FINISHED since `since`.
+            Agency: the agency's open tasks, those COMPLETED since `since`,
+            and the open ones waiting on the officer (PENDING_USER) in
+            `awaitingUser`, which is always 0 in TNSW.
+          properties:
+            count:
+              type: integer
+              format: int64
+            finishedToday:
+              type: integer
+              format: int64
+            awaitingUser:
+              type: integer
+              format: int64
 
     Flow:
       type: string
