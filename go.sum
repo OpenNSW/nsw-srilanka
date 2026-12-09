@@ -24,8 +24,8 @@ github.com/OpenNSW/core/pagination v0.1.0 h1:xLpgHAdgYxzJkXXBtQoTMxMxsjZZ9RNYvJO
 github.com/OpenNSW/core/pagination v0.1.0/go.mod h1:UdpPJO/wMu2mv1nCJ1G1X0WEvFso8hh9OpDz2meA/Ts=
 github.com/OpenNSW/core/payment v0.6.0 h1:z5/MA9qUUxToEgECDHO6BhkDMBI0w9G0vhtTY87a4w4=
 github.com/OpenNSW/core/payment v0.6.0/go.mod h1:7UWYN+iinloF6pNDM6D6e9/+1mEwaqYuxv8tw8m42zg=
-github.com/OpenNSW/core/platform v0.0.0-20261204094011-68efa359f7b7 h1:h3QLj/Z9YRqsrl1r/lvl7Ap1xpTcZA5x2OwloRQcTsk=
-github.com/OpenNSW/core/platform v0.0.0-20261204094011-68efa359f7b7/go.mod h1:uoSUgkBWECpy41x+9Dr3qCAKzoT+5hbq9Mxa3xBOYJM=
+github.com/OpenNSW/core/platform v0.0.0-20261209113011-c431b864b82e h1:720cPhrQtNhKkSdahhhup+QRVxK4hysa2uTnuI98fNI=
+github.com/OpenNSW/core/platform v0.0.0-20261209113011-c431b864b82e/go.mod h1:JGGYtzJb+WJ+hGHr/j39D2alo7enlO4e6JM2C70BXDA=
 github.com/OpenNSW/core/refid v0.5.0 h1:dEOimyV5tHrlmF+9RFMwH/MwPd9aKT0AkDm3JUc07mo=
 github.com/OpenNSW/core/refid v0.5.0/go.mod h1:XAsH8UTKJU4Zu6d9WcqBUP21xqmi8afqxAOH9T2pph4=
 github.com/OpenNSW/core/remote v0.9.0 h1:vwmzRZTvYqDkHW4hDX641TD6nNvLjykpWe6v5Xe0coU=
