@@ -4,6 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ForceParkDialog } from '@/features/admin/components/engine/ForceParkDialog'
 import { forceParkNode } from '@/features/admin/service'
 
+// config.js sets this in the app; @/constants reads it as it loads.
+vi.hoisted(() => {
+  window.__APP_CONFIG__ = { API_BASE_URL: 'http://api.test' }
+})
+
 vi.mock('@/features/admin/service', () => ({
   getConsignmentForAdmin: vi.fn(),
   getCaseForAdmin: vi.fn(),

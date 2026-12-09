@@ -50,18 +50,40 @@ describe('NavMenu', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('links the consignment search for an admin, highlighted on the debugger beneath it', () => {
-    auth.scope = 'openid consignment:adminread'
-    render(
-      <MemoryRouter initialEntries={['/admin/consignments/c-1']}>
-        <NavMenu layout="list" />
-      </MemoryRouter>,
-    )
+  describe('for an admin', () => {
+    it('lays the Dashboard and Consignment search tabs out inline', () => {
+      auth.scope = 'openid consignment:adminread'
+      render(
+        <MemoryRouter initialEntries={['/admin']}>
+          <NavMenu />
+        </MemoryRouter>,
+      )
 
-    const link = screen.getByRole('link', { name: 'Consignment search' })
-    expect(link.getAttribute('href')).toBe('/admin')
-    expect(link.getAttribute('aria-current')).toBe('page')
-    expect(screen.queryByRole('link', { name: 'Consignments' })).toBeNull()
+      const nav = screen.getByRole('navigation', { name: 'Menu' })
+      expect(within(nav).getByRole('link', { name: 'Dashboard' }).getAttribute('href')).toBe('/admin')
+      expect(within(nav).getByRole('link', { name: 'Consignment search' }).getAttribute('href')).toBe('/admin/search')
+      // Tabs, not a menu to open.
+      expect(screen.queryByRole('button')).toBeNull()
+      expect(screen.queryByRole('link', { name: 'Consignments' })).toBeNull()
+    })
+
+    it.each([
+      ['/admin', 'Dashboard'],
+      ['/admin/search', 'Consignment search'],
+      ['/admin/consignments/c-1', null],
+    ])('on %s marks %s as the current page', (path, current) => {
+      auth.scope = 'openid consignment:adminread'
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <NavMenu />
+        </MemoryRouter>,
+      )
+
+      for (const name of ['Dashboard', 'Consignment search']) {
+        const expected = name === current ? 'page' : null
+        expect(screen.getByRole('link', { name }).getAttribute('aria-current')).toBe(expected)
+      }
+    })
   })
 
   describe('with a group and a second destination', () => {

@@ -9,6 +9,9 @@ export interface NavItem {
   labelKey: ParseKeysWithoutVariables
   route: AppRoute
   icon: ReactNode
+  // Active only on the route's own path, not on the paths under it: the admin dashboard
+  // (/admin) isn't active on the search tab or the debugger.
+  exact?: boolean
 }
 
 export interface NavGroup {
@@ -26,7 +29,7 @@ export function isNavGroup(item: NavItemOrGroup): item is NavGroup {
 // The app's nav destinations, kept as an items/groups structure (not just a
 // single link) so another destination or a grouped section slots in without a
 // redesign. Each user's landing page is the first entry they may open (see
-// firstPermittedPath): the list for a trader, CHA or officer, the admin search
+// firstPermittedPath): the list for a trader, CHA or officer, the dashboard
 // (/admin) for an admin. An admin who may also open the list lands on the list.
 export const NAV_STRUCTURE: NavItemOrGroup[] = [
   {
@@ -35,8 +38,14 @@ export const NAV_STRUCTURE: NavItemOrGroup[] = [
     icon: <DashboardIcon className="w-4 h-4" />,
   },
   {
-    labelKey: isAgencyMode ? 'nav.caseSearch' : 'nav.consignmentSearch',
+    labelKey: 'nav.dashboard',
     route: APP_ROUTES.admin,
+    icon: <DashboardIcon className="w-4 h-4" />,
+    exact: true,
+  },
+  {
+    labelKey: isAgencyMode ? 'nav.caseSearch' : 'nav.consignmentSearch',
+    route: APP_ROUTES.adminSearch,
     icon: <MagnifyingGlassIcon className="w-4 h-4" />,
   },
 ]

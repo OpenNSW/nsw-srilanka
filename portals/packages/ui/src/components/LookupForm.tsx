@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useId, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { Button, Callout, Text, TextField } from '@radix-ui/themes'
 import { ExclamationTriangleIcon, MagnifyingGlassIcon } from '@radix-ui/react-icons'
 import { useUiLabels } from '../labels'
@@ -35,6 +35,8 @@ interface LookupFormProps {
   autoFocus?: boolean
   // The field's font.
   font?: LookupFont
+  // Shown at the foot of the card, such as the dashboard's link to the search tab.
+  footer?: ReactNode
 }
 
 // A single exact-match lookup: one value in, and a not-found or error message
@@ -48,6 +50,7 @@ export function LookupForm({
   onChange,
   autoFocus = false,
   font = 'sans',
+  footer,
 }: LookupFormProps) {
   const labels = useUiLabels()
   const [value, setValue] = useState('')
@@ -130,6 +133,8 @@ export function LookupForm({
           </div>
         </Callout.Root>
       )}
+
+      {footer}
     </Surface>
   )
 }
