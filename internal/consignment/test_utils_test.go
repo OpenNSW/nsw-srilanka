@@ -16,9 +16,9 @@ import (
 
 	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/caseparty"
+	"github.com/OpenNSW/core/platform/profile/company"
+	"github.com/OpenNSW/core/platform/profile/user"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
 )
 
 // MockTaskStore implements consignment.TaskStore for testing.

@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/OpenNSW/core/platform/authn"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
+	"github.com/OpenNSW/core/platform/profile/company"
+	"github.com/OpenNSW/core/platform/profile/user"
 )
 
 type stubUserService struct {

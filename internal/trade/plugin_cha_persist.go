@@ -8,10 +8,10 @@ import (
 	"strings"
 
 	"github.com/OpenNSW/core/platform/caseparty"
+	"github.com/OpenNSW/core/platform/profile/company"
 	"github.com/OpenNSW/core/taskflow/plugins"
 	"github.com/OpenNSW/nsw-srilanka/internal/consignment"
 	chaprofile "github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 	"gorm.io/gorm"
 )
 

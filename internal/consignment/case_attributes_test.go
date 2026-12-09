@@ -12,7 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/OpenNSW/core/platform/caseflow"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
+	"github.com/OpenNSW/core/platform/profile/company"
 )
 
 // Every key caseAttributes writes is shared: one that is not would never reach an agency.
