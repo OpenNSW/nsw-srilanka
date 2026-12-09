@@ -240,7 +240,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	}()
 
 	chaService := cha.NewService(db)
-	companyService := company.NewService(db)
+	companyService := company.NewService(sqlDB)
 	userProfileService := user.NewService(sqlDB)
 
 	// Outbound HTTP caller configurations. Set before storage, which in

@@ -2,822 +2,338 @@ package company
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
 )
 
-var now = time.Now()
-
-func setupTestDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
-	t.Helper()
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatalf("failed to open sqlmock: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
-
-	dialector := postgres.New(postgres.Config{Conn: db})
-	gormDB, err := gorm.Open(dialector, &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("failed to open gorm: %v", err)
-	}
-
-	return gormDB, mock
+// fakeStore is an in-memory store that records what it was asked. err, when set, is what
+// every method returns.
+type fakeStore struct {
+	records   map[string]*Record
+	listQuery listQuery
+	items     []Summary
+	total     int64
+	merged    []byte
+	replaced  []byte
+	fields    *CompanyFieldsUpdate
+	written   *Record
+	calls     int
+	err       error
 }
 
-func setupPingTestDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
-	t.Helper()
+func newFakeStore() *fakeStore {
+	return &fakeStore{records: map[string]*Record{"co-1": {ID: "co-1", OUHandle: "acme"}}}
+}
+
+func (f *fakeStore) find(match func(*Record) bool) (*Record, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	for _, r := range f.records {
+		if match(r) {
+			return r, nil
+		}
+	}
+	return nil, ErrCompanyNotFound
+}
+
+func (f *fakeStore) Get(_ context.Context, id string) (*Record, error) {
+	return f.find(func(r *Record) bool { return r.ID == id })
+}
+
+func (f *fakeStore) GetByOUHandle(_ context.Context, ouHandle string) (*Record, error) {
+	return f.find(func(r *Record) bool { return r.OUHandle == ouHandle })
+}
+
+func (f *fakeStore) List(_ context.Context, query listQuery) ([]Summary, int64, error) {
+	f.calls++
+	f.listQuery = query
+	return f.items, f.total, f.err
+}
+
+func (f *fakeStore) MergeData(_ context.Context, _ string, data []byte) error {
+	f.calls++
+	f.merged = data
+	return f.err
+}
+
+func (f *fakeStore) ReplaceData(_ context.Context, _ string, data []byte) error {
+	f.calls++
+	f.replaced = data
+	return f.err
+}
+
+func (f *fakeStore) UpdateFields(_ context.Context, _ string, fields CompanyFieldsUpdate) error {
+	f.calls++
+	f.fields = &fields
+	return f.err
+}
+
+func (f *fakeStore) Insert(_ context.Context, record *Record) error {
+	f.calls++
+	f.written = record
+	return f.err
+}
+
+func (f *fakeStore) Upsert(_ context.Context, record *Record) error {
+	f.calls++
+	f.written = record
+	return f.err
+}
+
+func (f *fakeStore) Ping(context.Context) error { return f.err }
+
+var errStore = errors.New("store failed")
+
+func strPtr(s string) *string { return &s }
+
+func intPtr(i int) *int { return &i }
+
+func TestNewService_WiresPostgresStore(t *testing.T) {
 	db, mock, err := sqlmock.New(sqlmock.MonitorPingsOption(true))
 	if err != nil {
 		t.Fatalf("failed to open sqlmock: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })
 
-	mock.ExpectPing() // consumed by gorm.Open's connectivity check
-	dialector := postgres.New(postgres.Config{Conn: db})
-	gormDB, err := gorm.Open(dialector, &gorm.Config{TranslateError: true})
-	if err != nil {
-		t.Fatalf("failed to open gorm: %v", err)
-	}
-
-	return gormDB, mock
-}
-
-var companyColumns = []string{"id", "name", "ou_handle", "roles", "data", "created_at", "updated_at"}
-
-func companyRow(id, name, ouHandle, roles string, data []byte) *sqlmock.Rows {
-	return sqlmock.NewRows(companyColumns).
-		AddRow(id, name, ouHandle, roles, data, now, now)
-}
-
-// --- GetCompanyByID ---
-
-func TestService_GetCompanyByID_InvalidID(t *testing.T) {
-	svc := NewService(nil)
-	if _, err := svc.GetCompanyByID(context.Background(), ""); !errors.Is(err, ErrInvalidCompanyID) {
-		t.Fatalf("expected ErrInvalidCompanyID, got %v", err)
-	}
-}
-
-func TestService_GetCompanyByID_NotFound(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(`SELECT .* FROM "company_records" WHERE id = \$1`).
-		WithArgs("missing-id", 1).
-		WillReturnError(gorm.ErrRecordNotFound)
-
-	if _, err := svc.GetCompanyByID(context.Background(), "missing-id"); !errors.Is(err, ErrCompanyNotFound) {
-		t.Fatalf("expected ErrCompanyNotFound, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_GetCompanyByID_DBError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(`SELECT .* FROM "company_records" WHERE id = \$1`).
-		WithArgs("co-1", 1).
-		WillReturnError(errors.New("query failed"))
-
-	if _, err := svc.GetCompanyByID(context.Background(), "co-1"); err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_GetCompanyByID_Success(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(`SELECT .* FROM "company_records" WHERE id = \$1`).
-		WithArgs("co-1", 1).
-		WillReturnRows(companyRow("co-1", "Acme", "acme-handle", "{}", []byte(`{}`)))
-
-	record, err := svc.GetCompanyByID(context.Background(), "co-1")
-	if err != nil {
+	mock.ExpectPing()
+	if err := NewService(db).Health(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if record == nil || record.ID != "co-1" || record.Name != "Acme" {
-		t.Fatalf("unexpected record: %#v", record)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
+	expectMet(t, mock)
 }
 
-// --- GetCompanyByOUHandle ---
-
-func TestService_GetCompanyByOUHandle_NotFound(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(`SELECT .* FROM "company_records" WHERE ou_handle = \$1`).
-		WithArgs("missing-handle", 1).
-		WillReturnError(gorm.ErrRecordNotFound)
-
-	if _, err := svc.GetCompanyByOUHandle(context.Background(), "missing-handle"); !errors.Is(err, ErrCompanyNotFound) {
-		t.Fatalf("expected ErrCompanyNotFound, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_GetCompanyByOUHandle_DBError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(`SELECT .* FROM "company_records" WHERE ou_handle = \$1`).
-		WithArgs("acme", 1).
-		WillReturnError(errors.New("query failed"))
-
-	if _, err := svc.GetCompanyByOUHandle(context.Background(), "acme"); err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_GetCompanyByOUHandle_Success(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(`SELECT .* FROM "company_records" WHERE ou_handle = \$1`).
-		WithArgs("acme-handle", 1).
-		WillReturnRows(companyRow("co-1", "Acme", "acme-handle", "{}", []byte(`{}`)))
-
-	record, err := svc.GetCompanyByOUHandle(context.Background(), "acme-handle")
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if record == nil || record.OUHandle != "acme-handle" {
-		t.Fatalf("unexpected record: %#v", record)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_GetCompanyByOUHandle_Empty(t *testing.T) {
-	svc := NewService(nil)
-	if _, err := svc.GetCompanyByOUHandle(context.Background(), ""); !errors.Is(err, ErrInvalidCompanyID) {
-		t.Fatalf("expected ErrInvalidCompanyID, got %v", err)
-	}
-}
-
-// --- ListCompanies ---
-
-func strPtr(s string) *string { return &s }
-
-func TestService_ListCompanies_NoFilter(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	rows := sqlmock.NewRows(companyColumns).
-		AddRow("adam-pvt-ltd", "ADAM PVT LTD", "adam-pvt-ltd", "{cha}", []byte(`{}`), now, now).
-		AddRow("edward-pvt-ltd", "EDWARD PVT LTD", "edward-pvt-ltd", "{cha}", []byte(`{}`), now, now)
-	mock.ExpectQuery(`SELECT .* FROM "company_records" ORDER BY name ASC LIMIT \$1`).
-		WithArgs(50).
-		WillReturnRows(rows)
-
-	result, err := svc.ListCompanies(context.Background(), ListFilter{})
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if result.Total != 2 || len(result.Items) != 2 || result.Items[0].ID != "adam-pvt-ltd" || result.Items[1].ID != "edward-pvt-ltd" {
-		t.Fatalf("unexpected result: %+v", result)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_ListCompanies_Role(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(`SELECT id, name, roles FROM "company_records" WHERE roles @> ARRAY\[\$1\]::text\[\] ORDER BY name ASC LIMIT \$2`).
-		WithArgs("cha", 50).
-		WillReturnRows(companyRow("adam-pvt-ltd", "ADAM PVT LTD", "adam-pvt-ltd", "{cha}", []byte(`{}`)))
-
-	result, err := svc.ListCompanies(context.Background(), ListFilter{Role: strPtr(" cha ")})
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if result.Total != 1 || len(result.Items) != 1 || !slices.Equal(result.Items[0].Roles, Roles{"cha"}) {
-		t.Fatalf("unexpected result: %+v", result)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_ListCompanies_Name(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(`SELECT .* FROM "company_records" WHERE name ILIKE \$1 ORDER BY name ASC LIMIT \$2`).
-		WithArgs("%adam%", 50).
-		WillReturnRows(companyRow("adam-pvt-ltd", "ADAM PVT LTD", "adam-pvt-ltd", "{cha}", []byte(`{}`)))
-
-	result, err := svc.ListCompanies(context.Background(), ListFilter{Name: strPtr("adam")})
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if result.Total != 1 || len(result.Items) != 1 || result.Items[0].ID != "adam-pvt-ltd" {
-		t.Fatalf("unexpected result: %+v", result)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_ListCompanies_NameWhitespaceIgnored(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	// Whitespace-only name should NOT add a WHERE clause.
-	mock.ExpectQuery(`SELECT .* FROM "company_records" ORDER BY name ASC LIMIT \$1`).
-		WithArgs(50).
-		WillReturnRows(sqlmock.NewRows(companyColumns))
-
-	_, err := svc.ListCompanies(context.Background(), ListFilter{Name: strPtr("   ")})
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_ListCompanies_Combined(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(`SELECT .* FROM "company_records" WHERE roles @> ARRAY\[\$1\]::text\[\] AND name ILIKE \$2 ORDER BY name ASC LIMIT \$3`).
-		WithArgs("cha", "%adam%", 50).
-		WillReturnRows(companyRow("adam-pvt-ltd", "ADAM PVT LTD", "adam-pvt-ltd", "{cha}", []byte(`{}`)))
-
-	result, err := svc.ListCompanies(context.Background(), ListFilter{Role: strPtr("cha"), Name: strPtr("adam")})
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if result.Total != 1 || len(result.Items) != 1 {
-		t.Fatalf("unexpected result: %+v", result)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_ListCompanies_DBError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(`SELECT .* FROM "company_records" ORDER BY name ASC LIMIT \$1`).
-		WithArgs(50).
-		WillReturnError(errors.New("db down"))
-
-	if _, err := svc.ListCompanies(context.Background(), ListFilter{}); err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_ListCompanies_CountQueryError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	offset := 10
-	// Non-zero offset means the optimisation branch is skipped and COUNT is always run.
-	mock.ExpectQuery(`SELECT .* FROM "company_records" ORDER BY name ASC LIMIT \$1 OFFSET \$2`).
-		WithArgs(50, 10).
-		WillReturnRows(sqlmock.NewRows(companyColumns))
-
-	mock.ExpectQuery(`SELECT count\(\*\) FROM "company_records"`).
-		WillReturnError(errors.New("count failed"))
-
-	if _, err := svc.ListCompanies(context.Background(), ListFilter{Offset: &offset}); err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-// --- UpdateCompany ---
-
-func TestService_UpdateCompany_InvalidID(t *testing.T) {
-	svc := NewService(nil)
-	if err := svc.UpdateCompany(context.Background(), "", map[string]any{"k": "v"}); !errors.Is(err, ErrInvalidCompanyID) {
-		t.Fatalf("expected ErrInvalidCompanyID, got %v", err)
-	}
-}
-
-func TestService_UpdateCompany_EmptyData(t *testing.T) {
-	svc := NewService(nil)
-	// Empty data is a no-op — no DB call should be made.
-	if err := svc.UpdateCompany(context.Background(), "co-1", map[string]any{}); err != nil {
-		t.Fatalf("expected no error for empty data, got %v", err)
-	}
-}
-
-func TestService_UpdateCompany_NotFound(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	// Atomic JSONB merge: no prior SELECT, UPDATE returns 0 rows when id is missing.
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "company_records" SET`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "missing-id").
-		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectCommit()
-
-	if err := svc.UpdateCompany(context.Background(), "missing-id", map[string]any{"k": "v"}); !errors.Is(err, ErrCompanyNotFound) {
-		t.Fatalf("expected ErrCompanyNotFound, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_UpdateCompany_DBError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "company_records" SET`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "co-1").
-		WillReturnError(errors.New("update failed"))
-	mock.ExpectRollback()
-
-	if err := svc.UpdateCompany(context.Background(), "co-1", map[string]any{"new": "key"}); err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_UpdateCompany_Success(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "company_records" SET`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "co-1").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
-
-	if err := svc.UpdateCompany(context.Background(), "co-1", map[string]any{"new": "key"}); err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-// --- UpdateCompanyFields ---
-
-func TestService_UpdateCompanyFields_InvalidID(t *testing.T) {
-	svc := NewService(nil)
-	err := svc.UpdateCompanyFields(context.Background(), "", CompanyFieldsUpdate{Name: strPtr("New Name")})
-	if !errors.Is(err, ErrInvalidCompanyID) {
-		t.Fatalf("expected ErrInvalidCompanyID, got %v", err)
-	}
-}
-
-func TestService_UpdateCompanyFields_EmptyName(t *testing.T) {
-	svc := NewService(nil)
-	err := svc.UpdateCompanyFields(context.Background(), "co-1", CompanyFieldsUpdate{Name: strPtr("   ")})
-	if err == nil {
-		t.Fatal("expected error for blank name, got nil")
-	}
-}
-
-func TestService_UpdateCompanyFields_EmptyOUHandle(t *testing.T) {
-	svc := NewService(nil)
-	err := svc.UpdateCompanyFields(context.Background(), "co-1", CompanyFieldsUpdate{OUHandle: strPtr("  ")})
-	if err == nil {
-		t.Fatal("expected error for blank ou_handle, got nil")
-	}
-}
-
-func TestService_UpdateCompanyFields_NoFields(t *testing.T) {
-	svc := NewService(nil)
-	// No fields set is a no-op — no DB call should be made.
-	if err := svc.UpdateCompanyFields(context.Background(), "co-1", CompanyFieldsUpdate{}); err != nil {
-		t.Fatalf("expected no error for empty update, got %v", err)
-	}
-}
-
-func TestService_UpdateCompanyFields_NotFound(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "company_records" SET`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "missing-id").
-		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectCommit()
-
-	err := svc.UpdateCompanyFields(context.Background(), "missing-id", CompanyFieldsUpdate{Name: strPtr("New Name")})
-	if !errors.Is(err, ErrCompanyNotFound) {
-		t.Fatalf("expected ErrCompanyNotFound, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_UpdateCompanyFields_OUHandleConflict(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "company_records" SET`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "co-1").
-		WillReturnError(gorm.ErrDuplicatedKey)
-	mock.ExpectRollback()
-
-	err := svc.UpdateCompanyFields(context.Background(), "co-1", CompanyFieldsUpdate{OUHandle: strPtr("taken-handle")})
-	if !errors.Is(err, ErrOUHandleConflict) {
-		t.Fatalf("expected ErrOUHandleConflict, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_UpdateCompanyFields_Success(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "company_records" SET`).
-		WithArgs("New Name", "new-handle", "{cha,forwarder}", sqlmock.AnyArg(), "co-1").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
-
-	err := svc.UpdateCompanyFields(context.Background(), "co-1", CompanyFieldsUpdate{
-		Name:     strPtr("New Name"),
-		OUHandle: strPtr("new-handle"),
-		Roles:    &[]string{" cha", "forwarder", "cha"},
-	})
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-// --- ReplaceCompanyData ---
-
-func TestService_ReplaceCompanyData_InvalidID(t *testing.T) {
-	svc := NewService(nil)
-	err := svc.ReplaceCompanyData(context.Background(), "", json.RawMessage(`{"k":"v"}`))
-	if !errors.Is(err, ErrInvalidCompanyID) {
-		t.Fatalf("expected ErrInvalidCompanyID, got %v", err)
-	}
-}
-
-func TestService_ReplaceCompanyData_InvalidJSON(t *testing.T) {
-	svc := NewService(nil)
-	err := svc.ReplaceCompanyData(context.Background(), "co-1", json.RawMessage(`not json`))
-	if err == nil {
-		t.Fatal("expected error for invalid JSON, got nil")
-	}
-}
-
-func TestService_ReplaceCompanyData_NonObjectRejected(t *testing.T) {
-	svc := NewService(nil)
-	for _, data := range []string{`[1,2,3]`, `"a string"`, `42`, `true`, `null`} {
-		err := svc.ReplaceCompanyData(context.Background(), "co-1", json.RawMessage(data))
-		if err == nil {
-			t.Fatalf("expected error for non-object JSON %q, got nil", data)
+func TestService_InvalidIDNeverReachesTheStore(t *testing.T) {
+	st := newFakeStore()
+	svc := newService(st)
+	ctx := context.Background()
+	checks := map[string]error{}
+	_, checks["GetCompanyByID"] = svc.GetCompanyByID(ctx, "")
+	_, checks["GetCompanyByOUHandle"] = svc.GetCompanyByOUHandle(ctx, "")
+	checks["UpdateCompany"] = svc.UpdateCompany(ctx, "", map[string]any{"k": "v"})
+	checks["UpdateCompanyFields"] = svc.UpdateCompanyFields(ctx, "", CompanyFieldsUpdate{Name: strPtr("X")})
+	checks["ReplaceCompanyData"] = svc.ReplaceCompanyData(ctx, "", []byte(`{}`))
+	checks["UpsertCompany"] = svc.UpsertCompany(ctx, &Record{Name: "ACME"})
+	checks["CreateCompany"] = svc.CreateCompany(ctx, &Record{Name: "ACME"})
+	for name, err := range checks {
+		if !errors.Is(err, ErrInvalidCompanyID) {
+			t.Errorf("%s: expected ErrInvalidCompanyID, got %v", name, err)
 		}
 	}
-}
-
-func TestService_ReplaceCompanyData_NotFound(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "company_records" SET`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "missing-id").
-		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectCommit()
-
-	err := svc.ReplaceCompanyData(context.Background(), "missing-id", json.RawMessage(`{"k":"v"}`))
-	if !errors.Is(err, ErrCompanyNotFound) {
-		t.Fatalf("expected ErrCompanyNotFound, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
+	if st.calls != 0 {
+		t.Errorf("expected no store calls, got %d", st.calls)
 	}
 }
 
-func TestService_ReplaceCompanyData_DBError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
+func TestService_GetCompany(t *testing.T) {
+	st := newFakeStore()
+	svc := newService(st)
+	ctx := context.Background()
 
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "company_records" SET`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "co-1").
-		WillReturnError(errors.New("update failed"))
-	mock.ExpectRollback()
-
-	err := svc.ReplaceCompanyData(context.Background(), "co-1", json.RawMessage(`{"k":"v"}`))
-	if err == nil {
-		t.Fatal("expected error, got nil")
+	if r, err := svc.GetCompanyByID(ctx, "co-1"); err != nil || r.ID != "co-1" {
+		t.Fatalf("by ID: got %+v, %v", r, err)
 	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
+	if r, err := svc.GetCompanyByOUHandle(ctx, "acme"); err != nil || r.ID != "co-1" {
+		t.Fatalf("by OU handle: got %+v, %v", r, err)
+	}
+	if _, err := svc.GetCompanyByID(ctx, "missing"); !errors.Is(err, ErrCompanyNotFound) {
+		t.Errorf("expected ErrCompanyNotFound, got %v", err)
+	}
+	st.err = errStore
+	if _, err := svc.GetCompanyByOUHandle(ctx, "acme"); !errors.Is(err, errStore) {
+		t.Errorf("expected the store's error, got %v", err)
 	}
 }
 
-func TestService_ReplaceCompanyData_Success(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
+func TestService_ListCompanies(t *testing.T) {
+	tests := []struct {
+		name   string
+		filter ListFilter
+		want   listQuery
+	}{
+		{name: "defaults", want: listQuery{Offset: 0, Limit: 50}},
+		{name: "trims role and name", filter: ListFilter{Role: strPtr(" cha "), Name: strPtr(" adam ")}, want: listQuery{Role: "cha", Name: "adam", Limit: 50}},
+		{name: "blank role and name match all", filter: ListFilter{Role: strPtr("  "), Name: strPtr("   ")}, want: listQuery{Limit: 50}},
+		{name: "page", filter: ListFilter{Offset: intPtr(10), Limit: intPtr(5)}, want: listQuery{Offset: 10, Limit: 5}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := newFakeStore()
+			st.items = []Summary{{ID: "adam"}}
+			st.total = 7
+			result, err := newService(st).ListCompanies(context.Background(), tt.filter)
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if st.listQuery != tt.want {
+				t.Errorf("store asked for %+v, want %+v", st.listQuery, tt.want)
+			}
+			if result.Total != 7 || len(result.Items) != 1 || result.Offset != tt.want.Offset || result.Limit != tt.want.Limit {
+				t.Errorf("unexpected page: %+v", result)
+			}
+		})
+	}
+}
 
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "company_records" SET`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "co-1").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
+func TestService_ListCompanies_StoreError(t *testing.T) {
+	st := newFakeStore()
+	st.err = errStore
+	if _, err := newService(st).ListCompanies(context.Background(), ListFilter{}); !errors.Is(err, errStore) {
+		t.Fatalf("expected the store's error, got %v", err)
+	}
+}
 
-	err := svc.ReplaceCompanyData(context.Background(), "co-1", json.RawMessage(`{"address":{"city":"Colombo"}}`))
+func TestService_UpdateCompany(t *testing.T) {
+	st := newFakeStore()
+	svc := newService(st)
+	ctx := context.Background()
+
+	if err := svc.UpdateCompany(ctx, "co-1", nil); err != nil || st.calls != 0 {
+		t.Fatalf("expected empty data to do nothing, got %v after %d calls", err, st.calls)
+	}
+	if err := svc.UpdateCompany(ctx, "co-1", map[string]any{"bad": math.NaN()}); err == nil || st.calls != 0 {
+		t.Fatalf("expected a marshal error before the store, got %v after %d calls", err, st.calls)
+	}
+	if err := svc.UpdateCompany(ctx, "co-1", map[string]any{"k": "v"}); err != nil || string(st.merged) != `{"k":"v"}` {
+		t.Fatalf("expected {\"k\":\"v\"} merged, got %s, %v", st.merged, err)
+	}
+	st.err = ErrCompanyNotFound
+	if err := svc.UpdateCompany(ctx, "co-1", map[string]any{"k": "v"}); !errors.Is(err, ErrCompanyNotFound) {
+		t.Errorf("expected ErrCompanyNotFound, got %v", err)
+	}
+}
+
+func TestService_UpdateCompanyFields_Refused(t *testing.T) {
+	tests := []struct {
+		name    string
+		fields  CompanyFieldsUpdate
+		wantErr error
+	}{
+		{name: "blank name", fields: CompanyFieldsUpdate{Name: strPtr("  ")}},
+		{name: "blank OU handle", fields: CompanyFieldsUpdate{OUHandle: strPtr(" ")}},
+		{name: "blank role", fields: CompanyFieldsUpdate{Roles: &[]string{"cha", " "}}, wantErr: ErrBlankRole},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := newFakeStore()
+			err := newService(st).UpdateCompanyFields(context.Background(), "co-1", tt.fields)
+			if err == nil || (tt.wantErr != nil && !errors.Is(err, tt.wantErr)) || st.calls != 0 {
+				t.Fatalf("expected a refusal before the store, got %v after %d calls", err, st.calls)
+			}
+		})
+	}
+}
+
+func TestService_UpdateCompanyFields(t *testing.T) {
+	st := newFakeStore()
+	svc := newService(st)
+	ctx := context.Background()
+
+	if err := svc.UpdateCompanyFields(ctx, "co-1", CompanyFieldsUpdate{}); err != nil || st.calls != 0 {
+		t.Fatalf("expected no fields to do nothing, got %v after %d calls", err, st.calls)
+	}
+	err := svc.UpdateCompanyFields(ctx, "co-1", CompanyFieldsUpdate{Name: strPtr("ACME"), Roles: &[]string{" cha", "cha", "forwarder"}})
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
+	if *st.fields.Name != "ACME" || !slices.Equal(*st.fields.Roles, []string{"cha", "forwarder"}) {
+		t.Errorf("expected cleaned-up roles, got %+v", *st.fields.Roles)
+	}
+	if err := svc.UpdateCompanyFields(ctx, "co-1", CompanyFieldsUpdate{Roles: &[]string{}}); err != nil || len(*st.fields.Roles) != 0 {
+		t.Errorf("expected roles cleared, got %v, %v", *st.fields.Roles, err)
+	}
+	st.err = ErrOUHandleConflict
+	if err := svc.UpdateCompanyFields(ctx, "co-1", CompanyFieldsUpdate{OUHandle: strPtr("taken")}); !errors.Is(err, ErrOUHandleConflict) {
+		t.Errorf("expected ErrOUHandleConflict, got %v", err)
 	}
 }
 
-func TestService_ReplaceCompanyData_EmptyDefaultsToEmptyObject(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
+func TestService_ReplaceCompanyData(t *testing.T) {
+	st := newFakeStore()
+	svc := newService(st)
+	ctx := context.Background()
 
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "company_records" SET`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "co-1").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
-
-	if err := svc.ReplaceCompanyData(context.Background(), "co-1", nil); err != nil {
-		t.Fatalf("expected no error, got %v", err)
+	for _, bad := range []string{`not json`, `[1]`, `null`} {
+		if err := svc.ReplaceCompanyData(ctx, "co-1", []byte(bad)); err == nil {
+			t.Errorf("expected %s to be refused", bad)
+		}
 	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
+	if st.calls != 0 {
+		t.Fatalf("expected refusals before the store, got %d calls", st.calls)
 	}
-}
-
-// --- UpsertCompany ---
-
-func TestService_UpsertCompany_InvalidID(t *testing.T) {
-	svc := NewService(nil)
-	err := svc.UpsertCompany(context.Background(), &Record{Name: "ACME"})
-	if !errors.Is(err, ErrInvalidCompanyID) {
-		t.Fatalf("expected ErrInvalidCompanyID, got %v", err)
+	if err := svc.ReplaceCompanyData(ctx, "co-1", nil); err != nil || string(st.replaced) != `{}` {
+		t.Fatalf("expected empty data to write {}, got %s, %v", st.replaced, err)
+	}
+	if err := svc.ReplaceCompanyData(ctx, "co-1", []byte(`{"k":"v"}`)); err != nil || string(st.replaced) != `{"k":"v"}` {
+		t.Fatalf("expected the data written, got %s, %v", st.replaced, err)
+	}
+	st.err = errStore
+	if err := svc.ReplaceCompanyData(ctx, "co-1", []byte(`{}`)); !errors.Is(err, errStore) {
+		t.Errorf("expected the store's error, got %v", err)
 	}
 }
 
-func TestService_UpsertCompany_EmptyName(t *testing.T) {
-	svc := NewService(nil)
-	err := svc.UpsertCompany(context.Background(), &Record{ID: "co-1"})
-	if err == nil {
-		t.Fatal("expected error for missing name, got nil")
+func TestService_Writes(t *testing.T) {
+	writes := map[string]func(Service, *Record) error{
+		"create": func(s Service, r *Record) error { return s.CreateCompany(context.Background(), r) },
+		"upsert": func(s Service, r *Record) error { return s.UpsertCompany(context.Background(), r) },
+	}
+	for name, write := range writes {
+		t.Run(name+" fills defaults", func(t *testing.T) {
+			st := newFakeStore()
+			if err := write(newService(st), &Record{ID: "co-2", Name: "ACME"}); err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			got := st.written
+			if got.OUHandle != "co-2" || string(got.Data) != `{}` || got.Roles == nil || len(got.Roles) != 0 {
+				t.Errorf("expected OU handle, data and roles defaulted, got %+v", got)
+			}
+		})
+		t.Run(name+" cleans up roles", func(t *testing.T) {
+			st := newFakeStore()
+			if err := write(newService(st), &Record{ID: "co-2", Name: "ACME", Roles: Roles{"cha ", "forwarder", "cha"}}); err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if !slices.Equal(st.written.Roles, Roles{"cha", "forwarder"}) {
+				t.Errorf("expected cleaned-up roles, got %v", st.written.Roles)
+			}
+		})
+		t.Run(name+" refusals", func(t *testing.T) {
+			st := newFakeStore()
+			svc := newService(st)
+			if err := write(svc, &Record{ID: "co-2"}); err == nil {
+				t.Error("expected a missing name to be refused")
+			}
+			if err := write(svc, &Record{ID: "co-2", Name: "ACME", Roles: Roles{" "}}); !errors.Is(err, ErrBlankRole) {
+				t.Errorf("expected ErrBlankRole, got %v", err)
+			}
+			if st.calls != 0 {
+				t.Errorf("expected no store calls, got %d", st.calls)
+			}
+		})
+		t.Run(name+" store error", func(t *testing.T) {
+			st := newFakeStore()
+			st.err = ErrOUHandleConflict
+			if err := write(newService(st), &Record{ID: "co-2", Name: "ACME"}); !errors.Is(err, ErrOUHandleConflict) {
+				t.Errorf("expected the store's error, got %v", err)
+			}
+		})
 	}
 }
 
-func TestService_UpsertCompany_DefaultsOUHandleAndData(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO "company_records".*ON CONFLICT \("id"\) DO UPDATE`).
-		WithArgs("co-1", "ACME", "co-1", "{}", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"data"}).AddRow([]byte(`{}`)))
-	mock.ExpectCommit()
-
-	record := &Record{ID: "co-1", Name: "ACME"}
-	if err := svc.UpsertCompany(context.Background(), record); err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if record.OUHandle != "co-1" {
-		t.Errorf("expected OUHandle to default to ID, got %q", record.OUHandle)
-	}
-	if string(record.Data) != "{}" {
-		t.Errorf("expected Data to default to {}, got %q", record.Data)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_UpsertCompany_Success(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO "company_records".*ON CONFLICT \("id"\) DO UPDATE`).
-		WithArgs("co-1", "ACME", "acme", "{cha}", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"data"}).AddRow([]byte(`{"br_no":"123"}`)))
-	mock.ExpectCommit()
-
-	record := &Record{ID: "co-1", Name: "ACME", OUHandle: "acme", Roles: Roles{"cha"}, Data: json.RawMessage(`{"br_no":"123"}`)}
-	if err := svc.UpsertCompany(context.Background(), record); err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_UpsertCompany_OUHandleConflict(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO "company_records".*ON CONFLICT \("id"\) DO UPDATE`).
-		WithArgs("co-1", "ACME", "taken-handle", "{cha}", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnError(gorm.ErrDuplicatedKey)
-	mock.ExpectRollback()
-
-	record := &Record{ID: "co-1", Name: "ACME", OUHandle: "taken-handle", Roles: Roles{"cha"}, Data: json.RawMessage(`{}`)}
-	err := svc.UpsertCompany(context.Background(), record)
-	if !errors.Is(err, ErrOUHandleConflict) {
-		t.Fatalf("expected ErrOUHandleConflict, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_UpsertCompany_DBError(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO "company_records".*ON CONFLICT \("id"\) DO UPDATE`).
-		WithArgs("co-1", "ACME", "acme", "{cha}", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnError(errors.New("insert failed"))
-	mock.ExpectRollback()
-
-	record := &Record{ID: "co-1", Name: "ACME", OUHandle: "acme", Roles: Roles{"cha"}, Data: json.RawMessage(`{}`)}
-	if err := svc.UpsertCompany(context.Background(), record); err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-// --- Health ---
-
-func TestService_Health_Success(t *testing.T) {
-	db, mock := setupPingTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectPing()
-
+func TestService_Health(t *testing.T) {
+	st := newFakeStore()
+	svc := newService(st)
 	if err := svc.Health(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_Health_DBError(t *testing.T) {
-	db, mock := setupPingTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectPing().WillReturnError(errors.New("health failed"))
-
-	if err := svc.Health(context.Background()); err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-// --- Roles on writes ---
-
-func TestService_UpsertCompany_NormalizesRoles(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO "company_records".*ON CONFLICT \("id"\) DO UPDATE SET "name"="excluded"."name","ou_handle"="excluded"."ou_handle","roles"="excluded"."roles"`).
-		WithArgs("co-1", "ACME", "acme", "{cha,forwarder}", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"data"}).AddRow([]byte(`{}`)))
-	mock.ExpectCommit()
-
-	record := &Record{ID: "co-1", Name: "ACME", OUHandle: "acme", Roles: Roles{"cha ", "forwarder", "cha"}}
-	if err := svc.UpsertCompany(context.Background(), record); err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if !slices.Equal(record.Roles, Roles{"cha", "forwarder"}) {
-		t.Fatalf("expected normalized roles, got %v", record.Roles)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_UpsertCompany_BlankRoleRefused(t *testing.T) {
-	svc := NewService(nil)
-	err := svc.UpsertCompany(context.Background(), &Record{ID: "co-1", Name: "ACME", Roles: Roles{"cha", " "}})
-	if !errors.Is(err, ErrBlankRole) {
-		t.Fatalf("expected ErrBlankRole, got %v", err)
-	}
-}
-
-func TestService_CreateCompany_NormalizesRoles(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO "company_records"`).
-		WithArgs("co-1", "ACME", "co-1", "{cha}", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"data"}).AddRow([]byte(`{}`)))
-	mock.ExpectCommit()
-
-	if err := svc.CreateCompany(context.Background(), &Record{ID: "co-1", Name: "ACME", Roles: Roles{" cha", "cha"}, Data: json.RawMessage(`{}`)}); err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_CreateCompany_BlankRoleRefused(t *testing.T) {
-	svc := NewService(nil)
-	err := svc.CreateCompany(context.Background(), &Record{ID: "co-1", Name: "ACME", Roles: Roles{""}})
-	if !errors.Is(err, ErrBlankRole) {
-		t.Fatalf("expected ErrBlankRole, got %v", err)
-	}
-}
-
-func TestService_UpdateCompanyFields_BlankRoleRefused(t *testing.T) {
-	svc := NewService(nil)
-	err := svc.UpdateCompanyFields(context.Background(), "co-1", CompanyFieldsUpdate{Roles: &[]string{"cha", ""}})
-	if !errors.Is(err, ErrBlankRole) {
-		t.Fatalf("expected ErrBlankRole, got %v", err)
-	}
-}
-
-func TestService_UpdateCompanyFields_ClearsRoles(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "company_records" SET "roles"=\$1,"updated_at"=\$2 WHERE id = \$3`).
-		WithArgs("{}", sqlmock.AnyArg(), "co-1").
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectCommit()
-
-	if err := svc.UpdateCompanyFields(context.Background(), "co-1", CompanyFieldsUpdate{Roles: &[]string{}}); err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestService_ListCompanies_BlankRoleIsNoFilter(t *testing.T) {
-	db, mock := setupTestDB(t)
-	svc := NewService(db)
-
-	mock.ExpectQuery(`SELECT id, name, roles FROM "company_records" ORDER BY name ASC LIMIT \$1`).
-		WithArgs(50).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "roles"}))
-
-	if _, err := svc.ListCompanies(context.Background(), ListFilter{Role: strPtr("  ")}); err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
+	st.err = errStore
+	if err := svc.Health(context.Background()); !errors.Is(err, errStore) {
+		t.Errorf("expected the store's error, got %v", err)
 	}
 }

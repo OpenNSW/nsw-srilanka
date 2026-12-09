@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -15,8 +16,6 @@ import (
 	"slices"
 	"strings"
 	"text/tabwriter"
-
-	"gorm.io/gorm"
 
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
@@ -122,7 +121,7 @@ func printCompanyUsage() {
 	fmt.Println("  otc company apply -f <file> Declaratively create/update companies from a JSON file")
 }
 
-func initDB() *gorm.DB {
+func initDB() *sql.DB {
 	cfg, err := Load()
 	if err != nil {
 		log.Fatalf("Failed to load configuration: %v", err)
@@ -131,7 +130,11 @@ func initDB() *gorm.DB {
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
-	return db
+	sqlDB, err := db.DB()
+	if err != nil {
+		log.Fatalf("Failed to connect to database: %v", err)
+	}
+	return sqlDB
 }
 
 func promptString(reader *bufio.Reader, promptText string, required bool, defaultValue string) string {
