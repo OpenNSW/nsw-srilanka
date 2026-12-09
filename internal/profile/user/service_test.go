@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
 )
 
-// fakeStore is an in-memory Store. Each err field, when set, is what its method returns.
+// fakeStore is an in-memory store. Each err field, when set, is what its method returns.
 type fakeStore struct {
 	records  map[string]*Record
 	byIDP    map[string]string
@@ -78,8 +80,22 @@ func (f *fakeStore) Ping(context.Context) error { return f.pingErr }
 
 var errStore = errors.New("store failed")
 
+func TestNewService_WiresPostgresStore(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.MonitorPingsOption(true))
+	if err != nil {
+		t.Fatalf("failed to open sqlmock: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	mock.ExpectPing()
+	if err := NewService(db).Health(context.Background()); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	expectMet(t, mock)
+}
+
 func TestService_InvalidIDNeverReachesTheStore(t *testing.T) {
-	svc := NewService(nil)
+	svc := newService(nil)
 	ctx := context.Background()
 	if _, err := svc.GetUser(ctx, ""); !errors.Is(err, ErrInvalidUserID) {
 		t.Errorf("GetUser: expected ErrInvalidUserID, got %v", err)
@@ -93,9 +109,9 @@ func TestService_InvalidIDNeverReachesTheStore(t *testing.T) {
 }
 
 func TestService_GetUser(t *testing.T) {
-	store := newFakeStore()
-	store.records["u-1"] = &Record{ID: "u-1", Email: "a@example.com"}
-	svc := NewService(store)
+	st := newFakeStore()
+	st.records["u-1"] = &Record{ID: "u-1", Email: "a@example.com"}
+	svc := newService(st)
 
 	got, err := svc.GetUser(context.Background(), "u-1")
 	if err != nil || got.Email != "a@example.com" {
@@ -104,15 +120,15 @@ func TestService_GetUser(t *testing.T) {
 	if _, err := svc.GetUser(context.Background(), "missing"); !errors.Is(err, ErrUserNotFound) {
 		t.Errorf("expected ErrUserNotFound, got %v", err)
 	}
-	store.getErr = errStore
+	st.getErr = errStore
 	if _, err := svc.GetUser(context.Background(), "u-1"); !errors.Is(err, errStore) {
 		t.Errorf("expected the store's error, got %v", err)
 	}
 }
 
 func TestService_GetOrCreateUser_CreatesWithUUIDAndEmptyData(t *testing.T) {
-	store := newFakeStore()
-	svc := NewService(store)
+	st := newFakeStore()
+	svc := newService(st)
 
 	id, err := svc.GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "+94", "OU-1", "ou-1")
 	if err != nil {
@@ -121,11 +137,11 @@ func TestService_GetOrCreateUser_CreatesWithUUIDAndEmptyData(t *testing.T) {
 	if _, err := uuid.Parse(id); err != nil {
 		t.Errorf("expected a UUID, got %q", id)
 	}
-	if len(store.inserted) != 1 {
-		t.Fatalf("expected one insert, got %d", len(store.inserted))
+	if len(st.inserted) != 1 {
+		t.Fatalf("expected one insert, got %d", len(st.inserted))
 	}
 	want := Record{ID: id, IDPUserID: "idp-1", Email: "a@example.com", PhoneNumber: "+94", OUID: "OU-1", OUHandle: "ou-1"}
-	got := *store.inserted[0]
+	got := *st.inserted[0]
 	if string(got.Data) != `{}` {
 		t.Errorf("expected data {}, got %s", got.Data)
 	}
@@ -136,23 +152,23 @@ func TestService_GetOrCreateUser_CreatesWithUUIDAndEmptyData(t *testing.T) {
 }
 
 func TestService_GetOrCreateUser_ReturnsExistingWithoutInsert(t *testing.T) {
-	store := newFakeStore()
-	store.byIDP["idp-1"] = "u-1"
-	svc := NewService(store)
+	st := newFakeStore()
+	st.byIDP["idp-1"] = "u-1"
+	svc := newService(st)
 
 	id, err := svc.GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
 	if err != nil || id != "u-1" {
 		t.Fatalf("expected u-1, got %q, %v", id, err)
 	}
-	if len(store.inserted) != 0 {
-		t.Errorf("expected no insert, got %d", len(store.inserted))
+	if len(st.inserted) != 0 {
+		t.Errorf("expected no insert, got %d", len(st.inserted))
 	}
 }
 
 func TestService_GetOrCreateUser_ReturnsTheIDAnotherCallerCreated(t *testing.T) {
-	store := newFakeStore()
-	store.raceIDP = "u-other"
-	svc := NewService(store)
+	st := newFakeStore()
+	st.raceIDP = "u-other"
+	svc := newService(st)
 
 	id, err := svc.GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
 	if err != nil || id != "u-other" {
@@ -170,9 +186,9 @@ func TestService_GetOrCreateUser_Errors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store := newFakeStore()
-			tt.setup(store)
-			id, err := NewService(store).GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
+			st := newFakeStore()
+			tt.setup(st)
+			id, err := newService(st).GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
 			if !errors.Is(err, errStore) || id != "" {
 				t.Fatalf("expected the store's error and no ID, got %q, %v", id, err)
 			}
@@ -201,48 +217,48 @@ func (s *secondLookupFails) FindIDByIDPUserID(context.Context, string) (string, 
 }
 
 func TestService_GetOrCreateUser_InsertSkippedAndLookupFails(t *testing.T) {
-	store := &secondLookupFails{skipStore: skipStore{fakeStore: *newFakeStore()}}
-	id, err := NewService(store).GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
-	if !errors.Is(err, errStore) || id != "" || store.lookups != 2 {
-		t.Fatalf("expected the second lookup's error and no ID, got %q, %v after %d lookups", id, err, store.lookups)
+	st := &secondLookupFails{skipStore: skipStore{fakeStore: *newFakeStore()}}
+	id, err := newService(st).GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
+	if !errors.Is(err, errStore) || id != "" || st.lookups != 2 {
+		t.Fatalf("expected the second lookup's error and no ID, got %q, %v after %d lookups", id, err, st.lookups)
 	}
 }
 
 func TestService_GetOrCreateUser_InsertSkippedAndUserGone(t *testing.T) {
-	store := &skipStore{fakeStore: *newFakeStore()}
-	id, err := NewService(store).GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
-	if err == nil || id != "" {
-		t.Fatalf("expected an error and no ID, got %q, %v", id, err)
+	st := &skipStore{fakeStore: *newFakeStore()}
+	id, err := newService(st).GetOrCreateUser(context.Background(), "idp-1", "a@example.com", "", "OU-1", "ou-1")
+	if err == nil || id != "" || !strings.Contains(err.Error(), "insert skipped") {
+		t.Fatalf("expected an insert-skipped error and no ID, got %q, %v", id, err)
 	}
 }
 
 func TestService_UpdateUserData(t *testing.T) {
-	store := newFakeStore()
-	store.records["u-1"] = &Record{ID: "u-1", Data: []byte(`{}`)}
-	svc := NewService(store)
+	st := newFakeStore()
+	st.records["u-1"] = &Record{ID: "u-1", Data: []byte(`{}`)}
+	svc := newService(st)
 
 	if err := svc.UpdateUserData(context.Background(), "u-1", []byte(`{"k":"v"}`)); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if string(store.records["u-1"].Data) != `{"k":"v"}` {
-		t.Errorf("expected data to be replaced, got %s", store.records["u-1"].Data)
+	if string(st.records["u-1"].Data) != `{"k":"v"}` {
+		t.Errorf("expected data to be replaced, got %s", st.records["u-1"].Data)
 	}
 	if err := svc.UpdateUserData(context.Background(), "missing", []byte(`{}`)); !errors.Is(err, ErrUserNotFound) {
 		t.Errorf("expected ErrUserNotFound, got %v", err)
 	}
-	store.updateErr = errStore
+	st.updateErr = errStore
 	if err := svc.UpdateUserData(context.Background(), "u-1", []byte(`{}`)); !errors.Is(err, errStore) {
 		t.Errorf("expected the store's error, got %v", err)
 	}
 }
 
 func TestService_Health(t *testing.T) {
-	store := newFakeStore()
-	svc := NewService(store)
+	st := newFakeStore()
+	svc := newService(st)
 	if err := svc.Health(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	store.pingErr = errStore
+	st.pingErr = errStore
 	if err := svc.Health(context.Background()); !errors.Is(err, errStore) {
 		t.Errorf("expected the store's error, got %v", err)
 	}

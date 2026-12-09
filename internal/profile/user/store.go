@@ -2,9 +2,9 @@ package user
 
 import "context"
 
-// Store reads and writes user records. It applies no rules: the Service validates input,
+// store reads and writes user records. It applies no rules: the service validates input,
 // picks a new user's ID and default data, and decides what to do when a record exists.
-type Store interface {
+type store interface {
 	// Get returns the user with id, or ErrUserNotFound.
 	Get(ctx context.Context, id string) (*Record, error)
 
@@ -13,7 +13,7 @@ type Store interface {
 	FindIDByIDPUserID(ctx context.Context, idpUserID string) (string, bool, error)
 
 	// InsertIfAbsent adds record unless a user with its IDPUserID exists, and reports whether
-	// it added it. A record it adds gets the current time as CreatedAt and UpdatedAt.
+	// it added it. The stored record gets the current time as CreatedAt and UpdatedAt.
 	InsertIfAbsent(ctx context.Context, record *Record) (bool, error)
 
 	// UpdateData replaces the data of the user with id and sets its UpdatedAt, or returns

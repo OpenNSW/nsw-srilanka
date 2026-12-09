@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,10 +11,9 @@ import (
 )
 
 // Service defines operations for user profile management.
-// It applies the rules for user records and keeps them in a Store.
 type Service interface {
 	// GetUser retrieves a user record by the user ID.
-	// Returns a user record if found, nil if not found, or an error on failure.
+	// Returns ErrUserNotFound if no record exists, or an error on failure.
 	GetUser(ctx context.Context, id string) (*Record, error)
 
 	// GetOrCreateUser creates or retrieves a user record by idpUserID.
@@ -30,14 +30,18 @@ type Service interface {
 	Health(ctx context.Context) error
 }
 
-// service implements the Service interface on a Store.
+// service implements the Service interface on a store.
 type service struct {
-	store Store
+	store store
 }
 
-// NewService creates a new user service instance on store.
-func NewService(store Store) Service {
-	return &service{store: store}
+// NewService creates a user service on db, a PostgreSQL database with the user_records table.
+func NewService(db *sql.DB) Service {
+	return newService(&postgresStore{db: db})
+}
+
+func newService(s store) Service {
+	return &service{store: s}
 }
 
 // GetUser retrieves a user record.

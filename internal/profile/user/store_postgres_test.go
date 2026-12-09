@@ -1,4 +1,4 @@
-package postgres_test
+package user
 
 import (
 	"context"
@@ -9,21 +9,18 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/user/store/postgres"
 )
 
 var now = time.Now()
 
-func setup(t *testing.T) (*postgres.Store, sqlmock.Sqlmock) {
+func setupPostgresStore(t *testing.T) (*postgresStore, sqlmock.Sqlmock) {
 	t.Helper()
 	db, mock, err := sqlmock.New(sqlmock.MonitorPingsOption(true))
 	if err != nil {
 		t.Fatalf("failed to open sqlmock: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return postgres.New(db), mock
+	return &postgresStore{db: db}, mock
 }
 
 // exactly matches statement and nothing else; sqlmock collapses runs of whitespace in both.
@@ -49,13 +46,13 @@ func expectMet(t *testing.T, mock sqlmock.Sqlmock) {
 
 // --- Get ---
 
-func TestStore_Get(t *testing.T) {
-	store, mock := setup(t)
+func TestPostgresStore_Get(t *testing.T) {
+	st, mock := setupPostgresStore(t)
 	created := now.Add(-time.Hour)
 	mock.ExpectQuery(selectUser).WithArgs("user-123").WillReturnRows(sqlmock.NewRows(userColumns).
 		AddRow("user-123", "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001", []byte(`{"k":"v"}`), created, now))
 
-	record, err := store.Get(context.Background(), "user-123")
+	record, err := st.Get(context.Background(), "user-123")
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -67,12 +64,12 @@ func TestStore_Get(t *testing.T) {
 	expectMet(t, mock)
 }
 
-func TestStore_Get_NullColumnsReadAsZero(t *testing.T) {
-	store, mock := setup(t)
+func TestPostgresStore_Get_NullColumnsReadAsZero(t *testing.T) {
+	st, mock := setupPostgresStore(t)
 	mock.ExpectQuery(selectUser).WithArgs("user-123").WillReturnRows(sqlmock.NewRows(userColumns).
 		AddRow("user-123", "idp-123", "user@example.com", nil, "OU-001", "ou-001", []byte(`{}`), nil, nil))
 
-	record, err := store.Get(context.Background(), "user-123")
+	record, err := st.Get(context.Background(), "user-123")
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -82,17 +79,17 @@ func TestStore_Get_NullColumnsReadAsZero(t *testing.T) {
 	expectMet(t, mock)
 }
 
-func TestStore_Get_NotFound(t *testing.T) {
-	store, mock := setup(t)
+func TestPostgresStore_Get_NotFound(t *testing.T) {
+	st, mock := setupPostgresStore(t)
 	mock.ExpectQuery(selectUser).WithArgs("missing").WillReturnRows(sqlmock.NewRows(userColumns))
 
-	if _, err := store.Get(context.Background(), "missing"); !errors.Is(err, user.ErrUserNotFound) {
-		t.Fatalf("expected user.ErrUserNotFound, got %v", err)
+	if _, err := st.Get(context.Background(), "missing"); !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("expected ErrUserNotFound, got %v", err)
 	}
 	expectMet(t, mock)
 }
 
-func TestStore_Get_Errors(t *testing.T) {
+func TestPostgresStore_Get_Errors(t *testing.T) {
 	tests := []struct {
 		name   string
 		expect func(sqlmock.Sqlmock)
@@ -107,10 +104,10 @@ func TestStore_Get_Errors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store, mock := setup(t)
+			st, mock := setupPostgresStore(t)
 			tt.expect(mock)
-			_, err := store.Get(context.Background(), "user-123")
-			if err == nil || errors.Is(err, user.ErrUserNotFound) || !strings.Contains(err.Error(), "database query failed") {
+			_, err := st.Get(context.Background(), "user-123")
+			if err == nil || errors.Is(err, ErrUserNotFound) || !strings.Contains(err.Error(), "database query failed") {
 				t.Fatalf("expected a wrapped database error, got %v", err)
 			}
 			expectMet(t, mock)
@@ -120,33 +117,33 @@ func TestStore_Get_Errors(t *testing.T) {
 
 // --- FindIDByIDPUserID ---
 
-func TestStore_FindIDByIDPUserID(t *testing.T) {
-	store, mock := setup(t)
+func TestPostgresStore_FindIDByIDPUserID(t *testing.T) {
+	st, mock := setupPostgresStore(t)
 	mock.ExpectQuery(selectIDP).WithArgs("idp-123").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("user-123"))
 
-	id, found, err := store.FindIDByIDPUserID(context.Background(), "idp-123")
+	id, found, err := st.FindIDByIDPUserID(context.Background(), "idp-123")
 	if err != nil || !found || id != "user-123" {
 		t.Fatalf("expected user-123, true, nil; got %q, %v, %v", id, found, err)
 	}
 	expectMet(t, mock)
 }
 
-func TestStore_FindIDByIDPUserID_NotFound(t *testing.T) {
-	store, mock := setup(t)
+func TestPostgresStore_FindIDByIDPUserID_NotFound(t *testing.T) {
+	st, mock := setupPostgresStore(t)
 	mock.ExpectQuery(selectIDP).WithArgs("idp-123").WillReturnRows(sqlmock.NewRows([]string{"id"}))
 
-	id, found, err := store.FindIDByIDPUserID(context.Background(), "idp-123")
+	id, found, err := st.FindIDByIDPUserID(context.Background(), "idp-123")
 	if err != nil || found || id != "" {
 		t.Fatalf(`expected "", false, nil; got %q, %v, %v`, id, found, err)
 	}
 	expectMet(t, mock)
 }
 
-func TestStore_FindIDByIDPUserID_DBError(t *testing.T) {
-	store, mock := setup(t)
+func TestPostgresStore_FindIDByIDPUserID_DBError(t *testing.T) {
+	st, mock := setupPostgresStore(t)
 	mock.ExpectQuery(selectIDP).WithArgs("idp-123").WillReturnError(errDB)
 
-	id, found, err := store.FindIDByIDPUserID(context.Background(), "idp-123")
+	id, found, err := st.FindIDByIDPUserID(context.Background(), "idp-123")
 	if !errors.Is(err, errDB) || found || id != "" {
 		t.Fatalf(`expected "", false and the database error; got %q, %v, %v`, id, found, err)
 	}
@@ -155,14 +152,14 @@ func TestStore_FindIDByIDPUserID_DBError(t *testing.T) {
 
 // --- InsertIfAbsent ---
 
-func newRecord() *user.Record {
-	return &user.Record{
+func newRecord() *Record {
+	return &Record{
 		ID: "user-123", IDPUserID: "idp-123", Email: "user@example.com", PhoneNumber: "+61400111222",
 		OUID: "OU-001", OUHandle: "ou-001", Data: []byte(`{"k":"v"}`),
 	}
 }
 
-func TestStore_InsertIfAbsent(t *testing.T) {
+func TestPostgresStore_InsertIfAbsent(t *testing.T) {
 	tests := []struct {
 		name     string
 		affected int64
@@ -173,12 +170,12 @@ func TestStore_InsertIfAbsent(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store, mock := setup(t)
+			st, mock := setupPostgresStore(t)
 			mock.ExpectExec(insertUser).
 				WithArgs("user-123", "idp-123", "user@example.com", "+61400111222", "OU-001", "ou-001", []byte(`{"k":"v"}`)).
 				WillReturnResult(sqlmock.NewResult(0, tt.affected))
 
-			inserted, err := store.InsertIfAbsent(context.Background(), newRecord())
+			inserted, err := st.InsertIfAbsent(context.Background(), newRecord())
 			if err != nil || inserted != tt.want {
 				t.Fatalf("expected %v, nil; got %v, %v", tt.want, inserted, err)
 			}
@@ -187,7 +184,7 @@ func TestStore_InsertIfAbsent(t *testing.T) {
 	}
 }
 
-func TestStore_InsertIfAbsent_Errors(t *testing.T) {
+func TestPostgresStore_InsertIfAbsent_Errors(t *testing.T) {
 	tests := []struct {
 		name   string
 		result func(*sqlmock.ExpectedExec)
@@ -197,11 +194,11 @@ func TestStore_InsertIfAbsent_Errors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store, mock := setup(t)
+			st, mock := setupPostgresStore(t)
 			tt.result(mock.ExpectExec(insertUser).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 				sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()))
 
-			inserted, err := store.InsertIfAbsent(context.Background(), newRecord())
+			inserted, err := st.InsertIfAbsent(context.Background(), newRecord())
 			if !errors.Is(err, errDB) || inserted || !strings.Contains(err.Error(), "database insert failed") {
 				t.Fatalf("expected false and a wrapped database error, got %v, %v", inserted, err)
 			}
@@ -212,27 +209,27 @@ func TestStore_InsertIfAbsent_Errors(t *testing.T) {
 
 // --- UpdateData ---
 
-func TestStore_UpdateData(t *testing.T) {
-	store, mock := setup(t)
+func TestPostgresStore_UpdateData(t *testing.T) {
+	st, mock := setupPostgresStore(t)
 	mock.ExpectExec(updateData).WithArgs([]byte(`{"k":"v"}`), "user-123").WillReturnResult(sqlmock.NewResult(0, 1))
 
-	if err := store.UpdateData(context.Background(), "user-123", []byte(`{"k":"v"}`)); err != nil {
+	if err := st.UpdateData(context.Background(), "user-123", []byte(`{"k":"v"}`)); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	expectMet(t, mock)
 }
 
-func TestStore_UpdateData_NotFound(t *testing.T) {
-	store, mock := setup(t)
+func TestPostgresStore_UpdateData_NotFound(t *testing.T) {
+	st, mock := setupPostgresStore(t)
 	mock.ExpectExec(updateData).WithArgs([]byte(`{}`), "missing").WillReturnResult(sqlmock.NewResult(0, 0))
 
-	if err := store.UpdateData(context.Background(), "missing", []byte(`{}`)); !errors.Is(err, user.ErrUserNotFound) {
-		t.Fatalf("expected user.ErrUserNotFound, got %v", err)
+	if err := st.UpdateData(context.Background(), "missing", []byte(`{}`)); !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("expected ErrUserNotFound, got %v", err)
 	}
 	expectMet(t, mock)
 }
 
-func TestStore_UpdateData_Errors(t *testing.T) {
+func TestPostgresStore_UpdateData_Errors(t *testing.T) {
 	tests := []struct {
 		name   string
 		result func(*sqlmock.ExpectedExec)
@@ -242,10 +239,10 @@ func TestStore_UpdateData_Errors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store, mock := setup(t)
+			st, mock := setupPostgresStore(t)
 			tt.result(mock.ExpectExec(updateData).WithArgs([]byte(`{}`), "user-123"))
 
-			err := store.UpdateData(context.Background(), "user-123", []byte(`{}`))
+			err := st.UpdateData(context.Background(), "user-123", []byte(`{}`))
 			if !errors.Is(err, errDB) || !strings.Contains(err.Error(), "database update failed") {
 				t.Fatalf("expected a wrapped database error, got %v", err)
 			}
@@ -256,15 +253,15 @@ func TestStore_UpdateData_Errors(t *testing.T) {
 
 // --- Ping ---
 
-func TestStore_Ping(t *testing.T) {
-	store, mock := setup(t)
+func TestPostgresStore_Ping(t *testing.T) {
+	st, mock := setupPostgresStore(t)
 	mock.ExpectPing()
-	if err := store.Ping(context.Background()); err != nil {
+	if err := st.Ping(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
 	mock.ExpectPing().WillReturnError(errDB)
-	if err := store.Ping(context.Background()); !errors.Is(err, errDB) {
+	if err := st.Ping(context.Background()); !errors.Is(err, errDB) {
 		t.Fatalf("expected the database error, got %v", err)
 	}
 	expectMet(t, mock)
