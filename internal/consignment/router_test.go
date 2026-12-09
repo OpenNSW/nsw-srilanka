@@ -21,6 +21,7 @@ import (
 	nswaudit "github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/core/platform/caseparty"
+	tnswaudit "github.com/OpenNSW/nsw-srilanka/internal/audit"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
@@ -102,6 +103,7 @@ func TestConsignmentRouter_HandleGetConsignmentByID(t *testing.T) {
 	assert.Equal(t, nswaudit.ActionRead, recs[0].Action)
 	assert.Equal(t, nswaudit.StatusSuccess, recs[0].Status)
 	assert.Equal(t, consignmentID, recs[0].TargetID)
+	assert.Equal(t, consignmentID, recs[0].CaseID)
 	assert.Equal(t, companyID, recs[0].Metadata["callerCompanyId"])
 
 	mockCompany.AssertExpectations(t)
@@ -200,7 +202,7 @@ func TestConsignmentRouter_HandleGetConsignmentByID_DifferentCompany(t *testing.
 	recs := capture.Records()
 	require.Len(t, recs, 1)
 	assert.Equal(t, nswaudit.ActionRead, recs[0].Action)
-	assert.Equal(t, nswaudit.TargetConsignment, recs[0].TargetType)
+	assert.Equal(t, tnswaudit.TargetConsignment, recs[0].TargetType)
 	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
 	assert.Equal(t, consignmentID, recs[0].TargetID)
 }
@@ -325,10 +327,11 @@ func TestConsignmentRouter_HandleCreateConsignment_Success(t *testing.T) {
 
 	recs := capture.Records()
 	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.EventConsignment, recs[0].EventType)
+	assert.Equal(t, tnswaudit.EventConsignment, recs[0].EventType)
 	assert.Equal(t, nswaudit.ActionCreate, recs[0].Action)
-	assert.Equal(t, nswaudit.TargetConsignment, recs[0].TargetType)
+	assert.Equal(t, tnswaudit.TargetConsignment, recs[0].TargetType)
 	assert.Equal(t, returnedID, recs[0].TargetID)
+	assert.Equal(t, returnedID, recs[0].CaseID)
 	assert.Equal(t, Flow("EXPORT"), recs[0].Metadata["flow"])
 	assert.Equal(t, traderCompanyID, recs[0].Metadata["traderCompanyId"])
 

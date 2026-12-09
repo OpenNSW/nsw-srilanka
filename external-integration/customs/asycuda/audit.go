@@ -13,6 +13,7 @@ import (
 	"github.com/OpenNSW/nsw-srilanka/external-integration/customs/asycuda/cdn"
 	"github.com/OpenNSW/nsw-srilanka/external-integration/customs/asycuda/cusdec"
 	"github.com/OpenNSW/nsw-srilanka/external-integration/customs/asycuda/document"
+	tnswaudit "github.com/OpenNSW/nsw-srilanka/internal/audit"
 )
 
 // maxAuditIDLen bounds callback-controlled correlation metadata in bytes. Oversized
@@ -89,8 +90,8 @@ func (h *Handler) auditRetryOutcome(ctx context.Context, cb Callback, attempts i
 // type, its bounded identifiers, and the local document it resolves to.
 func (h *Handler) callbackEvent(ctx context.Context, body []byte, failure bool) nswaudit.Event {
 	e := nswaudit.Event{
-		EventType: nswaudit.EventCustoms, Action: nswaudit.ActionUpdate,
-		TargetType: nswaudit.TargetCustomsCallback, Failure: failure,
+		EventType: tnswaudit.EventCustoms, Action: nswaudit.ActionUpdate,
+		TargetType: tnswaudit.TargetCustomsCallback, Failure: failure,
 		Metadata: map[string]any{"source": "slce"},
 	}
 	var identity callbackIdentity
@@ -112,20 +113,20 @@ func (h *Handler) callbackEvent(ctx context.Context, body []byte, failure bool) 
 	switch identity.EventType {
 	case "CUSDEC_INTEGRATED", "PAYMENT_CONFIRMED", "WARRANTING_COMPLETED", "EXPORT_RELEASED", cusdec.EventCusdecAmended, cusdec.EventCusdecCancelled:
 		e.Metadata["eventType"] = identity.EventType
-		e.TargetType = nswaudit.TargetDeclaration
+		e.TargetType = tnswaudit.TargetDeclaration
 		if ref := auditDocumentReference(identity.Payload.CusdecRef); ref != "" {
 			e.Metadata["documentRef"] = ref
 		}
 		h.resolveDeclarationTarget(ctx, identity, &e)
 	case "CDN_INTEGRATED", "CDN_ACKNOWLEDGED", cdn.EventCDNAmended, cdn.EventCDNCancelled:
 		e.Metadata["eventType"] = identity.EventType
-		e.TargetType = nswaudit.TargetDispatchNote
+		e.TargetType = tnswaudit.TargetDispatchNote
 		if ref := auditDocumentReference(identity.Payload.CDNRef); ref != "" {
 			e.Metadata["documentRef"] = ref
 		}
 		h.resolveDispatchNoteTarget(ctx, identity, &e)
 	}
-	if e.TargetType != nswaudit.TargetCustomsCallback && e.TargetID == "" {
+	if e.TargetType != tnswaudit.TargetCustomsCallback && e.TargetID == "" {
 		e.Metadata["targetResolutionError"] = "callback document could not be resolved"
 	}
 	return e
@@ -160,7 +161,7 @@ func (h *Handler) resolveDeclarationTarget(ctx context.Context, id callbackIdent
 		return
 	}
 	if decl != nil {
-		e.TargetID = decl.ID
+		e.TargetID, e.CaseID = decl.ID, decl.CaseID
 		e.Metadata["caseId"] = decl.CaseID
 	}
 }
@@ -182,7 +183,7 @@ func (h *Handler) resolveDispatchNoteTarget(ctx context.Context, id callbackIden
 		return
 	}
 	if note != nil {
-		e.TargetID = note.ID
+		e.TargetID, e.CaseID = note.ID, note.CaseID
 		e.Metadata["caseId"] = note.CaseID
 	}
 }

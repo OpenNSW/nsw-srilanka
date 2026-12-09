@@ -14,6 +14,7 @@ import (
 	nswaudit "github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/core/platform/catalog"
+	tnswaudit "github.com/OpenNSW/nsw-srilanka/internal/audit"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 )
@@ -29,6 +30,36 @@ const (
 	errConsignmentNotFound   = "consignment not found"
 	errFlowNotAllowed        = "templateId is not a flow that can be started on this consignment"
 )
+
+// Refusals a handler's steps return. Each one's text is the reason its audit record gives.
+var (
+	errTraderRoleNotHeld     = errors.New("trader role not held")
+	errRoleNotHeld           = errors.New("role not held")
+	errCallerCompanyNotFound = errors.New("company not found")
+)
+
+// badRequest refuses a malformed request. Its text is both the response and the audit
+// record's reason.
+type badRequest string
+
+func (b badRequest) Error() string { return string(b) }
+
+// failure is the error of a step and what the step was doing. A 500's log line and audit
+// record name what; only the log line carries the error and attrs.
+type failure struct {
+	what  string
+	err   error
+	attrs []any
+}
+
+func (f failure) Error() string {
+	if f.err == nil {
+		return f.what
+	}
+	return f.what + ": " + f.err.Error()
+}
+
+func (f failure) Unwrap() error { return f.err }
 
 // maxStartFlowRequestBytes caps a StartFlowRequest body, which only names a template.
 const maxStartFlowRequestBytes = 1 << 10
@@ -85,86 +116,93 @@ func (c *Router) HandleCreateConsignment(w http.ResponseWriter, r *http.Request)
 		httputil.Error(w, r, http.StatusUnauthorized, errUnauthorized)
 		return
 	}
-	if !slices.Contains(p.Roles, c.roles["trader"]) {
-		c.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionCreate, "", true, map[string]any{
-			"error": "trader role not held",
-		}))
-		httputil.Error(w, r, http.StatusForbidden, errTraderRoleRequired)
-		return
-	}
-
-	traderID := p.UserID
-	consignment, err := c.cs.CreateAndStartConsignment(ctx, traderID, defaultExportWorkflowTemplateID)
+	consignment, err := c.createConsignment(ctx, p)
 	if err != nil {
-		c.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionCreate, "", true, map[string]any{
-			"error": err.Error(),
-		}))
-		httputil.InternalServerError(w, r, "failed to create and start consignment", err)
-		return
-	}
-	if consignment == nil {
-		c.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionCreate, "", true, map[string]any{
-			"error": "consignment is nil after successful creation",
-		}))
-		httputil.InternalServerError(w, r, "consignment is nil after successful creation", nil)
+		c.fail(w, r, consignmentEvent(nswaudit.ActionCreate, ""), err)
 		return
 	}
 
-	c.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionCreate, consignment.ID, false, map[string]any{
+	e := consignmentEvent(nswaudit.ActionCreate, consignment.ID)
+	e.Metadata = map[string]any{
 		"flow":            consignment.Flow,
 		"traderCompanyId": consignment.TraderCompanyID,
 		"chaCompanyId":    consignment.ChaCompanyID,
-	}))
+	}
+	c.auditEvent(ctx, e)
 	c.filterStartableFlows(ctx, consignment)
 	httputil.JSON(w, http.StatusCreated, consignment)
 }
 
+// createConsignment creates an export consignment for the calling trader and starts its
+// workflow.
+func (c *Router) createConsignment(ctx context.Context, p *authn.Principal) (*DetailDTO, error) {
+	if !slices.Contains(p.Roles, c.roles["trader"]) {
+		return nil, errTraderRoleNotHeld
+	}
+	consignment, err := c.cs.CreateAndStartConsignment(ctx, p.UserID, defaultExportWorkflowTemplateID)
+	if err != nil {
+		return nil, failure{what: "failed to create and start consignment", err: err}
+	}
+	if consignment == nil {
+		return nil, failure{what: "consignment is nil after successful creation"}
+	}
+	return consignment, nil
+}
+
 // buildConsignmentFilter parses pagination and the optional query filters (state, flow, q)
-// from the request. Invalid pagination, or an unknown state or flow, returns the
-// client-facing error message to send with a 400.
-func buildConsignmentFilter(r *http.Request) (Filter, string) {
+// from the request. Invalid pagination, or an unknown state or flow, is a badRequest.
+func buildConsignmentFilter(r *http.Request) (Filter, error) {
 	offset, limit, err := pagination.ParsePaginationParams(r)
 	if err != nil {
 		slog.WarnContext(r.Context(), "invalid pagination parameters", "error", err)
-		return Filter{}, "invalid pagination parameters"
+		return Filter{}, badRequest("invalid pagination parameters")
 	}
 	filter := Filter{Offset: offset, Limit: limit}
 	if stateStr := r.URL.Query().Get("state"); stateStr != "" {
 		state := State(stateStr)
 		if !state.Valid() {
-			return Filter{}, errInvalidState
+			return Filter{}, badRequest(errInvalidState)
 		}
 		filter.State = &state
 	}
 	if flowStr := r.URL.Query().Get("flow"); flowStr != "" {
 		flow := Flow(flowStr)
 		if !flow.Valid() {
-			return Filter{}, errInvalidFlow
+			return Filter{}, badRequest(errInvalidFlow)
 		}
 		filter.Flow = &flow
 	}
 	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
 		filter.Query = &q
 	}
-	return filter, ""
+	return filter, nil
 }
 
-// HandleGetConsignments handles GET /api/v1/consignments
-// The scope comes from the caller's token roles: the trader role lists the consignments
-// of the caller's company as trader, the cha role those it is the CHA on, and holding
-// both lists both. A caller holding neither is forbidden.
+// HandleGetConsignments handles GET /api/v1/consignments. See listConsignments.
 func (c *Router) HandleGetConsignments(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	p, ok := authn.FromContext(ctx)
+	p, ok := authn.FromContext(r.Context())
 	if !ok || p.Kind != authn.KindUser {
 		httputil.Error(w, r, http.StatusUnauthorized, errUnauthorized)
 		return
 	}
-
-	filter, filterErr := buildConsignmentFilter(r)
-	if filterErr != "" {
-		httputil.Error(w, r, http.StatusBadRequest, filterErr)
+	e := consignmentEvent(nswaudit.ActionRead, "")
+	consignments, err := c.listConsignments(r, p)
+	if err != nil {
+		c.fail(w, r, e, err)
 		return
+	}
+	c.auditEvent(r.Context(), e)
+	httputil.JSON(w, http.StatusOK, consignments)
+}
+
+// listConsignments returns the page of consignments the request's filter selects. The
+// scope comes from the caller's token roles: the trader role lists the consignments of the
+// caller's company as trader, the cha role those it is the CHA on, and holding both lists
+// both. A caller holding neither is refused.
+func (c *Router) listConsignments(r *http.Request, p *authn.Principal) (*ListResult, error) {
+	filter, err := buildConsignmentFilter(r)
+	if err != nil {
+		return nil, err
 	}
 
 	// Resolved through the global catalog, not hardcoded, so it stays in step with the
@@ -173,38 +211,24 @@ func (c *Router) HandleGetConsignments(w http.ResponseWriter, r *http.Request) {
 	asTrader := slices.Contains(p.Roles, c.roles["trader"])
 	asCHA := slices.Contains(p.Roles, c.roles["cha"])
 	if !asTrader && !asCHA {
-		c.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionRead, "", true, map[string]any{
-			"error": "role not held",
-		}))
-		httputil.Error(w, r, http.StatusForbidden, errForbiddenRole)
-		return
+		return nil, errRoleNotHeld
 	}
 
-	userCompany, err := c.company.GetCompanyByOUHandle(ctx, p.OUHandle)
+	userCompany, err := c.callerCompany(r.Context(), p)
 	if err != nil {
-		if errors.Is(err, company.ErrCompanyNotFound) || errors.Is(err, company.ErrInvalidCompanyID) {
-			c.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionRead, "", true, map[string]any{
-				"error": "company not found",
-			}))
-			httputil.Error(w, r, http.StatusForbidden, errCompanyNotFound)
-			return
-		}
-		httputil.InternalServerError(w, r, "failed to resolve user company", err, "ouHandle", p.OUHandle)
-		return
+		return nil, err
 	}
-
 	if asTrader {
 		filter.TraderCompanyID = &userCompany.ID
 	}
 	if asCHA {
 		filter.CHACompanyID = &userCompany.ID
 	}
-	consignments, err := c.cs.ListConsignments(ctx, filter)
+	consignments, err := c.cs.ListConsignments(r.Context(), filter)
 	if err != nil {
-		httputil.InternalServerError(w, r, "failed to retrieve consignments", err)
-		return
+		return nil, failure{what: "failed to retrieve consignments", err: err}
 	}
-	httputil.JSON(w, http.StatusOK, consignments)
+	return consignments, nil
 }
 
 // HandleGetConsignmentByID handles GET /api/v1/consignments/{id}.
@@ -216,54 +240,30 @@ func (c *Router) HandleGetConsignmentByID(w http.ResponseWriter, r *http.Request
 		return
 	}
 	consignmentID := r.PathValue("id")
+	e := consignmentEvent(nswaudit.ActionRead, consignmentID)
 	if consignmentID == "" {
-		httputil.Error(w, r, http.StatusBadRequest, errConsignmentIDRequired)
+		c.fail(w, r, e, badRequest(errConsignmentIDRequired))
 		return
 	}
 
-	// Resolve the caller's company. Fail closed on any identity problem: a missing
-	// company profile or an unusable OU handle must not grant access.
-	userCompany, err := c.company.GetCompanyByOUHandle(ctx, p.OUHandle)
+	userCompany, err := c.callerCompany(ctx, p)
 	if err != nil {
-		if errors.Is(err, company.ErrCompanyNotFound) || errors.Is(err, company.ErrInvalidCompanyID) {
-			httputil.Error(w, r, http.StatusForbidden, errCompanyNotFound)
-			return
-		}
-		httputil.InternalServerError(w, r, "failed to resolve user company", err, "ouHandle", p.OUHandle)
+		c.fail(w, r, e, err)
 		return
 	}
+	e.Metadata = map[string]any{"callerCompanyId": userCompany.ID}
 
 	// Fetch the consignment scoped to the caller's company and JWT role. GetConsignmentByID
 	// enforces role-tied ownership on the single row read and returns ErrAccessDenied for a
 	// cross-company or wrong-role caller before doing any workflow-engine or task-store work.
 	consignment, err := c.cs.GetConsignmentByID(ctx, consignmentID, userCompany.ID, p.Roles)
 	if err != nil {
-		switch {
-		case errors.Is(err, ErrAccessDenied):
-			c.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionRead, consignmentID, true, map[string]any{
-				"error":           "consignment access denied",
-				"callerCompanyId": userCompany.ID,
-			}))
-			// Respond with ErrConsignmentNotFound's text, not ErrAccessDenied's, and
-			// 404 (not 403), so a denied read — whether cross-company or company-matched
-			// with the wrong role — is indistinguishable from a non-existent consignment
-			// and cannot be used to probe which IDs exist.
-			httputil.Error(w, r, http.StatusNotFound, errConsignmentNotFound)
-			return
-		case errors.Is(err, ErrConsignmentNotFound):
-			httputil.Error(w, r, http.StatusNotFound, errConsignmentNotFound)
-			return
-		default:
-			httputil.InternalServerError(w, r, "failed to retrieve consignment", err)
-			return
-		}
+		c.fail(w, r, e, failure{what: "failed to retrieve consignment", err: err})
+		return
 	}
 
 	c.filterStartableFlows(ctx, consignment)
-
-	c.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionRead, consignmentID, false, map[string]any{
-		"callerCompanyId": userCompany.ID,
-	}))
+	c.auditEvent(ctx, e)
 	httputil.JSON(w, http.StatusOK, consignment)
 }
 
@@ -280,65 +280,46 @@ func (c *Router) HandleStartConsignmentFlow(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	consignmentID := r.PathValue("id")
+	e := consignmentEvent(nswaudit.ActionUpdate, consignmentID)
+	e.Metadata = map[string]any{"view": "start-flow"}
 	if consignmentID == "" {
-		httputil.Error(w, r, http.StatusBadRequest, errConsignmentIDRequired)
+		c.fail(w, r, e, badRequest(errConsignmentIDRequired))
 		return
 	}
 
 	var req StartFlowRequest
 	if err := httputil.DecodeJSON(w, r, maxStartFlowRequestBytes, &req); err != nil {
 		// Unlike WriteDecodeError's, this 400 does not name an unknown field.
-		status, message := http.StatusBadRequest, httputil.MsgInvalidBody
-		if errors.Is(err, httputil.ErrBodyTooLarge) {
-			status, message = http.StatusRequestEntityTooLarge, httputil.MsgBodyTooLarge
+		if !errors.Is(err, httputil.ErrBodyTooLarge) {
+			err = badRequest(httputil.MsgInvalidBody)
 		}
-		httputil.Error(w, r, status, message)
+		c.fail(w, r, e, err)
 		return
 	}
+	e.Metadata["templateId"] = req.TemplateID
 
-	// Resolve the caller's company. Fail closed on any identity problem, as
-	// HandleGetConsignmentByID does.
-	userCompany, err := c.company.GetCompanyByOUHandle(ctx, p.OUHandle)
+	userCompany, err := c.callerCompany(ctx, p)
 	if err != nil {
-		if errors.Is(err, company.ErrCompanyNotFound) || errors.Is(err, company.ErrInvalidCompanyID) {
-			httputil.Error(w, r, http.StatusForbidden, errCompanyNotFound)
-			return
-		}
-		httputil.InternalServerError(w, r, "failed to resolve user company", err, "ouHandle", p.OUHandle)
+		c.fail(w, r, e, err)
 		return
 	}
-
-	auditEvent := func(failure bool, metadata map[string]any) {
-		metadata["view"] = "start-flow"
-		metadata["templateId"] = req.TemplateID
-		c.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionUpdate, consignmentID, failure, metadata))
-	}
+	e.Metadata["callerCompanyId"] = userCompany.ID
 
 	flow, err := c.cs.StartConsignmentFlow(ctx, consignmentID, req.TemplateID, userCompany.ID, p.Roles)
 	if err != nil {
-		auditEvent(true, map[string]any{"error": err.Error(), "callerCompanyId": userCompany.ID})
-		switch {
-		case errors.Is(err, ErrFlowNotAllowed):
-			httputil.Error(w, r, http.StatusBadRequest, errFlowNotAllowed)
-		case errors.Is(err, ErrAccessDenied), errors.Is(err, ErrConsignmentNotFound):
-			// 404 for a denied caller too, as HandleGetConsignmentByID does, so the
-			// response cannot be used to probe which IDs exist.
-			httputil.Error(w, r, http.StatusNotFound, errConsignmentNotFound)
-		default:
-			httputil.InternalServerError(w, r, "failed to start flow", err)
-		}
+		c.fail(w, r, e, failure{what: "failed to start flow", err: err})
 		return
 	}
-
-	auditEvent(false, map[string]any{"workflowId": flow.WorkflowID})
+	e.Metadata["workflowId"] = flow.WorkflowID
+	c.auditEvent(ctx, e)
 	httputil.JSON(w, http.StatusCreated, flow)
 }
 
 // HandleAdminGetConsignmentByID handles GET /api/v1/admin/consignments/{id}. Ops/admin callers
-// holding ConsignmentAdminRead (enforced at the route, see bootstrap/app.go) may fetch the full
+// holding ConsignmentAdminRead (enforced at the route, see bootstrap/tnsw.go) may fetch the full
 // consignment detail for any consignment, with no trader/CHA ownership check — unlike
 // HandleGetConsignmentByID above, which is scoped to the caller's own trader/CHA-owned
-// consignments.
+// consignments. The audit record names the caller as an admin.
 func (c *Router) HandleAdminGetConsignmentByID(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, ok := authn.FromContext(ctx)
@@ -347,23 +328,35 @@ func (c *Router) HandleAdminGetConsignmentByID(w http.ResponseWriter, r *http.Re
 		return
 	}
 	consignmentID := r.PathValue("id")
+	e := consignmentEvent(nswaudit.ActionRead, consignmentID)
+	e.ActorType = nswaudit.ActorAdmin
+	e.Metadata = map[string]any{"view": "admin"}
 	if consignmentID == "" {
-		httputil.Error(w, r, http.StatusBadRequest, errConsignmentIDRequired)
+		c.fail(w, r, e, badRequest(errConsignmentIDRequired))
 		return
 	}
 
 	consignment, err := c.cs.GetConsignmentByIDForAdmin(ctx, consignmentID)
 	if err != nil {
-		if errors.Is(err, ErrConsignmentNotFound) {
-			httputil.Error(w, r, http.StatusNotFound, errConsignmentNotFound)
-			return
-		}
-		httputil.InternalServerError(w, r, "failed to retrieve consignment", err)
+		c.fail(w, r, e, failure{what: "failed to retrieve consignment", err: err})
 		return
 	}
 
-	c.auditEvent(ctx, nswaudit.ConsignmentEvent(nswaudit.ActionRead, consignmentID, false, map[string]any{"view": "admin"}))
+	c.auditEvent(ctx, e)
 	httputil.JSON(w, http.StatusOK, consignment)
+}
+
+// callerCompany returns the caller's company. It fails closed: a missing company profile or
+// an unusable OU handle refuses the caller rather than granting access.
+func (c *Router) callerCompany(ctx context.Context, p *authn.Principal) (*company.Record, error) {
+	userCompany, err := c.company.GetCompanyByOUHandle(ctx, p.OUHandle)
+	switch {
+	case errors.Is(err, company.ErrCompanyNotFound), errors.Is(err, company.ErrInvalidCompanyID):
+		return nil, errCallerCompanyNotFound
+	case err != nil:
+		return nil, failure{what: "failed to resolve user company", err: err, attrs: []any{"ouHandle", p.OUHandle}}
+	}
+	return userCompany, nil
 }
 
 // filterStartableFlows clears the list when the caller lacks the permission
@@ -371,6 +364,71 @@ func (c *Router) HandleAdminGetConsignmentByID(w http.ResponseWriter, r *http.Re
 func (c *Router) filterStartableFlows(ctx context.Context, detail *DetailDTO) {
 	if !c.canStartFlows(ctx) {
 		detail.StartableFlows = []FlowOption{}
+	}
+}
+
+// consignmentEvent is the audit event of a request about the consignment id, which is
+// also its case. id is empty for a request about no one consignment.
+func consignmentEvent(action nswaudit.Action, id string) nswaudit.Event {
+	return nswaudit.Event{
+		EventType:  tnswaudit.EventConsignment,
+		Action:     action,
+		TargetType: tnswaudit.TargetConsignment,
+		TargetID:   id,
+		CaseID:     id,
+	}
+}
+
+// fail answers err, the error of a step of the request e records, and records e as that
+// failure, with the status and a short reason, never the error itself. A refusal answers
+// with its text; a 500 with httputil's generic text, logging what failed and why.
+func (c *Router) fail(w http.ResponseWriter, r *http.Request, e nswaudit.Event, err error) {
+	status, message, reason := refusal(err)
+	if e.Metadata == nil {
+		e.Metadata = make(map[string]any, 2)
+	}
+	e.Failure = true
+	e.Metadata["status"] = status
+	e.Metadata["error"] = reason
+	c.auditEvent(r.Context(), e)
+	if status != http.StatusInternalServerError {
+		httputil.Error(w, r, status, message)
+		return
+	}
+	var f failure
+	if !errors.As(err, &f) {
+		f = failure{what: reason, err: err}
+	}
+	httputil.InternalServerError(w, r, f.what, f.err, f.attrs...)
+}
+
+// refusal returns the status, the response text and the audit reason for err.
+func refusal(err error) (int, string, string) {
+	var bad badRequest
+	var f failure
+	switch {
+	case errors.As(err, &bad):
+		return http.StatusBadRequest, string(bad), string(bad)
+	case errors.Is(err, httputil.ErrBodyTooLarge):
+		return http.StatusRequestEntityTooLarge, httputil.MsgBodyTooLarge, httputil.MsgBodyTooLarge
+	case errors.Is(err, errTraderRoleNotHeld):
+		return http.StatusForbidden, errTraderRoleRequired, errTraderRoleNotHeld.Error()
+	case errors.Is(err, errRoleNotHeld):
+		return http.StatusForbidden, errForbiddenRole, errRoleNotHeld.Error()
+	case errors.Is(err, errCallerCompanyNotFound):
+		return http.StatusForbidden, errCompanyNotFound, errCallerCompanyNotFound.Error()
+	case errors.Is(err, ErrAccessDenied):
+		// Not found, not forbidden: a denied read, whether cross-company or with the wrong
+		// role, must not tell which consignment IDs exist.
+		return http.StatusNotFound, errConsignmentNotFound, "consignment access denied"
+	case errors.Is(err, ErrConsignmentNotFound):
+		return http.StatusNotFound, errConsignmentNotFound, errConsignmentNotFound
+	case errors.Is(err, ErrFlowNotAllowed):
+		return http.StatusBadRequest, errFlowNotAllowed, "flow not allowed"
+	case errors.As(err, &f):
+		return http.StatusInternalServerError, "", f.what
+	default:
+		return http.StatusInternalServerError, "", "internal error"
 	}
 }
 
