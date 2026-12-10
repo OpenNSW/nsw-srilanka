@@ -6,7 +6,7 @@ info:
     endpoints: the caller's own user profile and the company directory.
     These are small, closely related reference-data reads mounted together
     in `internal/bootstrap/app.go`; the handlers themselves live in
-    `internal/profile` and `OpenNSW/core/platform/profile/company`.
+    `OpenNSW/core/platform/profile` and `OpenNSW/core/platform/profile/company`.
 
     All routes require a JWT bearer token (see `securitySchemes.BearerAuth`)
     carrying the scope named on each operation. Every error response uses the
