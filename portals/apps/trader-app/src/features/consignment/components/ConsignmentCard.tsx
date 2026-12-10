@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import type { ConsignmentState, TradeFlow } from '@/features/consignment/types'
-import { formatDateTime } from '@/features/consignment/utils'
+import { formatDateTime } from '@/utils/date'
 import { ConsignmentName } from './ConsignmentName'
 import { ConsignmentStateBadge } from './ConsignmentStateBadge'
 import { TradeFlowBadge } from './TradeFlowBadge'

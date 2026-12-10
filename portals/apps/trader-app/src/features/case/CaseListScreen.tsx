@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Text } from '@radix-ui/themes'
 import { useTranslation } from 'react-i18next'
-import { formatDateTime } from '@/features/consignment/utils.ts'
+import { formatDateTime } from '@/utils/date'
 import type { CaseSummary } from './types'
 import { getCases } from './service'
 import { ConsignmentName } from '@/features/consignment/components/ConsignmentName'
