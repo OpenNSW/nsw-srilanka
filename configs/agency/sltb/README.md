@@ -76,6 +76,9 @@ currency, and a rate is used from the moment it is stored. A rate is the **LKR v
 one unit** of the currency, such as `"USD": "298.45"`. LKR itself is never listed:
 its rate is always 1.
 
+The officer review uses the rates stored when the review starts, and again after the
+trader resubmits. An item whose currency has no rate exports a statistical value of `0`.
+
 The `exchangeRates` section of `config.yaml` turns the admin routes on; only an
 agency may. Both need the token of an SLTB admin (scope `consignment:adminwrite`):
 
