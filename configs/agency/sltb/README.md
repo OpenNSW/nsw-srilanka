@@ -233,14 +233,16 @@ rate not written as plain digits, a rate with more than 6 decimal places, LKR, o
 `http` source URL. A currency listed twice is reported on its own, before the other
 checks run. A `400` with only an `error` means the request couldn't be read: JSON that
 doesn't parse, a field name it doesn't know (the message names it), a rate sent as a
-number, or a `dryRun` or `force` value other than `true` or `false`. A body over the
+number, a query parameter other than `dryRun` and `force` (they are case-sensitive, so
+`?dryrun=true` is refused, not ignored), or a `dryRun` or `force` given twice or with a
+value other than `true` or `false`. A body over the
 size limit gets `413`. `force` gets past none of these.
 
 The audit log records, with the admin who sent it, each request whose rates were
 checked: every update, dry run and forced update, and every refusal for anomalies
 (`409`) or for the problems listed in a `400`. A request refused before its rates are
-checked is not recorded: a currency listed twice, an unreadable body, a bad `dryRun` or
-`force` value, or a body over the size limit.
+checked is not recorded: a currency listed twice, an unreadable body, a bad query, or a
+body over the size limit.
 
 ## IdP
 

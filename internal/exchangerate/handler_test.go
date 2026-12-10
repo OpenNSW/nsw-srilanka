@@ -231,6 +231,13 @@ func TestHandleUpdate_BadRequests(t *testing.T) {
 		{"not JSON", "/api/v1/admin/exchange-rates", `rates`, http.StatusBadRequest},
 		{"bad dryRun", "/api/v1/admin/exchange-rates?dryRun=maybe", thisWeekBody, http.StatusBadRequest},
 		{"bad force", "/api/v1/admin/exchange-rates?force=yes", thisWeekBody, http.StatusBadRequest},
+		{"misspelt dryRun", "/api/v1/admin/exchange-rates?dryrun=true", thisWeekBody, http.StatusBadRequest},
+		{"snake_case dryRun", "/api/v1/admin/exchange-rates?dry_run=true", thisWeekBody, http.StatusBadRequest},
+		{"empty dryRun", "/api/v1/admin/exchange-rates?dryRun", thisWeekBody, http.StatusBadRequest},
+		{"blank dryRun", "/api/v1/admin/exchange-rates?dryRun=", thisWeekBody, http.StatusBadRequest},
+		{"dryRun twice", "/api/v1/admin/exchange-rates?dryRun=true&dryRun=false", thisWeekBody, http.StatusBadRequest},
+		{"dryRun not lower case", "/api/v1/admin/exchange-rates?dryRun=TRUE", thisWeekBody, http.StatusBadRequest},
+		{"dryRun as 1", "/api/v1/admin/exchange-rates?dryRun=1", thisWeekBody, http.StatusBadRequest},
 		{"too large", "/api/v1/admin/exchange-rates", `{"sourceUrl":"` + strings.Repeat("x", 2<<10) + `"}`, http.StatusRequestEntityTooLarge},
 	}
 	for _, tt := range tests {
@@ -281,7 +288,7 @@ func TestParseOptions(t *testing.T) {
 		{"", Options{}},
 		{"dryRun=true", Options{DryRun: true}},
 		{"force=true", Options{Force: true}},
-		{"dryRun=1&force=TRUE", Options{DryRun: true, Force: true}},
+		{"dryRun=true&force=true", Options{DryRun: true, Force: true}},
 		{"dryRun=false&force=false", Options{}},
 	}
 	for _, tt := range tests {
@@ -289,6 +296,26 @@ func TestParseOptions(t *testing.T) {
 		got, msg := parseOptions(r)
 		assert.Empty(t, msg, tt.query)
 		assert.Equal(t, tt.want, got, tt.query)
+	}
+}
+
+// A query parameter other than dryRun and force, or a flag that isn't exactly true or false,
+// is refused with what is wrong.
+func TestParseOptions_Refused(t *testing.T) {
+	tests := []struct{ query, msg string }{
+		{"dryrun=true", `unknown query parameter "dryrun"; only dryRun and force are allowed`},
+		{"dryRun=true&page=2", `unknown query parameter "page"; only dryRun and force are allowed`},
+		{"dryRun", "dryRun must be true or false"},
+		{"force=", "force must be true or false"},
+		{"force=True", "force must be true or false"},
+		{"dryRun=t", "dryRun must be true or false"},
+		{"force=true&force=true", "force must be given once"},
+	}
+	for _, tt := range tests {
+		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/exchange-rates?"+tt.query, nil)
+		got, msg := parseOptions(r)
+		assert.Equal(t, tt.msg, msg, tt.query)
+		assert.Equal(t, Options{}, got, tt.query)
 	}
 }
 

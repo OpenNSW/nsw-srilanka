@@ -3,9 +3,10 @@ package exchangerate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
+	"sort"
 	"time"
 
 	"github.com/OpenNSW/core/httputil"
@@ -155,23 +156,40 @@ func (h *Handler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// parseOptions reads the dryRun and force query flags, each true or false and false when
-// absent, or describes what is wrong with them.
+// parseOptions reads the dryRun and force query flags, each false when absent, or describes
+// what is wrong with the query. A flag must be exactly true or false, once, and no other
+// parameter is allowed: a misspelt dryRun ignored as unknown would store the rates for real.
 func parseOptions(r *http.Request) (Options, string) {
+	query := r.URL.Query()
+	names := make([]string, 0, len(query))
+	for name := range query {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
 	var opts Options
-	for _, flag := range []struct {
-		name string
-		dst  *bool
-	}{{"dryRun", &opts.DryRun}, {"force", &opts.Force}} {
-		value := r.URL.Query().Get(flag.name)
-		if value == "" {
-			continue
+	for _, name := range names {
+		var dst *bool
+		switch name {
+		case "dryRun":
+			dst = &opts.DryRun
+		case "force":
+			dst = &opts.Force
+		default:
+			return Options{}, fmt.Sprintf("unknown query parameter %q; only dryRun and force are allowed", name)
 		}
-		parsed, err := strconv.ParseBool(value)
-		if err != nil {
-			return Options{}, flag.name + " must be true or false"
+		values := query[name]
+		if len(values) != 1 {
+			return Options{}, name + " must be given once"
 		}
-		*flag.dst = parsed
+		switch values[0] {
+		case "true":
+			*dst = true
+		case "false":
+			*dst = false
+		default:
+			return Options{}, name + " must be true or false"
+		}
 	}
 	return opts, ""
 }
