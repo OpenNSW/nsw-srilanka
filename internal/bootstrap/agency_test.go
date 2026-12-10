@@ -13,9 +13,11 @@ import (
 	"github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/catalog"
+	"github.com/OpenNSW/core/taskflow/plugins"
 	workflow "github.com/OpenNSW/core/workflow"
 	"github.com/OpenNSW/nsw-srilanka/internal/exchangerate"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
+	taskplugins "github.com/OpenNSW/nsw-srilanka/internal/tasks/plugins"
 )
 
 // A client flow started on the agency's route gets its variables under the names released
@@ -173,4 +175,18 @@ func TestMountExchangeRates(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The task type that adds the exchange rates to a CusDec draft is registered only where the
+// agency enables the rates, since only there are any to read.
+func TestRegisterExchangeRatePlugin(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		reg := plugins.NewRegistry()
+		if err := registerExchangeRatePlugin(reg, nil, exchangerate.Config{Enabled: enabled}); err != nil {
+			t.Fatalf("enabled=%v: %v", enabled, err)
+		}
+		if _, ok := reg.Get(taskplugins.TaskTypeCusdecExchangeRates); ok != enabled {
+			t.Errorf("enabled=%v: %s registered = %v", enabled, taskplugins.TaskTypeCusdecExchangeRates, ok)
+		}
+	}
 }

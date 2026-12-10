@@ -13,8 +13,10 @@ import (
 	"github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/catalog"
+	"github.com/OpenNSW/core/taskflow/plugins"
 	"github.com/OpenNSW/nsw-srilanka/internal/exchangerate"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
+	taskplugins "github.com/OpenNSW/nsw-srilanka/internal/tasks/plugins"
 )
 
 // clientFlowVarNames are the names a client flow's variables start under: the names
@@ -78,4 +80,18 @@ func mountExchangeRates(
 	rates := exchangerate.NewHandler(exchangerate.NewService(db, cfg.MaxChangePercent), auditor, maxRequestBytes)
 	mux.Handle(exchangerate.ListRoute, withAuth(withScope(scopes.ConsignmentAdminWrite)(http.HandlerFunc(rates.HandleList))))
 	mux.Handle(exchangerate.UpdateRoute, withAuth(withScope(scopes.ConsignmentAdminWrite)(http.HandlerFunc(rates.HandleUpdate))))
+}
+
+// registerExchangeRatePlugin registers the task type that adds the Customs exchange rates to a
+// CusDec draft, when cfg enables the rates; SLTB's does. Elsewhere there are no rates to read, so
+// a template naming the type parks, as one naming any unregistered type does.
+func registerExchangeRatePlugin(reg *plugins.Registry, db *sql.DB, cfg exchangerate.Config) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	plugin := taskplugins.NewCusdecExchangeRatesPlugin(exchangerate.NewService(db, cfg.MaxChangePercent))
+	if err := reg.Register(taskplugins.TaskTypeCusdecExchangeRates, plugin); err != nil {
+		return fmt.Errorf("failed to register %s plugin: %w", taskplugins.TaskTypeCusdecExchangeRates, err)
+	}
+	return nil
 }

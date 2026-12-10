@@ -1115,6 +1115,13 @@ func initTask(
 	if err := registerFlowPlugins(pluginsRegistry, db, companyService, refIDs, registryHTMLTemplates{artifacts: artifacts}, storageService, registryStaticData{artifacts: artifacts}, taskStore, remoteManager); err != nil {
 		return nil, nil, err
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get sql.DB: %w", err)
+	}
+	if err := registerExchangeRatePlugin(pluginsRegistry, sqlDB, cfg.ExchangeRates); err != nil {
+		return nil, nil, err
+	}
 
 	// Construct UI projectors and the renderer/zoneview assembler
 	projectors := append(uiprojector.DefaultProjectors(), platformrenderer.NewPaymentProjector(), taskrenderer.NewSLPAConsolidationProjector(), taskrenderer.NewSLPASundryProjector())
