@@ -115,7 +115,16 @@ func (h *Handler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	var req UpdateRequest
 	// DecodeJSON refuses unknown fields: a misspelt key would otherwise be dropped silently.
+	// A currency listed twice is refused while decoding (see CurrencyRates), with the same
+	// response as the rates' other problems.
 	if err := httputil.DecodeJSON(w, r, h.maxRequestBytes, &req); err != nil {
+		var verr *ValidationError
+		if errors.As(err, &verr) {
+			httputil.JSON(w, http.StatusBadRequest, ValidationErrorResponse{
+				Error: "invalid exchange rates", Problems: verr.Problems, CorrelationID: httputil.CorrelationID(r),
+			})
+			return
+		}
 		httputil.WriteDecodeError(w, r, err)
 		return
 	}

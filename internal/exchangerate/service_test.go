@@ -338,10 +338,21 @@ func TestUpdate_Validation(t *testing.T) {
 		{"LKR", request(map[string]string{"LKR": "1"}), "rates lists LKR, whose rate is always 1"},
 		{"lower-case code", request(map[string]string{"usd": "300"}), `rates lists "usd", which is not a currency code of 3 capital letters`},
 		{"short code", request(map[string]string{"US": "300"}), `rates lists "US"`},
-		{"not a number", request(map[string]string{"USD": "abc"}), `the USD rate "abc" is not a number`},
-		{"empty rate", request(map[string]string{"USD": ""}), `the USD rate "" is not a number`},
+		{"not a number", request(map[string]string{"USD": "abc"}), `the USD rate "abc" is not a plain decimal number such as "298.45"`},
+		{"empty rate", request(map[string]string{"USD": ""}), `the USD rate "" is not a plain decimal number`},
+		{"leading plus", request(map[string]string{"USD": "+298.45"}), `the USD rate "+298.45" is not a plain decimal number`},
+		{"exponent", request(map[string]string{"USD": "2.9845E2"}), `the USD rate "2.9845E2" is not a plain decimal number`},
+		{"lower-case exponent", request(map[string]string{"USD": "1e2"}), `the USD rate "1e2" is not a plain decimal number`},
+		{"no integer part", request(map[string]string{"USD": ".5"}), `the USD rate ".5" is not a plain decimal number`},
+		{"no fraction after the point", request(map[string]string{"USD": "5."}), `the USD rate "5." is not a plain decimal number`},
+		{"thousands separator", request(map[string]string{"USD": "1,298.45"}), `the USD rate "1,298.45" is not a plain decimal number`},
+		{"comma as the decimal point", request(map[string]string{"USD": "298,45"}), `the USD rate "298,45" is not a plain decimal number`},
+		{"spaces", request(map[string]string{"USD": " 298.45"}), `the USD rate " 298.45" is not a plain decimal number`},
+		{"currency sign", request(map[string]string{"USD": "Rs298.45"}), `the USD rate "Rs298.45" is not a plain decimal number`},
+		{"non-ASCII digits", request(map[string]string{"USD": "٣٠٠"}), `the USD rate "٣٠٠" is not a plain decimal number`},
 		{"zero", request(map[string]string{"USD": "0"}), "the USD rate 0 is not greater than 0"},
-		{"negative", request(map[string]string{"USD": "-300"}), "the USD rate -300 is not greater than 0"},
+		{"negative", request(map[string]string{"USD": "-300"}), `the USD rate "-300" is not a plain decimal number`},
+		{"zero with decimals", request(map[string]string{"USD": "0.000000"}), "the USD rate 0.000000 is not greater than 0"},
 		{"7 decimal places", request(map[string]string{"JPY": "1.1234567"}), "the JPY rate 1.1234567 has more than 6 decimal places"},
 		{"13 integer digits", request(map[string]string{"USD": "1000000000000"}), "the USD rate 1000000000000 has more than 12 digits before the decimal point"},
 		{"bad effectiveFrom", func() UpdateRequest { r := thisWeek(); r.EffectiveFrom = "07/12/2026"; return r }(), `effectiveFrom "07/12/2026" is not a date`},
@@ -417,4 +428,26 @@ func TestResult_JSON(t *testing.T) {
 			{"kind": "missing_currency", "currencyCode": "EUR", "message": "EUR has a rate now but none in the new rates"}
 		]
 	}`, string(body))
+}
+
+// Plain decimals are accepted in every form the pattern allows, and stored by value.
+func TestUpdate_PlainDecimalRates(t *testing.T) {
+	for value, want := range map[string]string{
+		"298":        "298",
+		"298.45":     "298.45",
+		"298.450000": "298.45",
+		"0.5":        "0.5",
+		"0.000001":   "0.000001",
+		"0298.45":    "298.45",
+	} {
+		t.Run(value, func(t *testing.T) {
+			st := &fakeStore{}
+
+			_, err := newService(st, 10).Update(context.Background(), request(map[string]string{"USD": value}), Options{})
+
+			require.NoError(t, err)
+			require.Len(t, st.rates, 1)
+			assert.True(t, st.rates[0].Rate.Equal(decimal.RequireFromString(want)), "stored %s", st.rates[0].Rate)
+		})
+	}
 }
