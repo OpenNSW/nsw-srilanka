@@ -49,8 +49,8 @@ type UpdateRequest struct {
 	SourceURL string `json:"sourceUrl"`
 	// Rates maps each currency's ISO 4217 code to the LKR value of one unit of it, as a decimal
 	// string with at most 6 decimal places, such as "298.45". LKR is not listed: its rate is
-	// always 1.
-	Rates map[string]string `json:"rates"`
+	// always 1. Each currency may appear once: see CurrencyRates.
+	Rates CurrencyRates `json:"rates"`
 }
 
 // Options are how Update treats the new rates.
@@ -191,6 +191,12 @@ func (s *Service) Update(ctx context.Context, req UpdateRequest, opts Options) (
 
 var currencyCodePattern = regexp.MustCompile(`^[A-Z]{3}$`)
 
+// ratePattern is the only form a rate may take: plain digits, with "." and more digits for a
+// fraction. decimal.NewFromString also reads "+298.45", "2.9845E2" and ".5", which the README
+// tells the AI agent never to write; a rate in one of those forms is more likely a misread
+// than a value Customs published, so it is refused, not parsed.
+var ratePattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+
 // parseRequest checks req and returns its rates, by currency code, or a *ValidationError naming
 // everything wrong with it.
 func parseRequest(req UpdateRequest) ([]Rate, error) {
@@ -250,6 +256,9 @@ func parseRate(code, value string) (decimal.Decimal, string) {
 	}
 	if !currencyCodePattern.MatchString(code) {
 		return decimal.Decimal{}, fmt.Sprintf("rates lists %q, which is not a currency code of 3 capital letters", code)
+	}
+	if !ratePattern.MatchString(value) {
+		return decimal.Decimal{}, fmt.Sprintf("the %s rate %q is not a plain decimal number such as \"298.45\"", code, value)
 	}
 	rate, err := decimal.NewFromString(value)
 	switch {

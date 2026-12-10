@@ -71,7 +71,8 @@ For the officer UI, run the trader-app with the values in `portal-config.js`.
 A CusDec's statistical value is its invoice total in LKR. Until Customs offers an
 API for it, SLTB keeps the exchange rates Customs publishes each week
 (<https://www.customs.gov.lk/exchange-rates/>) in its `customs_exchange_rates`
-table, and an SLTB admin replaces them every Monday. A rate is the **LKR value of
+table, and an SLTB admin replaces them every Monday. The table holds one rate per
+currency, and a rate is used from the moment it is stored. A rate is the **LKR value of
 one unit** of the currency, such as `"USD": "298.45"`. LKR itself is never listed:
 its rate is always 1.
 
@@ -91,7 +92,7 @@ dropped silently.
 
 | Field           | Type   | Value                                                                                                 |
 | --------------- | ------ | ----------------------------------------------------------------------------------------------------- |
-| `effectiveFrom` | string | The first day the rates apply, as the PDF states it, in the form `YYYY-MM-DD`                         |
+| `effectiveFrom` | string | The first day the rates apply, as the PDF states it, in the form `YYYY-MM-DD`. Check the year         |
 | `effectiveTo`   | string | The last day the rates apply, included, in the form `YYYY-MM-DD`; not before `effectiveFrom`          |
 | `sourceUrl`     | string | Where the PDF was published: an `https` URL, such as `https://www.customs.gov.lk/exchange-rates/`     |
 | `rates`         | object | Every currency in the PDF: its ISO 4217 code as the key, its rate as the value. At least one currency |
@@ -162,12 +163,21 @@ anything is sent.
 
 ### Each Monday
 
+**Store the rates on the week's first day (its `effectiveFrom`), never
+before.** The API keeps no future weeks: whatever it stores replaces the current rates at
+once, so next week's rates stored on Friday would apply to every CusDec drafted from
+Friday to Sunday. When Customs publishes the PDF early, you can prepare `rates.json` and
+do the dry run (step 5) before then, and store the rates (step 6) on Monday.
+
 1. Download the week's rates PDF from the Customs site.
 2. Turn it into [`rates.json`](#the-ratesjson-format), for example by giving the AI
    agent the PDF and the prompt above, and download the `rates.json` file it creates
    to the folder you run `curl` from.
 3. Check the JSON against the PDF: both dates, that every currency in the PDF is
-   there, and every rate, including any quoted per 100 or 1000 units.
+   there, and every rate, including any quoted per 100 or 1000 units. `effectiveFrom`
+   must be this week's first day, today or earlier, with the right year: the API accepts
+   any date, and a wrong future week blocks every correct one after it (see
+   "A wrong week was stored" in step 6).
 4. Sign in to the SLTB portal (<http://localhost:5179>) as an SLTB admin, such as
    `sltb_admin`, and copy the access token. It is the `access_token` in the tab's
    session storage, under `oidc.user:http://localhost:8090:OGA_PORTAL_APP_SLTB`
@@ -207,10 +217,30 @@ anything is sent.
    with `?force=true`; otherwise fix `rates.json` and start again from step 5.
    Sending the same week again, to correct a rate, is no anomaly.
 
-A `400` lists everything wrong with the JSON, such as a field name it doesn't know, a rate of 0,
-a rate with more than 6 decimal places, LKR, or an `http` source URL. `force` does
-not get past it. Every update, dry run, refusal and forced update is recorded in the
-audit log, with the admin who sent it.
+   **A wrong week was stored.** If rates with a future `effectiveFrom`, such as a typo
+   in the year (`2027-12-07`), were stored, every correct week after them is flagged
+   `stale_week`, because it starts before the stored one. Check the stored week:
+
+   ```sh
+   curl -sS "$API" -H "Authorization: Bearer $TOKEN"
+   ```
+
+   If it is wrong, send the correct week's `rates.json` with `?force=true` straight
+   away: until then, every CusDec uses the wrong week's rates.
+
+A `400` with `problems` lists everything wrong with the rates, such as a rate of 0, a
+rate not written as plain digits, a rate with more than 6 decimal places, LKR, or an
+`http` source URL. A currency listed twice is reported on its own, before the other
+checks run. A `400` with only an `error` means the request couldn't be read: JSON that
+doesn't parse, a field name it doesn't know (the message names it), a rate sent as a
+number, or a `dryRun` or `force` value other than `true` or `false`. A body over the
+size limit gets `413`. `force` gets past none of these.
+
+The audit log records, with the admin who sent it, each request whose rates were
+checked: every update, dry run and forced update, and every refusal for anomalies
+(`409`) or for the problems listed in a `400`. A request refused before its rates are
+checked is not recorded: a currency listed twice, an unreadable body, a bad `dryRun` or
+`force` value, or a body over the size limit.
 
 ## IdP
 

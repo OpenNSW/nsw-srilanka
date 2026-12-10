@@ -247,6 +247,15 @@ func TestLoad_ExchangeRates(t *testing.T) {
 		"no limit means the default": {configYAML(t, agencyYAML+"exchangeRates:\n  enabled: true\n"), exchangerate.Config{Enabled: true}, ""},
 		"TNSW may not enable it":     {configYAML(t, "mode: tnsw\nexchangeRates:\n  enabled: true\n"), exchangerate.Config{}, "only an agency keeps the exchange rates"},
 		"TNSW may leave it off":      {configYAML(t, "mode: tnsw\nexchangeRates:\n  enabled: false\n"), exchangerate.Config{}, ""},
+		"a NaN limit is rejected": {
+			configYAML(t, agencyYAML+"exchangeRates:\n  enabled: true\n  maxChangePercent: .nan\n"), exchangerate.Config{}, "maxChangePercent must be a finite number",
+		},
+		"an infinite limit is rejected": {
+			configYAML(t, agencyYAML+"exchangeRates:\n  enabled: true\n  maxChangePercent: .inf\n"), exchangerate.Config{}, "maxChangePercent must be a finite number",
+		},
+		"a negative infinite limit is rejected": {
+			configYAML(t, agencyYAML+"exchangeRates:\n  enabled: true\n  maxChangePercent: -.inf\n"), exchangerate.Config{}, "maxChangePercent must be a finite number",
+		},
 		"a negative limit is rejected": {
 			configYAML(t, agencyYAML+"exchangeRates:\n  enabled: true\n  maxChangePercent: -1\n"), exchangerate.Config{}, "maxChangePercent must not be negative",
 		},

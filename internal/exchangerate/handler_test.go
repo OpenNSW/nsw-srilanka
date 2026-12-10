@@ -3,6 +3,7 @@ package exchangerate
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -196,6 +197,28 @@ func TestHandleUpdate_Invalid(t *testing.T) {
 	assert.Equal(t, audit.StatusFailure, records[0].Status)
 }
 
+// A currency listed twice is refused with 400 naming it, like the rates' other problems, on a
+// dry run and when forced too: storing either rate could store the wrong one.
+func TestHandleUpdate_RepeatedCurrency(t *testing.T) {
+	body := `{"effectiveFrom":"2026-12-07","effectiveTo":"2026-12-13","sourceUrl":"https://www.customs.gov.lk/exchange-rates/",
+		"rates":{"USD":"300.5","EUR":"320","USD":"298.1"}}`
+	for _, query := range []string{"", "?dryRun=true", "?force=true"} {
+		t.Run(query, func(t *testing.T) {
+			st := &fakeStore{rates: lastWeek()}
+			mux, _ := setupHandler(st)
+
+			rec := serve(mux, http.MethodPut, "/api/v1/admin/exchange-rates"+query, body, false)
+
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			resp := decode[ValidationErrorResponse](t, rec)
+			assert.Equal(t, "invalid exchange rates", resp.Error)
+			assert.Equal(t, []string{"rates lists USD 2 times; list each currency once, with the rate Customs publishes for it"}, resp.Problems)
+			assert.Equal(t, 0, st.swaps)
+			assert.Equal(t, lastWeek(), st.rates)
+		})
+	}
+}
+
 // A body or query the handler can't read is refused before the service, and not audited.
 func TestHandleUpdate_BadRequests(t *testing.T) {
 	tests := []struct {
@@ -273,4 +296,7 @@ func TestConfigValidate(t *testing.T) {
 	assert.NoError(t, Config{}.Validate())
 	assert.NoError(t, Config{Enabled: true, MaxChangePercent: 10}.Validate())
 	assert.ErrorContains(t, Config{MaxChangePercent: -0.5}.Validate(), "must not be negative")
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		assert.ErrorContains(t, Config{Enabled: true, MaxChangePercent: v}.Validate(), "exchangeRates.maxChangePercent must be a finite number", v)
+	}
 }
