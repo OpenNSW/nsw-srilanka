@@ -2,12 +2,14 @@ import { type ReactNode } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { Footer } from '@/components/Layout'
-import { ConsignmentScreen } from './features/consignment/screens/ConsignmentScreen.tsx'
 import { ConsignmentDetailScreen } from './features/consignment/screens/ConsignmentDetailScreen.tsx'
 import { TaskDetailScreen } from '@/features/task/TaskDetailScreen.tsx'
 import { UnsavedChangesGuard } from '@/features/zone/components/UnsavedChangesGuard'
-import { CaseDetailScreen, CaseListScreen } from '@/features/case'
+import { CaseDetailScreen } from '@/features/case'
 import { isAgencyMode } from '@/features/case/mode'
+import { ListScreen } from '@/components/List'
+import { caseListView } from '@/features/case/listView'
+import { consignmentListView } from '@/features/consignment/listView'
 import { AdminConsignmentEngineStatusScreen } from '@/features/admin/screens/AdminConsignmentEngineStatusScreen.tsx'
 import { AdminConsignmentDetailScreen } from '@/features/admin/screens/AdminConsignmentDetailScreen.tsx'
 import { AdminDashboardScreen } from '@/features/admin/screens/AdminDashboardScreen.tsx'
@@ -101,7 +103,10 @@ function App() {
           <Route path="/" element={<HomeRedirect />} />
           <Route
             path={APP_ROUTES.consignments.path}
-            element={restrictTo(APP_ROUTES.consignments, isAgencyMode ? <CaseListScreen /> : <ConsignmentScreen />)}
+            element={restrictTo(
+              APP_ROUTES.consignments,
+              <ListScreen view={isAgencyMode ? caseListView : consignmentListView} />,
+            )}
           />
           <Route
             path={APP_ROUTES.consignmentDetail.path}
