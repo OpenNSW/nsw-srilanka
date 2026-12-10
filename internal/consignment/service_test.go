@@ -503,8 +503,11 @@ func TestConsignmentService_CreateAndStartConsignment_Success(t *testing.T) {
 	assert.Equal(t, defaultExportWorkflowTemplateID, req.TemplateID)
 	assert.Contains(t, req.Vars, "traderCompany")
 	// The case's attributes, which every agency is sent, hold the trader company's name
-	// alone: not its id or data.
-	assert.Equal(t, &caseflow.CaseInfo{Attributes: map[string]any{"traderCompany": map[string]any{"name": "Adam PVT LTD"}}}, req.Case)
+	// (not its id or data) and the consignment's trade flow.
+	assert.Equal(t, &caseflow.CaseInfo{Attributes: map[string]any{
+		"traderCompany": map[string]any{"name": "Adam PVT LTD"},
+		"flow":          "EXPORT",
+	}}, req.Case)
 
 	mockUser.AssertExpectations(t)
 	mockCompany.AssertExpectations(t)

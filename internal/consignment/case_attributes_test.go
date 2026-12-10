@@ -17,15 +17,23 @@ import (
 
 // Every key caseAttributes writes is shared: one that is not would never reach an agency.
 func TestCaseAttributesAreShared(t *testing.T) {
-	for key := range caseAttributes(&company.Record{Name: "Adam PVT LTD"}) {
+	for key := range caseAttributes(&company.Record{Name: "Adam PVT LTD"}, FlowExport) {
 		assert.True(t, slices.Contains(SharedCaseAttributes, key), "key %q is not in SharedCaseAttributes", key)
+	}
+}
+
+// The trade flow is written as plain text, as consignments.flow holds it, so a case list
+// can compare attributes->>'flow' with IMPORT or EXPORT.
+func TestCaseAttributesCarryTheFlow(t *testing.T) {
+	for _, flow := range []Flow{FlowImport, FlowExport} {
+		assert.Equal(t, string(flow), caseAttributes(&company.Record{Name: "Adam PVT LTD"}, flow)["flow"])
 	}
 }
 
 // Each agency config's caseColumns resolves against what TNSW sends, so a change on either
 // side that would stop case names appearing fails here.
 func TestAgencyCaseColumnsResolveAgainstCaseAttributes(t *testing.T) {
-	sent := caseAttributes(&company.Record{Name: "Adam PVT LTD"})
+	sent := caseAttributes(&company.Record{Name: "Adam PVT LTD"}, FlowExport)
 	files, err := filepath.Glob(filepath.Join("..", "..", "configs", "agency", "*", "config*.yaml"))
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
