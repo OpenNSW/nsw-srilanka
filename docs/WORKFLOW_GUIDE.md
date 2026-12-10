@@ -377,7 +377,7 @@ The step **replies** instead of dispatching when its inputs carry a `replyToken`
 Sends one request to a service from the `services` list and completes. `plugin_properties` takes `service_id` and `path`, both required, and `method` (default `POST`). `{name}` in `path` is filled from the step's input of that name, e.g. `/api/v1/callbacks/{callbackToken}`. The body is the step's `payload` input as it is, or all its mapped inputs when it maps no `payload`. The service's base URL and authentication come from its `services` entry.
 
 | Response                               | Step                                                                                                             | Output               |
-|----------------------------------------|------------------------------------------------------------------------------------------------------------------|----------------------|
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------- |
 | 2xx                                    | Completes                                                                                                        | `{status, response}` |
 | 409                                    | Completes: what the call addresses is no longer waiting for it, typically because an earlier attempt got through | `{status, response}` |
 | 408, 429, 5xx, no answer               | Fails and is retried for about a day, then parks for an admin                                                    | None                 |
@@ -480,6 +480,32 @@ The node passes the form and the values in, `"input_mapping": {"userform": "user
 - **A missing source fails the step:** a `from` or a param with no value fails it, rather than leaving the field as it was.
 - **Read before written:** every value is read before any field is written, so the order of the entries doesn't change what they read.
 - **Shape errors:** `each` that isn't an array, an element that isn't an object, or a path that runs through a non-object fails the step.
+
+### Exchange rates of a CusDec draft (`CUSDEC_EXCHANGE_RATES`)
+
+Adds the weekly Customs exchange rates, which an admin stores in the agency's database (see the SLTB runbook, [Weekly exchange rates](../configs/agency/sltb/README.md#weekly-exchange-rates)), to a copy of a CusDec draft, and writes the copy to `<output_namespace>.cusdec_draft`. The draft's XML export then converts each item's invoice amount to LKR with a formula. The step is synchronous, takes no `plugin_properties`, and is registered only where `exchangeRates.enabled` is set in the config (SLTB).
+
+```json
+{
+  "id": "sltb-officer-review--exchange-rates",
+  "task_type": "CUSDEC_EXCHANGE_RATES",
+  "output_namespace": "rates"
+}
+```
+
+The node passes the draft in as `cusdec_draft` and takes it back out, `"input_mapping": {"submission.cusdec_draft?": "cusdec_draft"}` and `"output_mapping": {"rates.cusdec_draft?": "submission.cusdec_draft"}`.
+
+| Field written                                   | Meaning                                                                                                                    |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `items[i].valuation.invoiceAmount.exchangeRate` | A number: the LKR value of one unit of the item's `currencyCode`. An item without a `currencyCode` gets none.              |
+| `exchangeRates.rates`                           | The rates used, one per currency: `currencyCode`, `rate` (exact, as text), `effectiveFrom`, `effectiveTo` and `sourceUrl`. |
+| `exchangeRates.warnings`                        | Why a currency got rate 0 or an out-of-date rate. Each is also logged as a warning.                                        |
+
+**Behaviour:**
+
+- **Never blocks the step:** LKR is always 1. A currency with no stored rate gets 0. A rate whose week is over (its `effectiveTo` is before today in Colombo) is still used. The last two add a warning.
+- **No draft, nothing written:** a task without a `cusdec_draft` object goes on without rates, so the export writes its `default`.
+- **A failed lookup is retried:** only a failure to read the rates fails the step, and it is not permanent.
 
 ### Print-ready HTML documents (`HTML_DOCUMENT_GENERATOR`)
 
