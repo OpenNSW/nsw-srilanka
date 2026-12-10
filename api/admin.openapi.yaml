@@ -7,7 +7,9 @@ info:
     workflow-engine state, with no ownership check. The workflow routes and
     the generic `GET /api/v1/admin/cases/{id}` are the same in TNSW and the
     agencies; only `GET /api/v1/admin/consignments/{id}` is TNSW-specific,
-    for the trader/CHA company names a case has no equivalent of.
+    for the trader/CHA company names a case has no equivalent of. The
+    `/api/v1/admin/exchange-rates` routes, which keep the weekly Customs
+    exchange rates, are served only by an agency that enables them (SLTB).
 
     All routes require a JWT bearer token (see `securitySchemes.BearerAuth`)
     carrying the scope named on each operation. Every error response uses the
@@ -648,6 +650,160 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/admin/exchange-rates:
+    get:
+      summary: "[Admin] List the Customs exchange rates"
+      description: |
+        The exchange rates Sri Lanka Customs published for the current week, one
+        per currency, by currency code. SLTB converts a CusDec's invoice amounts
+        to LKR with them. LKR itself is never listed: its rate is always 1.
+
+        Served only by an agency whose config sets `exchangeRates.enabled`
+        (SLTB); elsewhere the route doesn't exist (`404`).
+
+        Requires scope `consignment:adminwrite`.
+      operationId: listExchangeRates
+      responses:
+        '200':
+          description: The current rates. `rates` is empty when none are stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExchangeRateList'
+        '401':
+          description: Unauthorized. No usable principal on the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden. The bearer token lacks scope `consignment:adminwrite`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      summary: "[Admin] Replace the Customs exchange rates with a week's new ones"
+      description: |
+        Replaces every stored rate with the week's rates in the body, all at
+        once. The new rates are first compared with the current ones. Each
+        response lists the change to every currency (`changes`) and anything
+        that looks wrong (`anomalies`):
+        - a rate moving more than the configured percentage
+          (`exchangeRates.maxChangePercent`, 10 by default);
+        - a currency that has a rate now but none in the new rates;
+        - a week that starts before the current one.
+
+        With anomalies, nothing is stored (`409`) unless `force=true`. With
+        `dryRun=true`, nothing is stored whatever the anomalies, and the
+        response says what would change. The comparison and the replacement
+        happen in one transaction.
+
+        Every request whose rates were checked is audited: a dry run as a read,
+        anything else as an update. A request refused before its rates are
+        checked (a bad query, an unreadable body, a currency listed twice, or
+        a body over the size limit) is not.
+
+        Served only by an agency whose config sets `exchangeRates.enabled`
+        (SLTB); elsewhere the route doesn't exist (`404`).
+
+        Requires scope `consignment:adminwrite`.
+      operationId: updateExchangeRates
+      parameters:
+        - name: dryRun
+          in: query
+          required: false
+          description: >-
+            `true` reports what the update would change and its anomalies, and
+            stores nothing. Exactly `true` or `false`, given at most once;
+            `false` when absent.
+          schema:
+            type: string
+            enum: ['true', 'false']
+        - name: force
+          in: query
+          required: false
+          description: >-
+            `true` stores the new rates even when they have anomalies. It gets
+            past no `400`. Exactly `true` or `false`, given at most once;
+            `false` when absent.
+          schema:
+            type: string
+            enum: ['true', 'false']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExchangeRateUpdateRequest'
+      responses:
+        '200':
+          description: >-
+            The new rates were stored (`applied: true`, and `forced: true` if
+            they had anomalies), or, on a dry run, what storing them would
+            change (`applied: false`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExchangeRateUpdateResult'
+        '400':
+          description: >-
+            Either the request couldn't be read, with only `error`: a query
+            parameter other than `dryRun` and `force` (they are case-sensitive),
+            a flag given twice or with a value other than `true` or `false`,
+            JSON that doesn't parse, an unknown field, or a rate sent as a
+            number. Or the rates are not valid, with `error` and `problems`
+            listing everything wrong: a date not in the form `YYYY-MM-DD`,
+            `effectiveTo` before `effectiveFrom`, a `sourceUrl` that isn't
+            `https`, no currency, a code that isn't 3 capital letters, LKR,
+            a rate that isn't plain digits, isn't greater than 0, or has more
+            than 6 decimal places or 12 digits before the point. A currency
+            listed twice is reported in `problems` on its own, before the other
+            checks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExchangeRateValidationError'
+        '401':
+          description: Unauthorized. No usable principal on the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden. The bearer token lacks scope `consignment:adminwrite`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: >-
+            The new rates have anomalies and `force` was not `true`: nothing was
+            stored. The body is the result, with the anomalies, beside the error.
+            Review them, and resend with `force=true` if the rates are right.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExchangeRateAnomaliesResponse'
+        '413':
+          description: Request body is larger than the server's `server.maxRequestBytes`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -1134,3 +1290,191 @@ components:
           type: string
           minLength: 1
           description: Why the admin is doing this. Required, and must not be blank.
+
+    ExchangeRate:
+      type: object
+      required: [currencyCode, rate, effectiveFrom, effectiveTo, sourceUrl, updatedAt]
+      properties:
+        currencyCode:
+          type: string
+          description: The currency's ISO 4217 code.
+          example: USD
+        rate:
+          type: string
+          description: The LKR value of one unit of the currency, as a decimal string.
+          example: "298.45"
+        effectiveFrom:
+          type: string
+          format: date
+          description: The first day the rate applies.
+          example: "2026-12-07"
+        effectiveTo:
+          type: string
+          format: date
+          description: The last day the rate applies, included.
+          example: "2026-12-13"
+        sourceUrl:
+          type: string
+          format: uri
+          description: Where Customs published the rate.
+          example: "https://www.customs.gov.lk/exchange-rates/"
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the rate was stored.
+
+    ExchangeRateList:
+      type: object
+      required: [rates]
+      properties:
+        rates:
+          type: array
+          description: The current rates, by currency code.
+          items:
+            $ref: '#/components/schemas/ExchangeRate'
+
+    ExchangeRateUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [effectiveFrom, effectiveTo, sourceUrl, rates]
+      properties:
+        effectiveFrom:
+          type: string
+          format: date
+          description: The first day the rates apply, as `YYYY-MM-DD`.
+          example: "2026-12-07"
+        effectiveTo:
+          type: string
+          format: date
+          description: The last day the rates apply, included; not before `effectiveFrom`.
+          example: "2026-12-13"
+        sourceUrl:
+          type: string
+          format: uri
+          description: Where Customs published the rates. Must be `https`.
+          example: "https://www.customs.gov.lk/exchange-rates/"
+        rates:
+          type: object
+          minProperties: 1
+          description: >-
+            Every currency Customs published: its ISO 4217 code (3 capital
+            letters; not LKR) as the key, and the LKR value of one unit of it
+            as the value. Each currency may appear once. The value is a string,
+            so no digit is lost: plain digits with `.` as the decimal point,
+            greater than 0, at most 6 decimal places and 12 digits before the
+            point.
+          additionalProperties:
+            type: string
+            pattern: '^[0-9]+(\.[0-9]+)?$'
+          example:
+            USD: "298.45"
+            EUR: "321.10"
+
+    ExchangeRateChange:
+      type: object
+      required: [currencyCode, status, old, new, changePercent]
+      properties:
+        currencyCode:
+          type: string
+          example: USD
+        status:
+          type: string
+          enum: [added, removed, changed, unchanged]
+        old:
+          type: string
+          nullable: true
+          description: The current rate, as a decimal string; `null` for an added currency.
+          example: "295.10"
+        new:
+          type: string
+          nullable: true
+          description: The new rate, as a decimal string; `null` for a removed currency.
+          example: "298.45"
+        changePercent:
+          type: string
+          nullable: true
+          description: >-
+            How far the rate moves, in percent of the old rate, rounded to 2
+            decimal places, as a decimal string; `null` unless the currency has
+            both an old and a new rate.
+          example: "1.14"
+
+    ExchangeRateAnomaly:
+      type: object
+      required: [kind, message]
+      properties:
+        kind:
+          type: string
+          enum: [rate_change, missing_currency, stale_week]
+          description: |
+            - `rate_change`: a rate moves more than the allowed percentage.
+            - `missing_currency`: a currency has a rate now but none in the new rates.
+            - `stale_week`: the new rates start before the current ones.
+        currencyCode:
+          type: string
+          description: The currency it concerns; absent for `stale_week`.
+          example: USD
+        message:
+          type: string
+          example: "the USD rate moves 12.5% (from 298.45 to 335.76), more than the 10% allowed"
+
+    ExchangeRateUpdateResult:
+      type: object
+      required: [applied, dryRun, forced, effectiveFrom, effectiveTo, changes, anomalies]
+      properties:
+        applied:
+          type: boolean
+          description: Whether the new rates were stored.
+        dryRun:
+          type: boolean
+        forced:
+          type: boolean
+          description: Whether the new rates were stored despite anomalies.
+        effectiveFrom:
+          type: string
+          format: date
+        effectiveTo:
+          type: string
+          format: date
+        changes:
+          type: array
+          description: Every currency in the current or the new rates, by currency code.
+          items:
+            $ref: '#/components/schemas/ExchangeRateChange'
+        anomalies:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExchangeRateAnomaly'
+
+    ExchangeRateAnomaliesResponse:
+      allOf:
+        - $ref: '#/components/schemas/ExchangeRateUpdateResult'
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: string
+              example: "the new exchange rates have anomalies; review them and force the update if they are right"
+            correlationId:
+              type: string
+              example: "1d67eb9ce46b7b08c6bcf1bdd91de5d5"
+
+    ExchangeRateValidationError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          example: "invalid exchange rates"
+        problems:
+          type: array
+          description: >-
+            Everything wrong with the rates. Absent when the request couldn't
+            be read at all; then only `error` says why.
+          items:
+            type: string
+          example:
+            - 'the USD rate "298,45" is not a plain decimal number such as "298.45"'
+        correlationId:
+          type: string
+          example: "1d67eb9ce46b7b08c6bcf1bdd91de5d5"
