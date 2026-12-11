@@ -147,9 +147,9 @@ backend:
 
     # OTLP auth for OpenObserve (or other backend). Only needed when backend.config
     # otel.endpoint is set; value is the full Authorization header value.
-    # OTEL_AUTH_HEADER:
-    #   valueFrom:
-    #     secretKeyRef: { name: otel-auth-header, key: Authorization }
+    OTEL_AUTH_HEADER:
+      valueFrom:
+        secretKeyRef: { name: otel-auth-header, key: Authorization }
 
   # GovPay+ encrypts every call to this GO to its RSA public key, so the govpay
   # gateway needs the private key. backend.config.payment points at it with
@@ -630,17 +630,20 @@ backend:
         enabled: false
         workflows: []
 
-    # Optional OTLP/HTTP export of metrics, logs and traces (e.g. OpenObserve in
+    # OTLP/HTTP export of metrics, logs and traces (e.g. OpenObserve in
     # nsw-infra-staging). Empty endpoint (or omit the section) leaves export off.
+    # Audit records (category=audit) are exported only here, so required: true
+    # makes the API refuse to start when endpoint is empty.
     # Endpoint is the base without /v1/{metrics,traces,logs}. Auth via
-    # OTEL_AUTH_HEADER in backend.env when required.
+    # OTEL_AUTH_HEADER in backend.env.
     # Queries, fragments, and incomplete/nested /v1 signal paths fail startup.
     # Put authentication in headers, not in the endpoint URL.
-    # otel:
-    #   endpoint: http://openobserve.nsw-infra-staging.svc.cluster.local:5080/api/default
-    #   serviceName: tnsw-api
-    #   headers:
-    #     Authorization: "{{env:OTEL_AUTH_HEADER}}"
+    otel:
+      required: true
+      endpoint: http://openobserve.nsw-infra-staging.svc.cluster.local:5080/api/default
+      serviceName: tnsw-api
+      headers:
+        Authorization: "{{env:OTEL_AUTH_HEADER}}"
 
   # Expose the backend API. Enable the one that matches your platform.
   #

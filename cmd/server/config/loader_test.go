@@ -202,6 +202,36 @@ func TestLoadFile_ExamplesLoad(t *testing.T) {
 	}
 }
 
+func TestLoad_OtelRequired(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body     string
+		required bool
+		wantErr  string
+	}{
+		"unset":               {configYAML(t, ""), false, ""},
+		"without endpoint":    {configYAML(t, "otel:\n  required: true\n"), false, "otel.endpoint is required when otel.required is true"},
+		"with blank endpoint": {configYAML(t, "otel:\n  required: true\n  endpoint: \" \"\n"), false, "otel.endpoint is required when otel.required is true"},
+		"with endpoint":       {configYAML(t, "otel:\n  required: true\n  endpoint: http://otel-collector:4318\n  serviceName: tnsw-api\n"), true, ""},
+		"false, no endpoint":  {configYAML(t, "otel:\n  required: false\n"), false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := loadYAML(t, tc.body)
+			if tc.wantErr != "" {
+				if err == nil || !containsString(err.Error(), tc.wantErr) {
+					t.Fatalf("expected an error containing %q, got: %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() unexpected error: %v", err)
+			}
+			if cfg.Otel.Required != tc.required {
+				t.Errorf("Otel.Required = %v, want %v", cfg.Otel.Required, tc.required)
+			}
+		})
+	}
+}
+
 func TestLoad_ConfigFileMode(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body    string
