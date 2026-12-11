@@ -2,6 +2,8 @@
 
 Step-by-step procedures for operating a TNSW deployment.
 
+For how TNSW works and every setting it reads, see the [technical reference](../reference/README.md).
+
 | Guide                                                                   | Use it to                                                                                                            |
 | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | [Onboarding a trader or CHA company](onboarding-traders-and-chas.md)    | Add a private-sector company and its users, in ThunderID and in the TNSW database (`otc`)                            |
