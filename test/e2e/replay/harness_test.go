@@ -108,7 +108,7 @@ func newHarness(t *testing.T) *harness {
 
 	// The example's payment methods point at no real key; give them the minted
 	// private keys.
-	setPaymentKeys(t, &cfg.Payment, payments, paymentKeys)
+	setPaymentKeys(t, &cfg.Payment.Config, payments, paymentKeys)
 	cfg.Storage.Local.BaseDir = t.TempDir() // keep blob storage out of the repo tree
 	// Every flow builds the app, which reads every artifact. GitHub's API allows 60
 	// requests an hour without a token, fewer than one run makes, so read the public
@@ -139,7 +139,7 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(func() { _ = database.Close(gwDB) })
 	// The mock reads the gateway's ids for a payment's payee from the same
 	// payment methods config the app loads; it builds no gateways of its own.
-	gwPayees, err := payment.NewRegistry(cfg.Payment, nil)
+	gwPayees, err := payment.NewRegistry(cfg.Payment.Config, nil)
 	if err != nil {
 		t.Fatalf("gateway: load payment methods: %v", err)
 	}

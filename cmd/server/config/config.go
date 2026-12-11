@@ -57,9 +57,10 @@ type Config struct {
 	Services []remote.ServiceConfig `yaml:"services"`
 
 	// Payment lists the payment methods fees can be paid with, each with its
-	// gateway's config and the ids it maps every payee to. Optional: an agency
-	// takes no payments and lists none.
-	Payment payment.Config `yaml:"payment"`
+	// gateway's config and the ids it maps every payee to, plus the refid issuer
+	// for default payment references. Optional: an agency takes no payments and
+	// lists none.
+	Payment PaymentConfig `yaml:"payment"`
 
 	// RefID holds the reference ID formats the REFID_GENERATOR task plugin
 	// generates from. Optional: with no issuers, generation is disabled and a
@@ -111,6 +112,30 @@ func (a ArtifactsConfig) Validate() error {
 		return fmt.Errorf("artifacts.manifestVersion must be 0 (the highest published) or a published version, got %d", a.ManifestVersion)
 	}
 	return nil
+}
+
+// DefaultPaymentReferenceIssuer is the refid issuer of the default payment
+// reference format (<issuer>/payment_ref), used when payment.referenceIssuer is
+// omitted.
+const DefaultPaymentReferenceIssuer = "TNSW"
+
+// PaymentConfig holds payment gateway configuration and the refid issuer used
+// for default payment references.
+type PaymentConfig struct {
+	payment.Config `yaml:",inline"`
+	// ReferenceIssuer is the refid issuer of the default payment reference format
+	// (<issuer>/payment_ref), used for fees without a format of their own.
+	// Defaults to DefaultPaymentReferenceIssuer when unset.
+	ReferenceIssuer string `yaml:"referenceIssuer"`
+}
+
+// EffectiveReferenceIssuer returns the configured ReferenceIssuer, falling back
+// to DefaultPaymentReferenceIssuer when empty.
+func (p PaymentConfig) EffectiveReferenceIssuer() string {
+	if issuer := strings.TrimSpace(p.ReferenceIssuer); issuer != "" {
+		return issuer
+	}
+	return DefaultPaymentReferenceIssuer
 }
 
 // RecommendedMaxRequestBytes is the largest server.maxRequestBytes the server starts with
