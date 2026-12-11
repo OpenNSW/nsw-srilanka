@@ -26,6 +26,9 @@ exclude = [
   # the ones its section adds through the GitHub API
   # (.github/scripts/check-changelog-links.sh).
   '^https://github\.com/[^/]+/[^/]+/(pull|issues|commit)/',
+  # Files in other OpenNSW repositories and ThunderID, pinned to a commit or a
+  # release tag. They can't change, and docs/reference/ links about 200 of them.
+  '^https://github\.com/(OpenNSW|thunder-id)/[^/]+/(blob|tree)/([0-9a-f]{40}|v\d+\.\d+\.\d+)/',
 ]
 
 exclude_path = ['(^|/)tmp/', '(^|/)node_modules/', '(^|/)\.claude/worktrees/']
