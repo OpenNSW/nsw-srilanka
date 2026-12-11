@@ -153,7 +153,7 @@ func (s *Service) CreateAndStartConsignment(ctx context.Context, traderID string
 		CaseID:     consignment.ID,
 		TemplateID: templateID,
 		Vars:       initialVars,
-		Case:       &caseflow.CaseInfo{Attributes: caseAttributes(traderCompany)},
+		Case:       &caseflow.CaseInfo{Attributes: caseAttributes(traderCompany, consignment.Flow)},
 	}); err != nil {
 		return nil, fmt.Errorf("failed to start the export flow: %w", err)
 	}
@@ -576,13 +576,19 @@ func (s *Service) buildNodeDTOsFromTaskRecords(ctx context.Context, consignmentI
 // SharedCaseAttributes are the keys of a case's attributes that EXTERNAL_REVIEW sends to
 // the agencies it starts flows on (see caseflow.SharedAttributes). A key not listed here
 // never leaves TNSW, whatever writes it to cases.attributes.
-var SharedCaseAttributes = []string{"traderCompany"}
+var SharedCaseAttributes = []string{"traderCompany", "flow"}
 
 // caseAttributes are the attributes of the consignment's case (cases.attributes). Their
 // keys are in SharedCaseAttributes, so only values every agency may see go in: the trader
-// company's name, but not its id or data, nor the consignment's own name.
-func caseAttributes(trader *company.Record) map[string]any {
-	return map[string]any{"traderCompany": map[string]any{"name": trader.Name}}
+// company's name and the trade flow, but not the company's id or data, nor the
+// consignment's own name. flow is a copy of consignments.flow, which stays the source of
+// truth; it is here so a case list can show and filter it without reading consignments,
+// and so an agency, which has no consignments table, learns it too.
+func caseAttributes(trader *company.Record, flow Flow) map[string]any {
+	return map[string]any{
+		"traderCompany": map[string]any{"name": trader.Name},
+		"flow":          string(flow),
+	}
 }
 
 // companyRecordToMap converts a company.Record to a map[string]any via its JSON tags.
