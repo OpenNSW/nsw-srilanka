@@ -4,8 +4,6 @@
 import { ConsignmentDetailScreen } from '@/features/consignment/screens/ConsignmentDetailScreen.tsx'
 import { getCase } from './service'
 
-export { CaseListScreen } from './CaseListScreen'
-
 export function CaseDetailScreen() {
   return <ConsignmentDetailScreen fetcher={getCase} />
 }

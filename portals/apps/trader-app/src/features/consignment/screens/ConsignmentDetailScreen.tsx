@@ -7,7 +7,7 @@ import { ConsignmentTasks } from '@/features/consignment/components/WorkflowView
 import { AuxiliaryServices } from '@/features/consignment/components/AuxiliaryServices'
 import type { ConsignmentDetail } from '@/features/consignment/types.ts'
 import { useConsignment } from '@/features/consignment/hooks.ts'
-import { formatDateTime } from '@/features/consignment/utils.ts'
+import { formatDateTime } from '@/utils/date'
 import { ROUTES } from '@/constants'
 import { ConsignmentStateBadge } from '@/features/consignment/components/ConsignmentStateBadge'
 import { TradeFlowBadge } from '@/features/consignment/components/TradeFlowBadge'

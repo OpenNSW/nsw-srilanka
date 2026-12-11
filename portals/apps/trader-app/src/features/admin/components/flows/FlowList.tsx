@@ -1,7 +1,7 @@
 import { Text } from '@radix-ui/themes'
 import { StatusBadge, type StatusTone } from '@portals/ui'
 import type { ConsignmentFlow } from '@/features/admin/types'
-import { formatDateTime } from '@/features/consignment/utils'
+import { formatDateTime } from '@/utils/date'
 import { humanizeStatus } from '@/utils/formatStatus'
 
 const FLOW_STATUS_TONE: Record<ConsignmentFlow['status'], StatusTone> = {
