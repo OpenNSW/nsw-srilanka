@@ -29,4 +29,15 @@ describe('useAbilities', () => {
     expect(result.current.can('task.act')).toBe(true)
     expect(result.current.can('admin.intervene')).toBe(false)
   })
+
+  it('grants creating and updating companies only with company:adminwrite', () => {
+    auth.scope = 'openid consignment:adminread consignment:adminwrite'
+    const { result, rerender } = renderHook(() => useAbilities())
+    expect(result.current.can('admin.company')).toBe(false)
+
+    auth.scope = 'openid company:adminwrite'
+    rerender()
+    expect(result.current.can('admin.company')).toBe(true)
+    expect(result.current.can('admin.intervene')).toBe(false)
+  })
 })

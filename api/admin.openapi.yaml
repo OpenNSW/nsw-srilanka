@@ -7,7 +7,10 @@ info:
     workflow-engine state, with no ownership check. The workflow routes and
     the generic `GET /api/v1/admin/cases/{id}` are the same in TNSW and the
     agencies; only `GET /api/v1/admin/consignments/{id}` is TNSW-specific,
-    for the trader/CHA company names a case has no equivalent of.
+    for the trader/CHA company names a case has no equivalent of. TNSW also
+    serves `POST /api/v1/admin/companies` and
+    `PATCH /api/v1/admin/companies/{id}`, for an NSW admin to create and
+    update companies.
 
     All routes require a JWT bearer token (see `securitySchemes.BearerAuth`)
     carrying the scope named on each operation. Every error response uses the
@@ -60,6 +63,152 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No such consignment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/admin/companies:
+    post:
+      summary: "[Admin] Create a company"
+      description: |
+        Creates a company. `roles` default to none and `data` to `{}`. `id`,
+        `name` and `ouHandle` are trimmed of surrounding spaces.
+
+        Requires scope `company:adminwrite`.
+      operationId: adminCreateCompany
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompanyCreateRequest'
+      responses:
+        '201':
+          description: Created. The company as stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyRecord'
+        '400':
+          description: >-
+            An invalid request body (malformed JSON, an unknown field, or
+            anything after the JSON value); a missing or blank `id`, `name`
+            or `ouHandle`; an `id` that is not lowercase letters and digits
+            joined by single hyphens (such as `acme-pvt-ltd`); an `id` over
+            100, or a `name` or `ouHandle` over 255, characters; a blank role;
+            a field holding a NUL character or invalid UTF-8; or `data` that
+            is not a JSON object.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized. Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden. The bearer token lacks scope `company:adminwrite`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Another company already has this `id` or `ouHandle`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: Request body is larger than 1 MiB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/admin/companies/{id}:
+    patch:
+      summary: "[Admin] Update a company"
+      description: |
+        Changes only the fields the body gives; a field left out keeps its
+        value. `roles`, when given, replace the company's roles as a whole,
+        and `data` replaces its data. `name` and `ouHandle` are trimmed of
+        surrounding spaces. An empty body changes nothing and returns the
+        company as it is.
+
+        Requires scope `company:adminwrite`.
+      operationId: adminUpdateCompany
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The company's ID.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompanyUpdateRequest'
+      responses:
+        '200':
+          description: OK. The company as stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyRecord'
+        '400':
+          description: >-
+            An invalid request body (malformed JSON, an unknown field such as
+            `id`, or anything after the JSON value); a blank `name` or
+            `ouHandle`, or one over 255 characters; a blank role; a field
+            holding a NUL character or invalid UTF-8; or `data` that is not a
+            JSON object.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized. Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden. The bearer token lacks scope `company:adminwrite`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No company has this `{id}`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Another company already has this `ouHandle`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: Request body is larger than 1 MiB.
           content:
             application/json:
               schema:
@@ -1136,3 +1285,99 @@ components:
           type: string
           minLength: 1
           description: Why the admin is doing this. Required, and must not be blank.
+
+    CompanyCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - ouHandle
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          example: acme-pvt-ltd
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        ouHandle:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: >-
+            The handle of the company's organisational unit in the IdP. A
+            user's company is the one whose `ouHandle` matches the OU in
+            their token.
+        roles:
+          type: array
+          description: >-
+            The roles the company holds, such as `cha`. Each is trimmed and
+            duplicates are dropped; a blank role is refused.
+          items:
+            type: string
+        data:
+          type: object
+          additionalProperties: true
+          description: The company's other details. Defaults to `{}`.
+
+    CompanyUpdateRequest:
+      type: object
+      additionalProperties: false
+      description: Every field is optional; a field left out keeps its value.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        ouHandle:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The handle of the company's organisational unit in the IdP.
+        roles:
+          type: array
+          description: >-
+            Replaces the company's roles, such as `cha`. Each is trimmed and
+            duplicates are dropped; a blank role is refused. `[]` clears them.
+          items:
+            type: string
+        data:
+          type: object
+          additionalProperties: true
+          description: Replaces the company's other details as a whole.
+
+    CompanyRecord:
+      type: object
+      required:
+        - id
+        - name
+        - ouHandle
+        - roles
+        - data
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        ouHandle:
+          type: string
+        roles:
+          type: array
+          description: The roles the company holds. Empty when it holds none.
+          items:
+            type: string
+        data:
+          type: object
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time

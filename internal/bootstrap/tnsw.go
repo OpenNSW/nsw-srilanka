@@ -30,7 +30,7 @@ type tnswHandlers struct {
 }
 
 // mountTNSW registers TNSW's own routes: machine uploads, consignments and their admin views, the
-// trader portal's company lookups, and the payment, customs and port callbacks.
+// trader portal's company lookups, the admin's company writes, and the payment, customs and port callbacks.
 // The routes both modes serve are registered in Build.
 func mountTNSW(
 	mux *http.ServeMux,
@@ -54,6 +54,10 @@ func mountTNSW(
 	// lists the consignment's flows, which the shared admin routes (see Build) open by
 	// workflow ID.
 	mux.Handle("GET /api/v1/admin/consignments/{id}", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(h.consignment.HandleAdminGetConsignmentByID))))
+
+	// Creating and updating companies, for an NSW admin.
+	mux.Handle("POST /api/v1/admin/companies", withAuth(withScope(scopes.CompanyAdminWrite)(http.HandlerFunc(h.company.HandleCreateCompany))))
+	mux.Handle("PATCH /api/v1/admin/companies/{id}", withAuth(withScope(scopes.CompanyAdminWrite)(http.HandlerFunc(h.company.HandleUpdateCompany))))
 
 	// Payment webhook endpoints. Requires valid JWT issued from nsw-srilanka's IDP with the appropriate scope. The gatewayId path param is used to resolve the correct payment gateway configuration for the webhook.
 	// Authenticating the caller as the gateway itself is the gateway's own job:

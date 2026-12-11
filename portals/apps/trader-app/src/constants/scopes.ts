@@ -7,5 +7,6 @@ export const SCOPES = {
   TASK_WRITE: 'task:write',
   CONSIGNMENT_ADMIN_READ: 'consignment:adminread',
   CONSIGNMENT_ADMIN_WRITE: 'consignment:adminwrite',
+  COMPANY_ADMIN_WRITE: 'company:adminwrite',
   PROFILE_READ: 'profile:read',
 } as const
