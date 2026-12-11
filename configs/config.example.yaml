@@ -402,6 +402,9 @@ services:
 # org's defaults. The GovPay+ ids differ per environment, so these are
 # placeholders. Quote them: unquoted, 001 would be read as the number 1.
 payment:
+  # The refid issuer of the default payment reference format
+  # (<issuer>/payment_ref), used for fees without a format of their own.
+  referenceIssuer: TNSW
   methods:
     - id: govpay
       is_active: true

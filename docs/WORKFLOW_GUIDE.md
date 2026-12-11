@@ -575,7 +575,7 @@ The node maps the link into the input `source_input` names, and takes the key ou
 
 ### Payments (`PAYMENT`)
 
-Opens a checkout for a fee and waits in `PENDING_PAYMENT` until the gateway reports the payment settled. The payer pays against `reference_number`, generated from a format in the `refid` section of `configs/config.yaml`: the fee's own, named in `reference`, or `TNSW`/`payment_ref` otherwise.
+Opens a checkout for a fee and waits in `PENDING_PAYMENT` until the gateway reports the payment settled. The payer pays against `reference_number`, generated from a format in the `refid` section of `configs/config.yaml`: the fee's own, named in `reference`, or `<payment.referenceIssuer>`/`payment_ref` (default `TNSW`/`payment_ref`) otherwise.
 
 ```json
 {
