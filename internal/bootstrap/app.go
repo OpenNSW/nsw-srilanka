@@ -594,7 +594,8 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	mux.Handle(nswstorage.DownloadRoute, withAuth(withScope(scopes.StorageRead)(http.HandlerFunc(fileHandler.Download))))
 
 	// Mode-specific routes: TNSW's consignment, company, payment and webhook
-	// routes, or the agency's inject and case routes. The shared routes above serve both.
+	// routes, or the agency's inject and case routes, and its exchange rate routes when
+	// exchangeRates enables them. The shared routes above serve both.
 	if agencyMode {
 		if err := mountAgency(mux, sqlDB, artifacts, flowService, cfg.Flows.Clients, task.Store, globalCatalog, cfg.Server.MaxRequestBytes, withAuth, withScope); err != nil {
 			_ = stopParentRunner()
@@ -604,6 +605,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 			_ = database.Close(db)
 			return nil, err
 		}
+		mountExchangeRates(mux, sqlDB, cfg.ExchangeRates, auditor, cfg.Server.MaxRequestBytes, withAuth, withScope)
 	} else {
 		mountTNSW(mux, tnswHandlers{
 			consignment: consignmentRouter,
@@ -1111,6 +1113,13 @@ func initTask(
 	taskStore := gormstore.New(db)
 
 	if err := registerFlowPlugins(pluginsRegistry, db, companyService, refIDs, registryHTMLTemplates{artifacts: artifacts}, storageService, registryStaticData{artifacts: artifacts}, taskStore, remoteManager); err != nil {
+		return nil, nil, err
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get sql.DB: %w", err)
+	}
+	if err := registerExchangeRatePlugin(pluginsRegistry, sqlDB, cfg.ExchangeRates); err != nil {
 		return nil, nil, err
 	}
 
