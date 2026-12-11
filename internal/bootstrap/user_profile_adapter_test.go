@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	nswauthn "github.com/OpenNSW/core/platform/authn"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
+	"github.com/OpenNSW/core/platform/profile/user"
 )
 
 type stubUserService struct {

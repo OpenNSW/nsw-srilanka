@@ -19,7 +19,7 @@ import (
 
 	nswaudit "github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/caseflow"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
+	"github.com/OpenNSW/core/platform/profile/company"
 )
 
 var auxFlow = FlowOption{TemplateID: "aux_flow", Label: "Auxiliary flow"}

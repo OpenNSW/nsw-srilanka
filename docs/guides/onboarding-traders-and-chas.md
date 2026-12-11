@@ -46,7 +46,7 @@ flowchart LR
 
 - **Company membership comes from the OU.** Every portal token carries an `ouHandle` claim,
   the handle of the OU the user sits in. The backend looks up the company whose `ou_handle`
-  equals it ([`core/platform/tasks/authzgate`](https://github.com/OpenNSW/core/tree/main/platform/tasks/authzgate), `internal/profile/handler.go`). If no company has
+  equals it ([`core/platform/tasks/authzgate`](https://github.com/OpenNSW/core/tree/main/platform/tasks/authzgate), [`core/platform/profile`](https://github.com/OpenNSW/core/tree/main/platform/profile)). If no company has
   that handle, the user can sign in but owns nothing.
 - **What a user may do comes from the groups.** `Traders` grants the `Trader` role and
   `CHA` grants the `CHA` role (`idp/bootstrap/10-nsw-platform.yaml`; the groups are in

@@ -17,8 +17,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/OpenNSW/core/platform/profile/company"
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 )
 
 // Simple helper to load .env file if it exists (for local development/testing).
