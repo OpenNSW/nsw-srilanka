@@ -17,6 +17,7 @@ import (
 	"github.com/OpenNSW/core/artifact/loaders"
 	"github.com/OpenNSW/core/artifact/loaders/local"
 	"github.com/OpenNSW/core/artifact/testutil"
+	"github.com/OpenNSW/core/platform/payloadschema"
 
 	"github.com/OpenNSW/nsw-srilanka/cmd/server/config"
 )
@@ -98,6 +99,63 @@ func TestRegistryStaticData_Title(t *testing.T) {
 	ctx := artifact.WithManifestVersion(context.Background(), 1)
 	if title, _, err := s.Title(ctx, 2, "ports", "LKCMB"); err != nil || title != "PORT OF COLOMBO" {
 		t.Fatalf("with version 1 on the context: got %q, %v; want manifest 2's title", title, err)
+	}
+}
+
+// registryStaticData.Offers takes a row's const, from the static data the
+// field's params name, as the query's manifest version lists it.
+func TestRegistryStaticData_Offers(t *testing.T) {
+	set, err := artifact.LoadSet(context.Background(), testutil.MemLoader{
+		"ports_1.json": []byte(`{"data":[{"const":"LKCMB","title":"COLOMBO"}]}`),
+		"ports_2.json": []byte(`{"data":[{"const":"LKGAL","title":"GALLE"}]}`),
+		"notitle.json": []byte(`{"data":[{"const":"LKCMB"}]}`),
+		"manifest_v1.json": []byte(`{"artifacts":[
+			{"id":"ports","kind":"static_data","version":"1","path":"ports_1.json"},
+			{"id":"notitle","kind":"static_data","version":"1","path":"notitle.json"}]}`),
+		"manifest_v2.json": []byte(`{"artifacts":[
+			{"id":"ports","kind":"static_data","version":"2","path":"ports_2.json"}]}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := registryStaticData{artifacts: set}
+	ports := map[string]any{"id": "ports"}
+
+	for name, tc := range map[string]struct {
+		version int
+		value   string
+		want    bool
+	}{
+		"a row's const":                   {1, "LKCMB", true},
+		"a row's title":                   {1, "COLOMBO", false},
+		"the rows of the query's version": {2, "LKGAL", true},
+		"a row only another version has":  {2, "LKCMB", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := payloadschema.SearchQuery{ManifestVersion: tc.version, Params: ports, Value: tc.value}
+			if got, err := s.Offers(context.Background(), q); err != nil || got != tc.want {
+				t.Fatalf("got %v, %v; want %v, nil", got, err, tc.want)
+			}
+		})
+	}
+
+	for name, tc := range map[string]struct {
+		version int
+		params  map[string]any
+		wantErr error
+	}{
+		"an id the manifest doesn't list":  {2, map[string]any{"id": "notitle"}, artifact.ErrNotFound},
+		"a row without a title":            {1, map[string]any{"id": "notitle"}, artifact.ErrInvalid},
+		"an unpublished manifest version":  {3, ports, artifact.ErrUnknownManifestVersion},
+		"params that name no static data":  {1, nil, nil},
+		"a static data id that isn't text": {1, map[string]any{"id": 5}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := payloadschema.SearchQuery{ManifestVersion: tc.version, Params: tc.params, Value: "LKCMB"}
+			if _, err := s.Offers(context.Background(), q); err == nil || (tc.wantErr != nil && !errors.Is(err, tc.wantErr)) {
+				t.Fatalf("err = %v; want an error matching %v", err, tc.wantErr)
+			}
+		})
 	}
 }
 
