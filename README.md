@@ -7,6 +7,8 @@
 
 It depends on the open-source core engine published at [github.com/OpenNSW/core](https://github.com/OpenNSW/core) and wires Sri Lanka–specific service endpoints, payment gateways, and agency workflow configurations on top of it.
 
+The [technical reference](docs/reference/README.md) describes how TNSW is built, configured, deployed and operated, and the [guides](docs/guides/README.md) give step-by-step procedures.
+
 ---
 
 ## Repository Layout
@@ -28,7 +30,7 @@ nsw-srilanka/
 ├── portals/                                # Trader Portal frontend (React/Vite monorepo)
 ├── idp/                                    # Identity Provider (ThunderID) configuration and seed resources
 ├── deployments/helm/                       # Helm chart for deploying the stack
-├── docs/                                   # WORKFLOW_GUIDE.md and other developer docs
+├── docs/                                   # Technical reference, guides, WORKFLOW_GUIDE.md
 ├── configs/                                 # Runtime configs only (no workflow/form artifacts)
 │   ├── config.example.yaml                  # Template for config.yaml (server config — local/native dev)
 │   ├── config.docker.example.yaml           # Template for config.docker.yaml (server config — Docker Compose)
