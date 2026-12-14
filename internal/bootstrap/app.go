@@ -26,6 +26,7 @@ import (
 	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/caseparty"
 	"github.com/OpenNSW/core/platform/catalog"
+	platformmetrics "github.com/OpenNSW/core/platform/metrics"
 	"github.com/OpenNSW/core/platform/payloadschema"
 	nswpayment "github.com/OpenNSW/core/platform/payment"
 	"github.com/OpenNSW/core/platform/profile"
@@ -138,6 +139,9 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	}
 	exportLogs := tel.SlogHandler()
 	configureLogging(cfg, os.Stdout, exportLogs)
+	if err := tel.StartRuntimeMetrics(); err != nil {
+		return nil, fmt.Errorf("failed to start runtime metrics: %w", err)
+	}
 
 	slog.Info("configuration loaded successfully",
 		"db_host", cfg.Database.Postgres.Host,
@@ -176,6 +180,16 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		_ = database.Close(db)
 		return nil, fmt.Errorf("failed to get sql.DB: %w", err)
 	}
+	unregisterDBStats, err := tel.RegisterDBStats(sqlDB, "main")
+	if err != nil {
+		_ = database.Close(db)
+		return nil, fmt.Errorf("failed to register db pool metrics: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = unregisterDBStats()
+		}
+	}()
 
 	var auditLogger *slog.Logger
 	if h := auditExportHandler(cfg, exportLogs); h != nil {
@@ -244,7 +258,11 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 
 	// Outbound HTTP caller configurations. Set before storage, which in
 	// proxy mode reaches the service that owns the files through it.
-	remoteManager := remote.NewManager()
+	remoteManager, err := newRemoteManager(tel)
+	if err != nil {
+		_ = database.Close(db)
+		return nil, err
+	}
 	if err := remoteManager.SetServices(cfg.Services...); err != nil {
 		_ = database.Close(db)
 		return nil, fmt.Errorf("failed to configure remote services: %w", err)
@@ -278,7 +296,10 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// -------------------------------------------------------------------
 	// Stage 3: Temporal Orchestration Engine Client
 	// -------------------------------------------------------------------
-	temporalClient, err := temporal.NewClient(cfg.Temporal)
+	temporalClient, err := temporal.NewClient(
+		cfg.Temporal,
+		temporal.WithMetricsHandler(platformmetrics.NewTemporalMetricsHandler(tel.MeterProvider())),
+	)
 	if err != nil {
 		_ = database.Close(db)
 		return nil, fmt.Errorf("failed to create temporal client: %w", err)
@@ -652,6 +673,9 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		if err := authnManager.Close(); err != nil {
 			closeErrs = append(closeErrs, fmt.Errorf("failed to close authn manager: %w", err))
 		}
+		if err := unregisterDBStats(); err != nil {
+			closeErrs = append(closeErrs, fmt.Errorf("failed to unregister db pool metrics: %w", err))
+		}
 		if err := database.Close(db); err != nil {
 			closeErrs = append(closeErrs, fmt.Errorf("failed to close database: %w", err))
 		}
@@ -689,6 +713,26 @@ func wrapHTTPHandler(tel *telemetry.Provider, corsCfg *cors.Config, mux *http.Se
 		systemlog.Middleware(slog.Default())(cors.CORS(corsCfg)(telemetry.Routes(systemlog.CaptureRoute(mux)))),
 		telemetry.WithSkipTracesFunc(isHealthProbe),
 	)
+}
+
+func newRemoteManager(tel *telemetry.Provider) (*remote.Manager, error) {
+	mp := tel.MeterProvider()
+	var baseWrap func(http.RoundTripper) http.RoundTripper
+	if tel != nil {
+		baseWrap = tel.Transport
+	}
+	transportWrap, err := platformmetrics.NewRemoteTransportWrapper(mp, baseWrap)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build remote transport metrics wrapper: %w", err)
+	}
+	authErrObs, err := platformmetrics.NewRemoteAuthErrorObserver(mp)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build remote auth error observer: %w", err)
+	}
+	return remote.NewManager(
+		remote.WithManagerTransportWrapper(transportWrap),
+		remote.WithManagerAuthErrorObserver(authErrObs),
+	), nil
 }
 
 func isHealthProbe(r *http.Request) bool {
