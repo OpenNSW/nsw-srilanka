@@ -719,6 +719,7 @@ components:
         - id
         - workflowNodeTemplate
         - state
+        - depends_on
       properties:
         id:
           type: string
@@ -737,6 +738,11 @@ components:
           $ref: '#/components/schemas/WorkflowNodeTemplateResponseDTO'
         state:
           $ref: '#/components/schemas/WorkflowNodeState'
+        depends_on:
+          type: array
+          description: Always empty.
+          items:
+            type: string
 
     DetailDTO:
       type: object
@@ -746,7 +752,6 @@ components:
         - flow
         - state
         - traderId
-        - traderCompanyId
         - workflowNodes
         - startableFlows
       properties:
@@ -761,10 +766,7 @@ components:
           $ref: '#/components/schemas/State'
         traderId:
           type: string
-        traderCompanyId:
-          type: string
-        chaCompanyId:
-          type: string
+          description: Trader user who created the consignment.
         createdAt:
           type: string
           format: date-time
