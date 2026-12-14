@@ -1004,29 +1004,29 @@ func TestConfigValidate_Otel(t *testing.T) {
 
 	cfg.Otel.ServiceName = ""
 	err := cfg.Validate()
-	if err == nil || !containsString(err.Error(), "otel.serviceName") {
-		t.Errorf("expected otel.serviceName error, got: %v", err)
+	if err == nil || !containsString(err.Error(), "ServiceName") {
+		t.Errorf("expected ServiceName error, got: %v", err)
 	}
 
 	cfg.Otel.ServiceName = "tnsw-api"
 	cfg.Otel.Endpoint = "not-a-url"
 	err = cfg.Validate()
-	if err == nil || !containsString(err.Error(), "otel.endpoint") {
-		t.Errorf("expected otel.endpoint error, got: %v", err)
+	if err == nil || !containsString(err.Error(), "Endpoint") {
+		t.Errorf("expected Endpoint error, got: %v", err)
 	}
 }
 
 func TestConfigValidate_RejectsInvalidOtelEndpoint(t *testing.T) {
 	for _, endpoint := range []string{
-		"https://collector.example?token=secret",
-		"https://collector.example#fragment",
-		"https://collector.example/v1/metrics/extra",
+		"not-a-url",
+		"ftp://collector.example:4318",
+		":invalid",
 	} {
 		cfg := validConfig()
 		cfg.Otel.Endpoint = endpoint
 		cfg.Otel.ServiceName = "tnsw-api"
-		if err := cfg.Validate(); err == nil || !containsString(err.Error(), "otel.endpoint") {
-			t.Errorf("expected otel.endpoint validation error, got: %v", err)
+		if err := cfg.Validate(); err == nil || !containsString(err.Error(), "invalid otel configuration") {
+			t.Errorf("expected otel validation error for %q, got: %v", endpoint, err)
 		}
 	}
 }

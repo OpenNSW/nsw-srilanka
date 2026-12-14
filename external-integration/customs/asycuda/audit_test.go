@@ -14,13 +14,13 @@ import (
 
 	nswaudit "github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
-	"github.com/OpenNSW/core/trace"
 	"github.com/OpenNSW/nsw-srilanka/external-integration/customs/asycuda/cdn"
 	"github.com/OpenNSW/nsw-srilanka/external-integration/customs/asycuda/cusdec"
 	"github.com/OpenNSW/nsw-srilanka/external-integration/customs/asycuda/document"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 // The repositories lock their lookups: a delivery's record and its retry's
@@ -69,12 +69,27 @@ func (r *auditDispatchNoteRepo) GetByCDNRef(_ context.Context, ref cdn.DocumentR
 	return r.note, r.err
 }
 
-const auditRef = `{"year":"2026","office":"CBEX1","serial":"E","number":1047}`
+const (
+	auditRef          = `{"year":"2026","office":"CBEX1","serial":"E","number":1047}`
+	callbackTraceID   = "0102030405060708090a0b0c0d0e0f10"
+	redeliveryTraceID = "100f0e0d0c0b0a090807060504030201"
+)
+
+func contextWithTraceHex(ctx context.Context, hexID string) context.Context {
+	tid, err := oteltrace.TraceIDFromHex(hexID)
+	if err != nil {
+		panic(err)
+	}
+	return oteltrace.ContextWithSpanContext(ctx, oteltrace.NewSpanContext(oteltrace.SpanContextConfig{
+		TraceID: tid,
+		SpanID:  oteltrace.SpanID{1},
+	}))
+}
 
 func callbackAuditRequest(body string) *http.Request {
 	r := httptest.NewRequest(http.MethodPost, "/webhooks/slce", strings.NewReader(body))
 	ctx := authn.ContextWithPrincipal(r.Context(), &authn.Principal{Kind: authn.KindClient, ClientID: "customs-client"})
-	return r.WithContext(trace.ContextWithTraceID(ctx, "callback-trace"))
+	return r.WithContext(contextWithTraceHex(ctx, callbackTraceID))
 }
 
 // Every dispatched event audits one outcome, whether the service accepts it or fails.
@@ -126,7 +141,7 @@ func TestSLCEHandler_AuditOutcomes(t *testing.T) {
 				assert.Equal(t, wantStatus, r.Status)
 				assert.Equal(t, nswaudit.ActorService, r.ActorType)
 				assert.Equal(t, "customs-client", r.ActorID)
-				assert.Equal(t, "callback-trace", r.TraceID)
+				assert.Equal(t, callbackTraceID, r.TraceID)
 				assert.Equal(t, tc.event, r.Metadata["eventType"])
 				assert.Equal(t, "case-1", r.Metadata["caseId"])
 				assert.Equal(t, wantHTTP, r.Metadata["httpStatus"])
@@ -266,7 +281,7 @@ func TestSLCEHandler_AuditJoinedRetry(t *testing.T) {
 	}
 	h.callbacks = retries
 	redelivery := callbackAuditRequest(cancelledPayload)
-	redelivery = redelivery.WithContext(trace.ContextWithTraceID(redelivery.Context(), "redelivery-trace"))
+	redelivery = redelivery.WithContext(contextWithTraceHex(redelivery.Context(), redeliveryTraceID))
 
 	first, second := httptest.NewRecorder(), httptest.NewRecorder()
 	h.HandleWebhook(first, callbackAuditRequest(cancelledPayload))
@@ -281,12 +296,12 @@ func TestSLCEHandler_AuditJoinedRetry(t *testing.T) {
 		byTrace[r.TraceID] = append(byTrace[r.TraceID], r)
 	}
 	require.Len(t, byTrace, 2)
-	started := byTrace["callback-trace"]
+	started := byTrace[callbackTraceID]
 	require.Len(t, started, 2)
 	assert.Equal(t, true, started[0].Metadata["heldForRetry"])
 	assert.Equal(t, "applied", started[1].Metadata["retryOutcome"])
 
-	joined := byTrace["redelivery-trace"]
+	joined := byTrace[redeliveryTraceID]
 	require.Len(t, joined, 1)
 	assert.Equal(t, nswaudit.StatusSuccess, joined[0].Status)
 	assert.Equal(t, http.StatusAccepted, joined[0].Metadata["httpStatus"])
@@ -366,7 +381,7 @@ func TestSLCEHandler_AuditRetryOutcome(t *testing.T) {
 			assert.Equal(t, tc.wantStatus, outcome.Status)
 			assert.Equal(t, nswaudit.ActorService, outcome.ActorType)
 			assert.Equal(t, "customs-client", outcome.ActorID)
-			assert.Equal(t, "callback-trace", outcome.TraceID)
+			assert.Equal(t, callbackTraceID, outcome.TraceID)
 			assert.Equal(t, nswaudit.TargetDeclaration, outcome.TargetType)
 			assert.Equal(t, "declaration-1", outcome.TargetID)
 			assert.Equal(t, "case-1", outcome.Metadata["caseId"])

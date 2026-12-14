@@ -24,8 +24,8 @@ github.com/OpenNSW/core/pagination v0.1.0 h1:xLpgHAdgYxzJkXXBtQoTMxMxsjZZ9RNYvJO
 github.com/OpenNSW/core/pagination v0.1.0/go.mod h1:UdpPJO/wMu2mv1nCJ1G1X0WEvFso8hh9OpDz2meA/Ts=
 github.com/OpenNSW/core/payment v0.6.0 h1:z5/MA9qUUxToEgECDHO6BhkDMBI0w9G0vhtTY87a4w4=
 github.com/OpenNSW/core/payment v0.6.0/go.mod h1:7UWYN+iinloF6pNDM6D6e9/+1mEwaqYuxv8tw8m42zg=
-github.com/OpenNSW/core/platform v0.0.0-20261211073332-3a6e5ba3420a h1:jtWN5PzgC9MFoAo8YO7p8fWJq0E+TMnKvvqTxc5j2Bk=
-github.com/OpenNSW/core/platform v0.0.0-20261211073332-3a6e5ba3420a/go.mod h1:/xoxuOgvNhF34WoF5XxH7tOTddvql5omJdFg9fkjl9A=
+github.com/OpenNSW/core/platform v0.0.0-20261214053320-9f4422ece412 h1:sqbtsQxUfd7A5kbpdRuwbLO25SU+6rtw/aqYtLuJXJw=
+github.com/OpenNSW/core/platform v0.0.0-20261214053320-9f4422ece412/go.mod h1:ZM7/QQLk/JO+GqmMkqb7qTTiY1cXUwfhq2KXBpvBh4s=
 github.com/OpenNSW/core/refid v0.5.0 h1:dEOimyV5tHrlmF+9RFMwH/MwPd9aKT0AkDm3JUc07mo=
 github.com/OpenNSW/core/refid v0.5.0/go.mod h1:XAsH8UTKJU4Zu6d9WcqBUP21xqmi8afqxAOH9T2pph4=
 github.com/OpenNSW/core/remote v0.9.0 h1:vwmzRZTvYqDkHW4hDX641TD6nNvLjykpWe6v5Xe0coU=
@@ -40,10 +40,10 @@ github.com/OpenNSW/core/staticdata v0.0.0-20261119094345-8e4e7a003f80 h1:2wX3W0E
 github.com/OpenNSW/core/staticdata v0.0.0-20261119094345-8e4e7a003f80/go.mod h1:ZmaFYrwbkGVW+Sw9T24Id41quRDxxF1bRwYVZ2UI0C4=
 github.com/OpenNSW/core/storage v0.5.0 h1:dLFztXW8jKBnqt+4jUSCdFltW/GBCzNX4RPRl2vpCaU=
 github.com/OpenNSW/core/storage v0.5.0/go.mod h1:ZBWInmdTpu6E5Hgdu4r0UO0lq8r9CI4c59NtiT94wls=
+github.com/OpenNSW/core/telemetry v0.0.0-20261214053320-9f4422ece412 h1:i2cKmhHeKmFp7/JIwAhPTs6TxM75BjH5pYACaL2IotY=
+github.com/OpenNSW/core/telemetry v0.0.0-20261214053320-9f4422ece412/go.mod h1:q7/saR6Fi/uuXPfHtpPhaxod3IuaBcUJ8sxTZoW9qsY=
 github.com/OpenNSW/core/temporal v0.1.0 h1:/wFL05TyuZpnz0rOsg30eY3viXixMrfh+zDXA+DtvXA=
 github.com/OpenNSW/core/temporal v0.1.0/go.mod h1:ikXldXu6p4ugoxdNVqIa1iHxk7a9WYH6S+OZIttD8Ak=
-github.com/OpenNSW/core/trace v0.2.0 h1:C0ngf3m03oySzYvdpQNG+D+dsGs9+n5zWugoyMmWnlg=
-github.com/OpenNSW/core/trace v0.2.0/go.mod h1:b3qhByzXWqepa+5NOYpqIZILwv4OuhACLHCh/eRdWRo=
 github.com/OpenNSW/core/uiprojector v0.3.0 h1:TRp0+TCcq+9eGMU0KPf0a2idHVE/xjVoFgy5Nf/pqZM=
 github.com/OpenNSW/core/uiprojector v0.3.0/go.mod h1:wWmdAkD71gPcDwaPyH/9BY0IbbqWFXoR/UkgssSxwh0=
 github.com/aws/aws-sdk-go-v2 v1.48.2 h1:TDS0/5Z/UjdvmB0jg+8j6a80n5OCRyvrn3aOtZ6z0M4=
@@ -180,6 +180,8 @@ go.opentelemetry.io/contrib/bridges/otelslog v0.21.0 h1:/CdgE52i1OEPHhsGUqrggYNR
 go.opentelemetry.io/contrib/bridges/otelslog v0.21.0/go.mod h1:9pBdbVbuehIDzxN4accnzzxEUPT8Nq7grbZMo+J1VN4=
 go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 h1:LxwW/9ctSCv+QkE/cLR7M91ZIkXNMqJtEMi1vCw9U8s=
 go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0/go.mod h1:tOsftB4SslBwwErVEPaenU2RpThXWPIU8DoJHEC4dyw=
+go.opentelemetry.io/contrib/instrumentation/runtime v0.72.0 h1:rv8t3kKjyC2/9D99L1MZt4tJSZO4aYUmHus7L//iKKg=
+go.opentelemetry.io/contrib/instrumentation/runtime v0.72.0/go.mod h1:ZzG+JmzLLvKzx6tMeLrw2l7F8ik2GeRZJALoPBqnM0c=
 go.opentelemetry.io/otel v1.47.0 h1:j7ALJ/zgkS7Z6aeJW09p8VC9804bC+PpeTfCD4XPnOM=
 go.opentelemetry.io/otel v1.47.0/go.mod h1:8wS9O2qfXrYrzp6hIF/HOYJJf/wIhFPhR2xLuP+iXQU=
 go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp v0.23.0 h1:5WVp40k2fJHuc5BtNTgKk+EugKFT8Eg3lywFfCPI/nE=

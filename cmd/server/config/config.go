@@ -14,6 +14,7 @@ import (
 	"github.com/OpenNSW/core/payment"
 	"github.com/OpenNSW/core/refid"
 	"github.com/OpenNSW/core/remote"
+	"github.com/OpenNSW/core/telemetry"
 	"github.com/OpenNSW/core/temporal"
 
 	"github.com/OpenNSW/core/platform/authn"
@@ -22,7 +23,6 @@ import (
 	nswstorage "github.com/OpenNSW/core/platform/storage"
 	integrations "github.com/OpenNSW/nsw-srilanka/external-integration"
 	nswdatabase "github.com/OpenNSW/nsw-srilanka/internal/database"
-	"github.com/OpenNSW/nsw-srilanka/internal/telemetry"
 )
 
 // defaultConfigPath is where Load looks for config.yaml when CONFIG_PATH is
