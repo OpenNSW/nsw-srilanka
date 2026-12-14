@@ -755,6 +755,7 @@ paths:
         '400':
           description: >-
             Either the request couldn't be read, with only `error`: a query
+            that can't be decoded (such as `%zz`, or `;` as a separator), a query
             parameter other than `dryRun` and `force` (they are case-sensitive),
             a flag given twice or with a value other than `true` or `false`,
             JSON that doesn't parse, an unknown field, or a rate sent as a

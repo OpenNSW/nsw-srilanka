@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sort"
 	"time"
 
@@ -159,8 +160,14 @@ func (h *Handler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 // parseOptions reads the dryRun and force query flags, each false when absent, or describes
 // what is wrong with the query. A flag must be exactly true or false, once, and no other
 // parameter is allowed: a misspelt dryRun ignored as unknown would store the rates for real.
+//
+// The query is parsed with url.ParseQuery rather than r.URL.Query, which drops a pair it can't
+// decode without saying so: ?dryRun=%zz would otherwise be no flag at all.
 func parseOptions(r *http.Request) (Options, string) {
-	query := r.URL.Query()
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return Options{}, "the query can't be read: " + err.Error()
+	}
 	names := make([]string, 0, len(query))
 	for name := range query {
 		names = append(names, name)

@@ -233,6 +233,7 @@ func TestHandleUpdate_BadRequests(t *testing.T) {
 		{"bad force", "/api/v1/admin/exchange-rates?force=yes", thisWeekBody, http.StatusBadRequest},
 		{"misspelt dryRun", "/api/v1/admin/exchange-rates?dryrun=true", thisWeekBody, http.StatusBadRequest},
 		{"snake_case dryRun", "/api/v1/admin/exchange-rates?dry_run=true", thisWeekBody, http.StatusBadRequest},
+		{"undecodable dryRun", "/api/v1/admin/exchange-rates?dryRun=%zz", thisWeekBody, http.StatusBadRequest},
 		{"empty dryRun", "/api/v1/admin/exchange-rates?dryRun", thisWeekBody, http.StatusBadRequest},
 		{"blank dryRun", "/api/v1/admin/exchange-rates?dryRun=", thisWeekBody, http.StatusBadRequest},
 		{"dryRun twice", "/api/v1/admin/exchange-rates?dryRun=true&dryRun=false", thisWeekBody, http.StatusBadRequest},
@@ -310,6 +311,8 @@ func TestParseOptions_Refused(t *testing.T) {
 		{"force=True", "force must be true or false"},
 		{"dryRun=t", "dryRun must be true or false"},
 		{"force=true&force=true", "force must be given once"},
+		{"dryRun=%zz", `the query can't be read: invalid URL escape "%zz"`},
+		{"dryRun=true;force=true", "the query can't be read: invalid semicolon separator in query"},
 	}
 	for _, tt := range tests {
 		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/exchange-rates?"+tt.query, nil)
