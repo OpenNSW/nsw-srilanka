@@ -4,12 +4,12 @@ import (
 	"context"
 
 	nswauthn "github.com/OpenNSW/core/platform/authn"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
+	"github.com/OpenNSW/core/platform/profile/user"
 )
 
 // authUserProfileAdapter adapts user.Service to nswauthn.UserProfileService,
 // spreading the authenticated principal's identity fields across the named
-// parameters user.Service already takes. Keeps internal/profile/user free of
+// parameters user.Service already takes. Keeps OpenNSW/core/platform/profile/user free of
 // any dependency on the authentication layer's types.
 type authUserProfileAdapter struct {
 	svc user.Service

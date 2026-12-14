@@ -29,6 +29,9 @@ import (
 	platformmetrics "github.com/OpenNSW/core/platform/metrics"
 	"github.com/OpenNSW/core/platform/payloadschema"
 	nswpayment "github.com/OpenNSW/core/platform/payment"
+	"github.com/OpenNSW/core/platform/profile"
+	"github.com/OpenNSW/core/platform/profile/company"
+	"github.com/OpenNSW/core/platform/profile/user"
 	platformrenderer "github.com/OpenNSW/core/platform/renderer"
 	nswstorage "github.com/OpenNSW/core/platform/storage"
 	"github.com/OpenNSW/core/platform/storage/fileaccess"
@@ -52,8 +55,8 @@ import (
 	"github.com/OpenNSW/core/taskflow/renderer/zoneview"
 	"github.com/OpenNSW/core/taskflow/store"
 	gormstore "github.com/OpenNSW/core/taskflow/store/gorm"
+	"github.com/OpenNSW/core/telemetry"
 	"github.com/OpenNSW/core/temporal"
-	"github.com/OpenNSW/core/trace"
 	"github.com/OpenNSW/core/uiprojector"
 	workflow "github.com/OpenNSW/core/workflow"
 	"github.com/OpenNSW/nsw-srilanka/cmd/server/config"
@@ -65,14 +68,10 @@ import (
 	slpawebhook "github.com/OpenNSW/nsw-srilanka/external-integration/slpa/webhook"
 	"github.com/OpenNSW/nsw-srilanka/internal/consignment"
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 	taskplugins "github.com/OpenNSW/nsw-srilanka/internal/tasks/plugins"
 	taskrenderer "github.com/OpenNSW/nsw-srilanka/internal/tasks/renderer"
-	"github.com/OpenNSW/nsw-srilanka/internal/telemetry"
 	"github.com/OpenNSW/nsw-srilanka/internal/trade"
 	"github.com/OpenNSW/nsw-srilanka/internal/version"
 
@@ -194,7 +193,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	globalCatalog := &cfg.Catalog
 
 	paymentRepo := payment.NewRepository(db)
-	paymentRegistry, err := payment.NewRegistry(cfg.Payment, map[string]payment.Factory{
+	paymentRegistry, err := payment.NewRegistry(cfg.Payment.Config, map[string]payment.Factory{
 		govpay.MethodID: govpay.NewGovPayGateway,
 	})
 	if err != nil {
@@ -208,7 +207,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		_ = database.Close(db)
 		return nil, err
 	}
-	paymentService := payment.NewService(paymentRepo, paymentRegistry, nswpayment.NewRefGenerator(refIDs, paymentReferenceIssuer))
+	paymentService := payment.NewService(paymentRepo, paymentRegistry, nswpayment.NewRefGenerator(refIDs, cfg.Payment.EffectiveReferenceIssuer()))
 	// Built before payment and storage are handed to the task stack. Workers
 	// can emit events as soon as those services exist, so the auditor has to
 	// be attached here rather than after the task manager starts. Telemetry
@@ -241,7 +240,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	}()
 
 	chaService := cha.NewService(db)
-	companyService := company.NewService(db)
+	companyService := company.NewService(sqlDB)
 	userProfileService := user.NewService(sqlDB)
 
 	// Outbound HTTP caller configurations. Set before storage, which in
@@ -638,16 +637,18 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// Stage 8: Server Instantiation & Close Hook
 	// -------------------------------------------------------------------
 	// System log reads slog.Default (process stream, and OTLP when export
-	// is on from the early configureLogging). It sits inside trace so the
-	// line carries the trace id, and outside CORS so a preflight is logged
-	// too. CaptureRoute next to the mux records Pattern for Middleware:
-	// otelhttp copies the request before ServeMux sets it. Authentication
-	// attaches the principal on a child request; the log reads it back from
-	// authn.RequestCaller. 401/403 also emit a sparse category=security line.
+	// is on from the early configureLogging). It sits inside tel.Handler so
+	// the line carries the OTel span's trace id, and outside CORS so a
+	// preflight is logged too. telemetry.Routes and CaptureRoute sit next to
+	// the mux so both HTTP metrics and systemlog see r.Pattern even though
+	// middleware between tel.Handler and the mux copies the request.
+	// Authentication attaches the principal on a child request; the log reads
+	// it back from authn.RequestCaller. 401/403 also emit a sparse
+	// category=security line.
 	for _, name := range unwiredAudit {
 		slog.Warn(name + " audit is not wired: service has no WithAuditor")
 	}
-	handler := trace.TraceMiddleware(systemlog.Middleware(slog.Default())(cors.CORS(&cfg.CORS)(tel.Handler("tnsw-api", systemlog.CaptureRoute(mux)))))
+	handler := wrapHTTPHandler(tel, &cfg.CORS, mux)
 	server := newHTTPServer(cfg.Server, handler)
 
 	closeFn := func() error {
@@ -695,6 +696,18 @@ func logRequestLimit(cfg config.ServerConfig) {
 	}
 }
 
+func wrapHTTPHandler(tel *telemetry.Provider, corsCfg *cors.Config, mux *http.ServeMux) http.Handler {
+	return tel.Handler(
+		"tnsw-api",
+		systemlog.Middleware(slog.Default())(cors.CORS(corsCfg)(telemetry.Routes(systemlog.CaptureRoute(mux)))),
+		telemetry.WithSkipTracesFunc(isHealthProbe),
+	)
+}
+
+func isHealthProbe(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == "/health"
+}
+
 func newHTTPServer(cfg config.ServerConfig, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
@@ -705,11 +718,6 @@ func newHTTPServer(cfg config.ServerConfig, handler http.Handler) *http.Server {
 		IdleTimeout:       cfg.IdleTimeout,
 	}
 }
-
-// paymentReferenceIssuer is the issuer of the default payment reference format,
-// TNSW/payment_ref, which the refid section of the server config defines. A fee
-// without a reference format of its own is issued one in it.
-const paymentReferenceIssuer = "TNSW"
 
 // parentWorkflowQueue is the Temporal task queue the macro/parent workflow
 // runner polls.

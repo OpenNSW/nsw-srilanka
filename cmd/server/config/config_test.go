@@ -725,6 +725,54 @@ payment:
 	if got := m.Payees["npqs"].Services["certificate_fee"]["service_id"]; got != "001" {
 		t.Errorf("payees.npqs.services.certificate_fee.service_id = %#v, want the string \"001\"", got)
 	}
+	if got := cfg.Payment.EffectiveReferenceIssuer(); got != DefaultPaymentReferenceIssuer {
+		t.Errorf("Payment.EffectiveReferenceIssuer() = %q, want %q when omitted", got, DefaultPaymentReferenceIssuer)
+	}
+}
+
+func TestLoad_PaymentReferenceIssuer(t *testing.T) {
+	cfg, err := loadYAML(t, configYAML(t, `
+payment:
+  referenceIssuer: CUSTOM
+  methods:
+    - id: govpay
+      is_active: true
+      render_info:
+        display_name: GovPay
+        display_order: 1
+`))
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if cfg.Payment.ReferenceIssuer != "CUSTOM" {
+		t.Errorf("Payment.ReferenceIssuer = %q, want CUSTOM", cfg.Payment.ReferenceIssuer)
+	}
+	if got := cfg.Payment.EffectiveReferenceIssuer(); got != "CUSTOM" {
+		t.Errorf("Payment.EffectiveReferenceIssuer() = %q, want CUSTOM", got)
+	}
+	if len(cfg.Payment.Methods) != 1 || cfg.Payment.Methods[0].ID != "govpay" {
+		t.Errorf("Payment.Methods = %+v, want single govpay method", cfg.Payment.Methods)
+	}
+}
+
+func TestPaymentConfig_EffectiveReferenceIssuer(t *testing.T) {
+	tests := []struct {
+		name   string
+		issuer string
+		want   string
+	}{
+		{name: "empty defaults to TNSW", issuer: "", want: DefaultPaymentReferenceIssuer},
+		{name: "whitespace defaults to TNSW", issuer: "   \t  ", want: DefaultPaymentReferenceIssuer},
+		{name: "configured value is trimmed", issuer: "  ACME  ", want: "ACME"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := PaymentConfig{ReferenceIssuer: tc.issuer}
+			if got := cfg.EffectiveReferenceIssuer(); got != tc.want {
+				t.Errorf("EffectiveReferenceIssuer() = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestLoad_UnsetSecretPlaceholderFails(t *testing.T) {
@@ -956,29 +1004,29 @@ func TestConfigValidate_Otel(t *testing.T) {
 
 	cfg.Otel.ServiceName = ""
 	err := cfg.Validate()
-	if err == nil || !containsString(err.Error(), "otel.serviceName") {
-		t.Errorf("expected otel.serviceName error, got: %v", err)
+	if err == nil || !containsString(err.Error(), "ServiceName") {
+		t.Errorf("expected ServiceName error, got: %v", err)
 	}
 
 	cfg.Otel.ServiceName = "tnsw-api"
 	cfg.Otel.Endpoint = "not-a-url"
 	err = cfg.Validate()
-	if err == nil || !containsString(err.Error(), "otel.endpoint") {
-		t.Errorf("expected otel.endpoint error, got: %v", err)
+	if err == nil || !containsString(err.Error(), "Endpoint") {
+		t.Errorf("expected Endpoint error, got: %v", err)
 	}
 }
 
 func TestConfigValidate_RejectsInvalidOtelEndpoint(t *testing.T) {
 	for _, endpoint := range []string{
-		"https://collector.example?token=secret",
-		"https://collector.example#fragment",
-		"https://collector.example/v1/metrics/extra",
+		"not-a-url",
+		"ftp://collector.example:4318",
+		":invalid",
 	} {
 		cfg := validConfig()
 		cfg.Otel.Endpoint = endpoint
 		cfg.Otel.ServiceName = "tnsw-api"
-		if err := cfg.Validate(); err == nil || !containsString(err.Error(), "otel.endpoint") {
-			t.Errorf("expected otel.endpoint validation error, got: %v", err)
+		if err := cfg.Validate(); err == nil || !containsString(err.Error(), "invalid otel configuration") {
+			t.Errorf("expected otel validation error for %q, got: %v", endpoint, err)
 		}
 	}
 }

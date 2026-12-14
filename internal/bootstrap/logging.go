@@ -8,14 +8,14 @@ import (
 
 	"github.com/OpenNSW/core/httputil"
 	"github.com/OpenNSW/core/platform/systemlog"
-	"github.com/OpenNSW/core/trace"
-	"github.com/OpenNSW/core/trace/logging"
+	"github.com/OpenNSW/core/telemetry"
+	telemetrylogging "github.com/OpenNSW/core/telemetry/logging"
 	"github.com/OpenNSW/nsw-srilanka/cmd/server/config"
 )
 
 // ConfigureLogging installs the trace-aware slog handler as the process
-// default and wires httputil's correlation ID hook to trace.GetTraceID, so
-// the correlationId returned in error responses matches the traceId written
+// default and wires httputil's correlation ID hook to telemetry.TraceID, so
+// the correlationId returned in error responses matches the trace_id written
 // to server logs. Must be called before any request is served.
 //
 // Plain slog records are stamped category=system (see systemlog.StampCategory).
@@ -50,19 +50,18 @@ func configureLogging(cfg *config.Config, dest io.Writer, extras ...slog.Handler
 		Level:     cfg.Server.LogLevel,
 	}
 	handlers := []slog.Handler{
-		systemlog.StampCategory(logging.NewHandler(slog.NewTextHandler(dest, opts))),
+		systemlog.StampCategory(telemetrylogging.NewHandler(slog.NewTextHandler(dest, opts))),
 	}
 	for _, h := range extras {
 		if h != nil {
 			// otelslog reports every level as enabled. Without this filter,
 			// MultiHandler.Enabled is true for DEBUG even when logLevel is
 			// INFO, so those records are exported and debug-gated payload
-			// logging turns on. logging.NewHandler attaches traceId so an
-			// exported record can be found by the correlationId returned to
-			// the client. StampCategory tags plain lines as system.
+			// logging turns on. OTLP log records carry the OTel span context
+			// directly; StampCategory tags plain lines as system.
 			handlers = append(handlers, &levelFilter{
 				min:  cfg.Server.LogLevel,
-				next: systemlog.StampCategory(logging.NewHandler(h)),
+				next: systemlog.StampCategory(h),
 			})
 		}
 	}
@@ -73,16 +72,13 @@ func configureLogging(cfg *config.Config, dest io.Writer, extras ...slog.Handler
 		logHandler = slog.NewMultiHandler(handlers...)
 	}
 	slog.SetDefault(slog.New(logHandler))
-	httputil.CorrelationIDFunc = trace.GetTraceID
+	httputil.CorrelationIDFunc = telemetry.TraceID
 }
 
 // auditExportHandler returns the OTLP slog handler for audit. Audit is its
 // own channel and is not filtered by server.logLevel.
 func auditExportHandler(_ *config.Config, otlp slog.Handler) slog.Handler {
-	if otlp == nil {
-		return nil
-	}
-	return logging.NewHandler(otlp)
+	return otlp
 }
 
 // levelFilter drops records below min before they reach next. Enabled must
