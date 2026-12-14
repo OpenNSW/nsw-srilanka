@@ -1,0 +1,288 @@
+openapi: 3.0.3
+info:
+  title: NSW Sri Lanka / Agency Case API
+  description: |
+    OpenAPI 3.0 specification for an agency deployment's case views: listing
+    and reading the cases the caller's agency owns. Only agency mode mounts
+    these routes; a TNSW deployment serves its cases through the Consignment
+    API. Ops/admin views of any case are in the separate Admin API.
+
+    A caller owns a case when their organizational unit (OU) is recorded as a
+    party on it in a role their token holds, one of the roles in the
+    deployment's role catalog.
+
+    All routes require a JWT bearer token (see `securitySchemes.BearerAuth`)
+    carrying the scope named on each operation. Every error response uses the
+    shared `ErrorResponse` envelope (`{"error": "...", "correlationId": "..."}`).
+  version: 1.0.0
+
+security:
+  - BearerAuth: []
+
+paths:
+  /api/v1/cases:
+    get:
+      summary: List the cases the caller's agency owns
+      description: |
+        Lists the cases the caller's OU owns in a role their token holds,
+        newest first.
+
+        Requires scope `consignment:read` and a role from the deployment's
+        role catalog.
+      operationId: listCases
+      parameters:
+        - name: q
+          in: query
+          description: |
+            Matches the case ID or name, ignoring case. `%` and `_` match only
+            themselves.
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            $ref: '#/components/schemas/State'
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          description: Values above 100 are treated as 100.
+          schema:
+            type: integer
+            minimum: 1
+            default: 50
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListResult'
+        '400':
+          description: Invalid `state`, or invalid pagination parameters.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized. Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            The token lacks the scope, or the caller is not a user holding a
+            role from the role catalog (a machine client always gets 403).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/cases/{id}:
+    get:
+      summary: Get a case the caller's agency owns
+      description: |
+        Fetches the case and the tasks of every flow on it that the caller may
+        read: those whose task template's `read.roles` name a role the
+        caller's OU holds on the case. A case that exists but that the
+        caller's OU does not own is reported the same as one that does not
+        exist (404, not 403), so the response cannot be used to probe which
+        IDs exist.
+
+        Requires scope `consignment:read` and a role from the deployment's
+        role catalog.
+      operationId: getCase
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseDetail'
+        '401':
+          description: Unauthorized. Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: |
+            The token lacks the scope, or the caller is not a user holding a
+            role from the role catalog (a machine client always gets 403).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: |
+            No such case, or the caller's OU does not own it (indistinguishable
+            from "not found" by design).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - correlationId
+      properties:
+        error:
+          type: string
+          example: "case not found"
+        correlationId:
+          type: string
+          example: "1d67eb9ce46b7b08c6bcf1bdd91de5d5"
+
+    State:
+      type: string
+      enum: [IN_PROGRESS, FINISHED]
+
+    WorkflowNodeState:
+      type: string
+      enum: [IN_PROGRESS, QUEUED_EXTERNALLY, COMPLETED, FAILED, CANCELLED, ON_HOLD]
+      description: >-
+        `CANCELLED` is a task an admin closed by force-parking its node; it
+        cannot be submitted. `ON_HOLD` is a task whose workflow parked on one
+        of its steps for admin intervention.
+
+    CaseSummary:
+      type: object
+      description: The case shape returned in list responses.
+      required:
+        - id
+        - state
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          description: Omitted when the case has no name.
+        type:
+          type: string
+          description: |
+            The case's type, a value the deployment that created the case
+            chooses. Omitted when the case has none, which is always so for a
+            case an agency deployment creates when TNSW starts a flow on it.
+        state:
+          $ref: '#/components/schemas/State'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ListResult:
+      type: object
+      description: Pagination envelope returned by the list-cases endpoint.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaseSummary'
+        total:
+          type: integer
+          format: int64
+        offset:
+          type: integer
+        limit:
+          type: integer
+
+    WorkflowNodeTemplate:
+      type: object
+      required:
+        - name
+        - description
+        - type
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+
+    WorkflowNode:
+      type: object
+      required:
+        - id
+        - createdAt
+        - updatedAt
+        - workflowNodeTemplate
+        - state
+        - depends_on
+      properties:
+        id:
+          type: string
+          description: |
+            The task's ID, for `GET /api/v1/tasks/{id}`. It names one run of a
+            TASK node, not the node in the workflow definition: a loop revisit
+            of the same node is a new task with a new ID.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        workflowNodeTemplate:
+          $ref: '#/components/schemas/WorkflowNodeTemplate'
+        state:
+          $ref: '#/components/schemas/WorkflowNodeState'
+        depends_on:
+          type: array
+          description: Always empty.
+          items:
+            type: string
+
+    CaseDetail:
+      description: The case shape returned by the single-case endpoint.
+      allOf:
+        - $ref: '#/components/schemas/CaseSummary'
+        - type: object
+          required:
+            - workflowNodes
+          properties:
+            workflowNodes:
+              type: array
+              items:
+                $ref: '#/components/schemas/WorkflowNode'

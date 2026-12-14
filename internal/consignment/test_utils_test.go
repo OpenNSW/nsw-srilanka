@@ -108,12 +108,15 @@ func fetchConsignmentArgs(id string) []driver.Value {
 	return []driver.Value{partyRoleTrader, caseparty.TypeOU, partyRoleCHA, caseparty.TypeOU, id, 1}
 }
 
-// expectCreateConsignment expects createConsignment's transaction: the consignment
-// insert, its trader party and its case's creator.
-func expectCreateConsignment(sqlMock sqlmock.Sqlmock) {
+// createCaseQuery matches caseflow.CreateCase's insert: the case with its type and creator.
+const createCaseQuery = `INSERT INTO cases \(id, type, created_by, created_at, updated_at\)`
+
+// expectCreateConsignment expects createConsignment's transaction for an export
+// consignment of traderID: its case, its trader party and its consignments row.
+func expectCreateConsignment(sqlMock sqlmock.Sqlmock, traderID string) {
 	sqlMock.ExpectBegin()
-	sqlMock.ExpectExec(`(?i)INSERT INTO "consignments"`).WillReturnResult(sqlmock.NewResult(1, 1))
+	sqlMock.ExpectExec(createCaseQuery).WithArgs(sqlmock.AnyArg(), string(FlowExport), traderID).WillReturnResult(sqlmock.NewResult(0, 1))
 	sqlMock.ExpectExec(`INSERT INTO case_parties .* ON CONFLICT \(case_id, role\) DO UPDATE`).WillReturnResult(sqlmock.NewResult(1, 1))
-	sqlMock.ExpectExec(`UPDATE cases SET created_by = \$1 WHERE id = \$2`).WillReturnResult(sqlmock.NewResult(0, 1))
+	sqlMock.ExpectExec(`(?i)INSERT INTO "consignments"`).WillReturnResult(sqlmock.NewResult(1, 1))
 	sqlMock.ExpectCommit()
 }

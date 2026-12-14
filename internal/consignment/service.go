@@ -34,9 +34,8 @@ type TaskStore interface {
 	GetTasks(ctx context.Context, filter store.TaskFilter) ([]store.TaskRecord, error)
 }
 
-// CaseFlows creates a case and starts and lists its flows. *caseflow.Service satisfies it.
+// CaseFlows starts and lists a case's flows. *caseflow.Service satisfies it.
 type CaseFlows interface {
-	EnsureCase(ctx context.Context, caseID string) error
 	StartFlow(ctx context.Context, req caseflow.StartRequest) (*caseflow.Flow, error)
 	Flows(ctx context.Context, caseID string) ([]caseflow.Flow, error)
 }
@@ -132,15 +131,6 @@ func (s *Service) CreateAndStartConsignment(ctx context.Context, traderID string
 		Flow:            FlowExport,
 		TraderID:        traderID,
 		TraderCompanyID: traderCompany.ID,
-	}
-	// The case comes first: the consignment references it. caseflow creates it in its own
-	// statement, so a failed consignment insert leaves an empty case behind, which is
-	// harmless (a consignment is only ever listed through its consignments row).
-	// TODO(#653): once consignments move off GORM to database/sql, create the case and the
-	// consignment in one transaction (EnsureCase taking the *sql.Tx), so a failed insert
-	// leaves no empty case.
-	if err := s.flows.EnsureCase(ctx, consignment.ID); err != nil {
-		return nil, fmt.Errorf("failed to create case: %w", err)
 	}
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return createConsignment(ctx, tx, consignment, traderCompany.OUHandle)
@@ -328,15 +318,17 @@ func (s *Service) withCase(ctx context.Context) *gorm.DB {
 		Joins("LEFT JOIN company_records cha_company ON cha_company.ou_handle = cha_party.party_id")
 }
 
-// createConsignment inserts c, records its trader company's OU (traderOUHandle) as the
-// case's "trader" party and its trader user as the case's creator, on tx so they commit
-// together. The case row must already exist.
+// createConsignment creates c's case, with its flow as the case's type and its trader user
+// as the case's creator, records its trader company's OU (traderOUHandle) as the case's
+// "trader" party, and inserts its consignments row, all on tx so they commit together or
+// not at all.
 func createConsignment(ctx context.Context, tx *gorm.DB, c *Consignment, traderOUHandle string) error {
-	if err := tx.WithContext(ctx).Create(c).Error; err != nil {
-		return fmt.Errorf("failed to create consignment: %w", err)
+	// tx.Statement.ConnPool is the transaction's *sql.Tx.
+	conn := tx.Statement.ConnPool
+	if err := caseflow.CreateCase(ctx, conn, caseflow.NewCase{ID: c.ID, Type: string(c.Flow), CreatedBy: c.TraderID}); err != nil {
+		return fmt.Errorf("failed to create the consignment's case: %w", err)
 	}
-	// tx.Statement.ConnPool is the transaction's *sql.Tx, so the party commits with the consignment.
-	if err := caseparty.Assign(ctx, tx.Statement.ConnPool, caseparty.Party{
+	if err := caseparty.Assign(ctx, conn, caseparty.Party{
 		CaseID:     c.ID,
 		Role:       partyRoleTrader,
 		Type:       caseparty.TypeOU,
@@ -345,8 +337,10 @@ func createConsignment(ctx context.Context, tx *gorm.DB, c *Consignment, traderO
 	}); err != nil {
 		return fmt.Errorf("failed to record the consignment's trader: %w", err)
 	}
-	if err := tx.WithContext(ctx).Exec(`UPDATE cases SET created_by = ? WHERE id = ?`, c.TraderID, c.ID).Error; err != nil {
-		return fmt.Errorf("failed to record the consignment's creator: %w", err)
+	// TODO(#1412): remove with the consignments table. A deployment rolled back to a
+	// release that lists consignments from this table still lists this one.
+	if err := tx.WithContext(ctx).Create(c).Error; err != nil {
+		return fmt.Errorf("failed to create consignment: %w", err)
 	}
 	return nil
 }

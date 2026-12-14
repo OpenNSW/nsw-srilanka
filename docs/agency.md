@@ -92,8 +92,8 @@ APP_MODE: 'agency',
 In agency mode `/consignments` lists cases (`GET /api/v1/cases`), and
 `/consignments/:id` reuses `ConsignmentDetailScreen` with a `getCase` fetcher
 (`GET /api/v1/cases/{id}`): the tasks of every workflow in the case whose
-`read.roles` name a catalog role the officer holds, in the consignment's
-`workflowNodes` shape. Opening a task uses the normal
+`read.roles` name a catalog role the officer holds and their agency's OU holds on
+the case, in the consignment's `workflowNodes` shape. Opening a task uses the normal
 `/api/v1/tasks/{id}`, authorized by the task gate. The screens keep the
 `/consignments` paths because task cards and the task screen link there directly.
 
@@ -285,9 +285,15 @@ mapping, TNSW's reply is refused with `403`.
 ## Cases
 
 `cases` is the generic grouping of the workflows that work on one real-world matter.
-One case has many flows (`case_flows.case_id`). It carries the columns of
-`consignments` that are not trade-specific (`id`, `name`, `state`, `created_by`,
-`created_at`, `updated_at`); `flow` belongs in its own table joined on case id.
+One case has many flows (`case_flows.case_id`). Its columns are `id`, `name`, `type`,
+`state`, `attributes`, `created_by`, `created_at` and `updated_at`.
+
+`type` is the kind of case, a value the deployment that creates the case chooses; core
+stores, returns and filters on it without knowing its values. In TNSW it is a
+consignment's trade flow (`IMPORT` or `EXPORT`, checked by `consignment.Flow`). It is
+empty for a case an agency creates when TNSW starts a flow on it, and the case list and
+detail leave it out then. `created_by` is the user who created the case: in TNSW, the
+consignment's trader user.
 
 `case_parties` records who holds which logical role on a case, one party (an OU, by its
 handle, or a user) per role. The role is a catalog role name, so a new role needs no new
@@ -312,12 +318,18 @@ name, are never written. An agency merges the attributes a new flow
 starts with into its own case, by top-level key. A new key needs no migration and no
 agency change. Cases created before this have none, and keep showing their id.
 
+An agency's case list and detail (`GET /api/v1/cases`, `/cases/{id}`) come from
+[`core/platform/cases`](https://github.com/OpenNSW/core/tree/main/platform/cases); the contract is
+[`api/cases.openapi.yaml`](../api/cases.openapi.yaml).
+
 Both modes start and complete flows through [`core/platform/caseflow`](https://github.com/OpenNSW/core/tree/main/platform/caseflow) (`case_flows`): its
 completion callback marks the flow `COMPLETED`, and its case finished if it was the
 last. The case row is locked while deciding, so two flows completing at once cannot
-both leave it `IN_PROGRESS`. In TNSW a consignment is a case with the same id, and
-`consignments` holds only its trade data (`flow`); its trader and CHA are the case's
-parties.
+both leave it `IN_PROGRESS`. In TNSW a consignment is a case with the same id,
+created through caseflow with its flow as the case's `type` and its trader user as
+`created_by`, in the same transaction as its `trader` party; its trader and CHA are the
+case's parties. The `consignments` table repeats the flow, the trader and the two
+companies, and TNSW's consignment list and detail still read it; #1412 retires it.
 
 The workflow variable `consignmentId` keeps its name because the artifacts speak trade.
 It holds the case id.

@@ -1,7 +1,7 @@
 package bootstrap
 
 // Agency mode wiring. Build calls into this file when config.yaml sets mode: agency,
-// in place of TNSW's consignment stack. See core/platform/agency and docs/agency.md.
+// in place of TNSW's consignment stack. See core/platform/cases and docs/agency.md.
 
 import (
 	"database/sql"
@@ -9,8 +9,8 @@ import (
 	"net/http"
 
 	"github.com/OpenNSW/core/artifact"
-	"github.com/OpenNSW/core/platform/agency"
 	"github.com/OpenNSW/core/platform/caseflow"
+	"github.com/OpenNSW/core/platform/cases"
 	"github.com/OpenNSW/core/platform/catalog"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 )
@@ -37,7 +37,7 @@ func mountAgency(
 	artifacts *artifact.Set,
 	flows *caseflow.Service,
 	clientFlows caseflow.ClientFlows,
-	tasks agency.TaskLister,
+	tasks cases.TaskLister,
 	cat *catalog.Catalog,
 	maxRequestBytes int64,
 	withAuth func(http.Handler) http.Handler,
@@ -51,8 +51,8 @@ func mountAgency(
 
 	// ConsignmentRead is the read scope the portal's token already carries; the
 	// handler additionally requires the token role of any catalog role.
-	cases := agency.NewCaseHandler(agency.NewCaseRepository(db), tasks, artifacts, cat.Roles)
-	mux.Handle("GET /api/v1/cases", withAuth(withScope(scopes.ConsignmentRead)(http.HandlerFunc(cases.HandleListCases))))
-	mux.Handle("GET /api/v1/cases/{id}", withAuth(withScope(scopes.ConsignmentRead)(http.HandlerFunc(cases.HandleGetCase))))
+	caseViews := cases.NewCaseHandler(cases.NewService(cases.NewCaseRepository(db), tasks, artifacts), cat.Roles)
+	mux.Handle("GET /api/v1/cases", withAuth(withScope(scopes.ConsignmentRead)(http.HandlerFunc(caseViews.HandleListCases))))
+	mux.Handle("GET /api/v1/cases/{id}", withAuth(withScope(scopes.ConsignmentRead)(http.HandlerFunc(caseViews.HandleGetCase))))
 	return nil
 }
