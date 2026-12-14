@@ -198,6 +198,9 @@ func TestLoadFile_ExamplesLoad(t *testing.T) {
 			if got := cfg.Payment.Methods[0].Payees["npqs"].Defaults["subinst_id"]; got != "002" {
 				t.Errorf("payment.methods[0].payees.npqs.defaults.subinst_id = %#v, want the string \"002\"", got)
 			}
+			if got := cfg.Payment.ReferenceIssuer; got != DefaultPaymentReferenceIssuer {
+				t.Errorf("payment.referenceIssuer = %q, want %q", got, DefaultPaymentReferenceIssuer)
+			}
 		})
 	}
 }

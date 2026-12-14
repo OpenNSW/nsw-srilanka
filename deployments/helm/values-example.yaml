@@ -471,6 +471,9 @@ backend:
     # every payee's (org_id/service_id) fees under. Replace the GovPay+ ids
     # with the ones issued for this environment, quoted so they stay strings.
     payment:
+      # The refid issuer of the default payment reference format
+      # (<issuer>/payment_ref), used for fees without a format of their own.
+      referenceIssuer: TNSW
       methods:
         - id: govpay
           is_active: true
