@@ -118,12 +118,11 @@ func newRateLookup(stored []exchangerate.Rate, today, taskID string) *rateLookup
 		byCode[r.CurrencyCode] = r
 	}
 	return &rateLookup{
-		byCode:   byCode,
-		today:    today,
-		taskID:   taskID,
-		used:     make(map[string]map[string]any),
-		warnings: []any{},
-		results:  make(map[string]float64),
+		byCode:  byCode,
+		today:   today,
+		taskID:  taskID,
+		used:    make(map[string]map[string]any),
+		results: make(map[string]float64),
 	}
 }
 
@@ -145,12 +144,12 @@ func (l *rateLookup) find(code string) float64 {
 	}
 	r, ok := l.byCode[code]
 	if !ok {
-		l.warn(code, fmt.Sprintf("no exchange rate is stored for %s, so its statistical value is 0", code))
+		l.warn(code, fmt.Sprintf("No exchange rate is stored for %s, so its statistical value is 0", code))
 		return 0
 	}
 	from, to := r.EffectiveFrom.Format(time.DateOnly), r.EffectiveTo.Format(time.DateOnly)
 	if l.today > to {
-		l.warn(code, fmt.Sprintf("the %s rate is for %s to %s, a week that is over; it is used until a newer week is stored", code, from, to))
+		l.warn(code, fmt.Sprintf("The %s rate is for %s to %s, a week that is over; it is used until a newer week is stored", code, from, to))
 	}
 	l.used[code] = map[string]any{
 		"currencyCode":  code,
@@ -167,7 +166,9 @@ func (l *rateLookup) warn(code, msg string) {
 	l.warnings = append(l.warnings, msg)
 }
 
-// audit returns the rates used, by currency code, and the warnings.
+// audit returns the rates used, by currency code, and the warnings. It leaves warnings out
+// when there are none, so a workflow can map them with "?!" and drop the ones an earlier
+// run wrote.
 func (l *rateLookup) audit() map[string]any {
 	codes := make([]string, 0, len(l.used))
 	for code := range l.used {
@@ -178,5 +179,9 @@ func (l *rateLookup) audit() map[string]any {
 	for _, code := range codes {
 		rates = append(rates, l.used[code])
 	}
-	return map[string]any{"rates": rates, "warnings": l.warnings}
+	audit := map[string]any{"rates": rates}
+	if len(l.warnings) > 0 {
+		audit["warnings"] = l.warnings
+	}
+	return audit
 }

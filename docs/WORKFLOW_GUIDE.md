@@ -499,7 +499,7 @@ The node passes the draft in as `cusdec_draft` and takes it back out, `"input_ma
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `items[i].valuation.invoiceAmount.exchangeRate` | A number: the LKR value of one unit of the item's `currencyCode`. An item without a `currencyCode` gets none.              |
 | `exchangeRates.rates`                           | The rates used, one per currency: `currencyCode`, `rate` (exact, as text), `effectiveFrom`, `effectiveTo` and `sourceUrl`. |
-| `exchangeRates.warnings`                        | Why a currency got rate 0 or an out-of-date rate. Each is also logged as a warning.                                        |
+| `exchangeRates.warnings`                        | Why a currency got rate 0 or an out-of-date rate. Each is also logged as a warning. Left out when there are none.          |
 
 **Behaviour:**
 

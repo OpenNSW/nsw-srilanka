@@ -118,8 +118,7 @@ func TestCusdecExchangeRates_AddsEachItemsRate(t *testing.T) {
 			map[string]any{"currencyCode": "EUR", "rate": "321.1", "effectiveFrom": "2026-12-07", "effectiveTo": "2026-12-13", "sourceUrl": testRatesSource},
 			map[string]any{"currencyCode": "USD", "rate": "298.45", "effectiveFrom": "2026-12-07", "effectiveTo": "2026-12-13", "sourceUrl": testRatesSource},
 		},
-		"warnings": []any{},
-	}, draft["exchangeRates"])
+	}, draft["exchangeRates"], "no warnings, so no warnings key")
 	assert.Equal(t, 1, rates.calls, "the rates are listed once per task")
 }
 
@@ -132,8 +131,7 @@ func TestCusdecExchangeRates_LKRIsOne(t *testing.T) {
 	draft := outputDraft(t, ctx)
 	assert.Equal(t, float64(1), itemRate(t, draft, 0))
 	assert.Equal(t, map[string]any{
-		"rates":    []any{map[string]any{"currencyCode": "LKR", "rate": "1"}},
-		"warnings": []any{},
+		"rates": []any{map[string]any{"currencyCode": "LKR", "rate": "1"}},
 	}, draft["exchangeRates"])
 }
 
@@ -148,7 +146,7 @@ func TestCusdecExchangeRates_MissingCurrencyIsZero(t *testing.T) {
 	assert.Equal(t, float64(0), itemRate(t, draft, 1))
 	audit := draft["exchangeRates"].(map[string]any)
 	assert.Empty(t, audit["rates"])
-	assert.Equal(t, []any{"no exchange rate is stored for JPY, so its statistical value is 0"}, audit["warnings"],
+	assert.Equal(t, []any{"No exchange rate is stored for JPY, so its statistical value is 0"}, audit["warnings"],
 		"a currency is warned about once, however many items use it")
 }
 
@@ -168,11 +166,11 @@ func TestCusdecExchangeRates_StaleRateIsUsed(t *testing.T) {
 
 			draft := outputDraft(t, ctx)
 			assert.Equal(t, 298.45, itemRate(t, draft, 0))
-			warnings := draft["exchangeRates"].(map[string]any)["warnings"]
+			audit := draft["exchangeRates"].(map[string]any)
 			if tc.stale {
-				assert.Equal(t, []any{"the USD rate is for 2026-12-07 to 2026-12-13, a week that is over; it is used until a newer week is stored"}, warnings)
+				assert.Equal(t, []any{"The USD rate is for 2026-12-07 to 2026-12-13, a week that is over; it is used until a newer week is stored"}, audit["warnings"])
 			} else {
-				assert.Empty(t, warnings)
+				assert.NotContains(t, audit, "warnings")
 			}
 		})
 	}
@@ -202,7 +200,7 @@ func TestCusdecExchangeRates_SkipsItemsWithoutACurrency(t *testing.T) {
 
 	draft := outputDraft(t, ctx)
 	assert.NotContains(t, invoiceAmount(draft["items"].([]any)[0]), "exchangeRate")
-	assert.Equal(t, map[string]any{"rates": []any{}, "warnings": []any{}}, draft["exchangeRates"])
+	assert.Equal(t, map[string]any{"rates": []any{}}, draft["exchangeRates"])
 }
 
 // A draft whose items are not a list is passed on with only the (empty) audit added.
