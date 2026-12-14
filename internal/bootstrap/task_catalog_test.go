@@ -29,7 +29,7 @@ func TestClaimKeysMatchCatalog(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &cfg); err != nil {
 		t.Fatalf("decode config: %v", err)
 	}
-	cat := taskCatalog(&cfg.Catalog)
+	cat := taskauthz.Catalog{Roles: cfg.Catalog.Roles, Clients: cfg.Catalog.Clients}
 
 	in := taskauthz.Input{
 		Kind:  taskauthz.KindUser,

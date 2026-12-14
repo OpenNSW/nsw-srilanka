@@ -725,8 +725,8 @@ payment:
 	if got := m.Payees["npqs"].Services["certificate_fee"]["service_id"]; got != "001" {
 		t.Errorf("payees.npqs.services.certificate_fee.service_id = %#v, want the string \"001\"", got)
 	}
-	if got := cfg.Payment.EffectiveReferenceIssuer(); got != DefaultPaymentReferenceIssuer {
-		t.Errorf("Payment.EffectiveReferenceIssuer() = %q, want %q when omitted", got, DefaultPaymentReferenceIssuer)
+	if got := cfg.EffectivePaymentReferenceIssuer(); got != DefaultPaymentReferenceIssuer {
+		t.Errorf("EffectivePaymentReferenceIssuer() = %q, want %q when omitted", got, DefaultPaymentReferenceIssuer)
 	}
 }
 
@@ -747,15 +747,15 @@ payment:
 	if cfg.Payment.ReferenceIssuer != "CUSTOM" {
 		t.Errorf("Payment.ReferenceIssuer = %q, want CUSTOM", cfg.Payment.ReferenceIssuer)
 	}
-	if got := cfg.Payment.EffectiveReferenceIssuer(); got != "CUSTOM" {
-		t.Errorf("Payment.EffectiveReferenceIssuer() = %q, want CUSTOM", got)
+	if got := cfg.EffectivePaymentReferenceIssuer(); got != "CUSTOM" {
+		t.Errorf("EffectivePaymentReferenceIssuer() = %q, want CUSTOM", got)
 	}
 	if len(cfg.Payment.Methods) != 1 || cfg.Payment.Methods[0].ID != "govpay" {
 		t.Errorf("Payment.Methods = %+v, want single govpay method", cfg.Payment.Methods)
 	}
 }
 
-func TestPaymentConfig_EffectiveReferenceIssuer(t *testing.T) {
+func TestConfig_EffectivePaymentReferenceIssuer(t *testing.T) {
 	tests := []struct {
 		name   string
 		issuer string
@@ -767,9 +767,10 @@ func TestPaymentConfig_EffectiveReferenceIssuer(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := PaymentConfig{ReferenceIssuer: tc.issuer}
-			if got := cfg.EffectiveReferenceIssuer(); got != tc.want {
-				t.Errorf("EffectiveReferenceIssuer() = %q, want %q", got, tc.want)
+			cfg := &Config{}
+			cfg.Payment.ReferenceIssuer = tc.issuer
+			if got := cfg.EffectivePaymentReferenceIssuer(); got != tc.want {
+				t.Errorf("EffectivePaymentReferenceIssuer() = %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -1336,28 +1337,6 @@ func TestServices_SecretPlaceholders(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestIsDevEnvironment(t *testing.T) {
-	cases := []struct {
-		val  string
-		want bool
-	}{
-		{"development", true},
-		{"Development", true},
-		{" development ", true},
-		{"production", false},
-		{"", false},
-		{"staging", false},
-	}
-	for _, c := range cases {
-		t.Run(c.val, func(t *testing.T) {
-			t.Setenv("APP_ENV", c.val)
-			if got := isDevEnvironment(); got != c.want {
-				t.Fatalf("isDevEnvironment() with APP_ENV=%q = %v, want %v", c.val, got, c.want)
-			}
-		})
 	}
 }
 
