@@ -635,11 +635,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	for _, name := range unwiredAudit {
 		slog.Warn(name + " audit is not wired: service has no WithAuditor")
 	}
-	handler := tel.Handler(
-		"tnsw-api",
-		systemlog.Middleware(slog.Default())(cors.CORS(&cfg.CORS)(telemetry.Routes(systemlog.CaptureRoute(mux)))),
-		telemetry.WithSkipTracesFunc(isHealthProbe),
-	)
+	handler := wrapHTTPHandler(tel, &cfg.CORS, mux)
 	server := newHTTPServer(cfg.Server, handler)
 
 	closeFn := func() error {
@@ -685,6 +681,14 @@ func logRequestLimit(cfg config.ServerConfig) {
 		slog.Warn("server.maxRequestBytes is above the recommended limit; each task submission can take several times that much memory",
 			"maxRequestBytes", cfg.MaxRequestBytes, "recommended", config.RecommendedMaxRequestBytes)
 	}
+}
+
+func wrapHTTPHandler(tel *telemetry.Provider, corsCfg *cors.Config, mux *http.ServeMux) http.Handler {
+	return tel.Handler(
+		"tnsw-api",
+		systemlog.Middleware(slog.Default())(cors.CORS(corsCfg)(telemetry.Routes(systemlog.CaptureRoute(mux)))),
+		telemetry.WithSkipTracesFunc(isHealthProbe),
+	)
 }
 
 func isHealthProbe(r *http.Request) bool {

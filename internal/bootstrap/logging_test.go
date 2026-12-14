@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/OpenNSW/core/cors"
 	"github.com/OpenNSW/core/httputil"
 	nswaudit "github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/telemetry"
@@ -294,6 +295,63 @@ func TestIsHealthProbe(t *testing.T) {
 		req := httptest.NewRequest(tc.method, tc.path, nil)
 		if got := isHealthProbe(req); got != tc.want {
 			t.Errorf("isHealthProbe(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestWrapHTTPHandler_TracesAndLogsMatchedRoute(t *testing.T) {
+	restoreStartupGlobals(t)
+
+	tel, err := telemetry.Start(context.Background(), telemetry.Config{})
+	if err != nil {
+		t.Fatalf("telemetry.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = tel.Shutdown(context.Background()) })
+
+	var logOutput bytes.Buffer
+	configureLogging(&config.Config{Server: config.ServerConfig{LogLevel: slog.LevelInfo}}, &logOutput)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /api/v1/items/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	h := wrapHTTPHandler(tel, &cors.Config{}, mux)
+
+	// Health probe skips server span and systemlog.
+	healthRec := httptest.NewRecorder()
+	h.ServeHTTP(healthRec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if healthRec.Code != http.StatusOK {
+		t.Fatalf("health status = %d, want 200", healthRec.Code)
+	}
+	if got := healthRec.Header().Get(telemetry.TraceIDHeader); got != "" {
+		t.Fatalf("health %s = %q, want empty", telemetry.TraceIDHeader, got)
+	}
+	if logOutput.Len() != 0 {
+		t.Fatalf("health probe logged unexpectedly: %s", logOutput.String())
+	}
+
+	// API request gets trace span, X-Trace-ID header, and systemlog with trace_id and matched pattern.
+	apiRec := httptest.NewRecorder()
+	h.ServeHTTP(apiRec, httptest.NewRequest(http.MethodGet, "/api/v1/items/42", nil))
+	if apiRec.Code != http.StatusNoContent {
+		t.Fatalf("api status = %d, want 204", apiRec.Code)
+	}
+	traceID := apiRec.Header().Get(telemetry.TraceIDHeader)
+	if len(traceID) != 32 {
+		t.Fatalf("api %s = %q, want 32 hex chars", telemetry.TraceIDHeader, traceID)
+	}
+	logged := logOutput.String()
+	for _, want := range []string{
+		"category=system",
+		"trace_id=" + traceID,
+		`pattern="GET /api/v1/items/{id}"`,
+	} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("systemlog missing %s; got: %s", want, logged)
 		}
 	}
 }
