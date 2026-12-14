@@ -24,7 +24,6 @@ function makeConsignment(nodeIds: string[], state: ConsignmentState = 'IN_PROGRE
   return {
     id: 'c-1',
     flow: 'EXPORT',
-    traderId: 't-1',
     state,
     items: [],
     globalContext: {} as ConsignmentDetail['globalContext'],

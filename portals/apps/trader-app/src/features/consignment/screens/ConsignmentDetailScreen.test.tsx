@@ -22,7 +22,6 @@ function renderDetail(startableFlows: FlowOption[], canStartFlows = true) {
     name: 'Test consignment',
     state: 'FINISHED',
     flow: 'EXPORT',
-    traderId: 't-1',
     items: [],
     globalContext: {
       consigneeAddress: '',
