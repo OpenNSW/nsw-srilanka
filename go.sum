@@ -1,7 +1,7 @@
 github.com/DATA-DOG/go-sqlmock v1.5.2 h1:OcvFkGmslmlZibjAjaHm3L//6LiuBgolP7OputlJIzU=
 github.com/DATA-DOG/go-sqlmock v1.5.2/go.mod h1:88MAG/4G7SMwSE3CeA0ZKzrT5CiOU3OJ+JlNzwDqpNU=
-github.com/OpenNSW/core v0.0.0-20261214060936-ef0b7faa8443 h1:Nt16+nGpcrdyCE9E0Tmvck57QuUUSVdfznK2uw3agPA=
-github.com/OpenNSW/core v0.0.0-20261214060936-ef0b7faa8443/go.mod h1:t/VqTxoTE5A/WWsNWdVdiHqde6p25Jyxwwjm/JHnGjA=
+github.com/OpenNSW/core v0.0.0-20261214112802-22cfd4b0d906 h1:6nU9+Kk3Kyb3GbeUF41YhGCsXgWxdXIpZINYCAzuycc=
+github.com/OpenNSW/core v0.0.0-20261214112802-22cfd4b0d906/go.mod h1:t/VqTxoTE5A/WWsNWdVdiHqde6p25Jyxwwjm/JHnGjA=
 github.com/OpenNSW/core/authn v0.4.0 h1:kZNUGp49aAZ1ui19soMKF2qGVOc2os1PyS6UuRpT7UY=
 github.com/OpenNSW/core/authn v0.4.0/go.mod h1:9/yGWkx5t5u0+YBUH4FsaZO6wpq/5WK5tdyOD+yL2Ek=
 github.com/OpenNSW/core/authz v0.1.0 h1:qWM+NObLNEaG6GZ2ZnKYmtkwrtlAmEzIljfpiQw2vbo=
@@ -24,12 +24,12 @@ github.com/OpenNSW/core/pagination v0.1.0 h1:xLpgHAdgYxzJkXXBtQoTMxMxsjZZ9RNYvJO
 github.com/OpenNSW/core/pagination v0.1.0/go.mod h1:UdpPJO/wMu2mv1nCJ1G1X0WEvFso8hh9OpDz2meA/Ts=
 github.com/OpenNSW/core/payment v0.6.0 h1:z5/MA9qUUxToEgECDHO6BhkDMBI0w9G0vhtTY87a4w4=
 github.com/OpenNSW/core/payment v0.6.0/go.mod h1:7UWYN+iinloF6pNDM6D6e9/+1mEwaqYuxv8tw8m42zg=
-github.com/OpenNSW/core/platform v0.0.0-20261214084734-0707cbcc1cfe h1:sm13hjKer4l7zaoKJ+AsC7ce/F/RRXyreH4/9a83Edg=
-github.com/OpenNSW/core/platform v0.0.0-20261214084734-0707cbcc1cfe/go.mod h1:Ac9lHjZ985OrugRBS42fvomqQocjIZAaQ+SgTFy/i4E=
+github.com/OpenNSW/core/platform v0.0.0-20261214112802-22cfd4b0d906 h1:/yVn34tzSa2y5wct5ZOapEj5cVa1RxOH/9/gGMkyC0Y=
+github.com/OpenNSW/core/platform v0.0.0-20261214112802-22cfd4b0d906/go.mod h1:LxG0Iw7GrViQ1PNqMKLGoV4na7fkxCkgzWKQAIgtfMo=
 github.com/OpenNSW/core/refid v0.5.0 h1:dEOimyV5tHrlmF+9RFMwH/MwPd9aKT0AkDm3JUc07mo=
 github.com/OpenNSW/core/refid v0.5.0/go.mod h1:XAsH8UTKJU4Zu6d9WcqBUP21xqmi8afqxAOH9T2pph4=
-github.com/OpenNSW/core/remote v0.9.1-0.20261214082403-30e2e048d153 h1:B+LRFRCjJG2gd6oHFYhLx5Jtu30JfFwi4fBYL34//KE=
-github.com/OpenNSW/core/remote v0.9.1-0.20261214082403-30e2e048d153/go.mod h1:Xe/ZHyOPiqCFXaJhrhmve47fOqQKNr7ITbKT3JYyC+0=
+github.com/OpenNSW/core/remote v0.9.1-0.20261214112802-22cfd4b0d906 h1:5Y8phDfT8hV+TkLYXs8uDfHJTvph6n1R7o6YytpZT6o=
+github.com/OpenNSW/core/remote v0.9.1-0.20261214112802-22cfd4b0d906/go.mod h1:Xe/ZHyOPiqCFXaJhrhmve47fOqQKNr7ITbKT3JYyC+0=
 github.com/OpenNSW/core/replay v0.0.0-20261119070135-f8da807a00b9 h1:IDxR+EYbnNx4mrp25Dp5iAUNDQd/A9rMSowX8eQTzCA=
 github.com/OpenNSW/core/replay v0.0.0-20261119070135-f8da807a00b9/go.mod h1:pEi/sg1crSiveeeKqPvltJbeZ9IB30lkHduQs9a1R38=
 github.com/OpenNSW/core/secret v0.2.0 h1:7kxJYbVNJhN9X9/YyTUci4bv9oYKcm0nT/wBVrxBChQ=
@@ -42,8 +42,8 @@ github.com/OpenNSW/core/storage v0.5.0 h1:dLFztXW8jKBnqt+4jUSCdFltW/GBCzNX4RPRl2
 github.com/OpenNSW/core/storage v0.5.0/go.mod h1:ZBWInmdTpu6E5Hgdu4r0UO0lq8r9CI4c59NtiT94wls=
 github.com/OpenNSW/core/telemetry v0.0.0-20261214053320-9f4422ece412 h1:i2cKmhHeKmFp7/JIwAhPTs6TxM75BjH5pYACaL2IotY=
 github.com/OpenNSW/core/telemetry v0.0.0-20261214053320-9f4422ece412/go.mod h1:q7/saR6Fi/uuXPfHtpPhaxod3IuaBcUJ8sxTZoW9qsY=
-github.com/OpenNSW/core/temporal v0.1.1-0.20261214084418-1797681d0498 h1:OaALb5RW5gWr6ko8wZO56TVLTBSYUDZWKKUexcN6ejk=
-github.com/OpenNSW/core/temporal v0.1.1-0.20261214084418-1797681d0498/go.mod h1:Z2zv0NJU3jgoYMG6bLd8+EKKLpzmU+WAyJvKW9s9A8Y=
+github.com/OpenNSW/core/temporal v0.1.1-0.20261214112802-22cfd4b0d906 h1:IQs9bnhi5BC7wtuW7Jz3HeaAjHnRPXXcw14BlU74p1g=
+github.com/OpenNSW/core/temporal v0.1.1-0.20261214112802-22cfd4b0d906/go.mod h1:Z2zv0NJU3jgoYMG6bLd8+EKKLpzmU+WAyJvKW9s9A8Y=
 github.com/OpenNSW/core/uiprojector v0.3.0 h1:TRp0+TCcq+9eGMU0KPf0a2idHVE/xjVoFgy5Nf/pqZM=
 github.com/OpenNSW/core/uiprojector v0.3.0/go.mod h1:wWmdAkD71gPcDwaPyH/9BY0IbbqWFXoR/UkgssSxwh0=
 github.com/aws/aws-sdk-go-v2 v1.48.2 h1:TDS0/5Z/UjdvmB0jg+8j6a80n5OCRyvrn3aOtZ6z0M4=

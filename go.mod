@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
-	github.com/OpenNSW/core v0.0.0-20261214060936-ef0b7faa8443
+	github.com/OpenNSW/core v0.0.0-20261214112802-22cfd4b0d906
 	github.com/OpenNSW/core/authz v0.1.0
 	github.com/OpenNSW/core/configyaml v0.0.0-20260921095813-be9ef41509ea
 	github.com/OpenNSW/core/cors v0.1.0
@@ -14,16 +14,16 @@ require (
 	github.com/OpenNSW/core/notification v0.3.0
 	github.com/OpenNSW/core/pagination v0.1.0
 	github.com/OpenNSW/core/payment v0.6.0
-	github.com/OpenNSW/core/platform v0.0.0-20261214084734-0707cbcc1cfe
+	github.com/OpenNSW/core/platform v0.0.0-20261214112802-22cfd4b0d906
 	github.com/OpenNSW/core/refid v0.5.0
-	github.com/OpenNSW/core/remote v0.9.1-0.20261214082403-30e2e048d153
+	github.com/OpenNSW/core/remote v0.9.1-0.20261214112802-22cfd4b0d906
 	github.com/OpenNSW/core/replay v0.0.0-20261119070135-f8da807a00b9
 	github.com/OpenNSW/core/secret v0.2.0
 	github.com/OpenNSW/core/shared v0.4.0
 	github.com/OpenNSW/core/staticdata v0.0.0-20261119094345-8e4e7a003f80
 	github.com/OpenNSW/core/storage v0.5.0
 	github.com/OpenNSW/core/telemetry v0.0.0-20261214053320-9f4422ece412
-	github.com/OpenNSW/core/temporal v0.1.1-0.20261214084418-1797681d0498
+	github.com/OpenNSW/core/temporal v0.1.1-0.20261214112802-22cfd4b0d906
 	github.com/OpenNSW/core/uiprojector v0.3.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0
