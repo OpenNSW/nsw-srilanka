@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,55 +18,66 @@ import (
 	"github.com/OpenNSW/core/pagination"
 	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/caseparty"
+	"github.com/OpenNSW/core/platform/cases"
 	"github.com/OpenNSW/core/platform/profile/company"
 	"github.com/OpenNSW/core/platform/profile/user"
-	nswtasks "github.com/OpenNSW/core/platform/tasks"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
+	"github.com/OpenNSW/core/platform/workflowadmin"
 )
 
-// TaskStore is the narrow interface needed from taskv2 package to load task records.
-type TaskStore interface {
-	// GetTasks lists the tasks filter matches. The consignment detail passes only a CaseID,
-	// so every task of the case is listed whatever its read roles: the detail authorizes its
-	// caller on the consignment. A non-nil error means the tasks could not be read, not that
-	// there are none.
-	GetTasks(ctx context.Context, filter store.TaskFilter) ([]store.TaskRecord, error)
+// CaseReader reads the cases an owner owns, with the tasks on them the owner may read.
+// *cases.Service satisfies it.
+type CaseReader interface {
+	List(ctx context.Context, owner cases.Owner, filter cases.ListFilter, offset, limit int) ([]cases.Case, int64, error)
+	Get(ctx context.Context, owner cases.Owner, id string) (*cases.Detail, error)
 }
 
-// CaseFlows starts and lists a case's flows. *caseflow.Service satisfies it.
+// PartyReader reads who holds a role on a case. *caseparty.Repository satisfies it.
+type PartyReader interface {
+	HolderOf(ctx context.Context, caseID, role string) (*caseparty.Ref, error)
+}
+
+// AdminCaseReader reads any case for an admin, with no ownership check.
+// *workflowadmin.CaseService satisfies it.
+type AdminCaseReader interface {
+	GetCaseDetail(ctx context.Context, id string) (*workflowadmin.CaseDetail, error)
+}
+
+// CaseFlows starts a case's flows. *caseflow.Service satisfies it.
 type CaseFlows interface {
 	StartFlow(ctx context.Context, req caseflow.StartRequest) (*caseflow.Flow, error)
-	Flows(ctx context.Context, caseID string) ([]caseflow.Flow, error)
 }
 
 // Service handles consignment-related operations. A consignment is a case (see
-// core/platform/caseflow): its flows are started through flows, which also keeps the case's
-// state in step with them.
+// core/platform/cases) whose type is its flow, owned by its trader company's OU in the
+// "trader" role and, once one is chosen, its CHA company's OU in the "cha" role. Its flows
+// are started through flows, which also keeps the case's state in step with them.
 type Service struct {
 	db             *gorm.DB
 	artifacts      *artifact.Set
 	flows          CaseFlows
-	chaService     cha.Service
+	cases          CaseReader
+	parties        PartyReader
+	adminCases     AdminCaseReader
 	companyService company.Service
 	userService    user.Service
-	taskStore      TaskStore
 	roles          map[string]string // logical name ("trader"/"cha") -> IdP token role
 	// userFlows are the flows a trader or CHA may start on a consignment (flows.users).
 	userFlows caseflow.UserFlows
 }
 
-// NewService creates a new instance of Service. roles is the global catalog's Roles
-// map; it must define "trader" and "cha" (validated via validateRoles, the same
-// function NewRouter uses) so GetConsignmentByID can tie a caller's matched company
-// slot to the JWT role required for that slot. userFlows are the flows a trader or CHA may
-// start on a consignment (flows.users).
+// NewService creates a new instance of Service. db is the app's database, which creating
+// a consignment writes its case on. roles is the global catalog's Roles map; it
+// must define "trader" and "cha" (validated via validateRoles, the same function NewRouter
+// uses), whose token roles decide the roles a caller reads consignments in. userFlows are
+// the flows a trader or CHA may start on a consignment (flows.users).
 func NewService(
 	db *gorm.DB,
 	artifacts *artifact.Set,
-	chaService cha.Service,
+	caseReader CaseReader,
+	parties PartyReader,
+	adminCases AdminCaseReader,
 	companyService company.Service,
 	userService user.Service,
-	taskStore TaskStore,
 	roles map[string]string,
 	userFlows caseflow.UserFlows,
 ) (*Service, error) {
@@ -75,18 +85,19 @@ func NewService(
 		return nil, err
 	}
 	return &Service{
-		userFlows:      userFlows,
 		db:             db,
 		artifacts:      artifacts,
-		chaService:     chaService,
+		cases:          caseReader,
+		parties:        parties,
+		adminCases:     adminCases,
 		companyService: companyService,
 		userService:    userService,
-		taskStore:      taskStore,
 		roles:          roles,
+		userFlows:      userFlows,
 	}, nil
 }
 
-// RegisterCaseFlows registers what starts and lists the consignment's flows.
+// RegisterCaseFlows registers what starts the consignment's flows.
 func (s *Service) RegisterCaseFlows(flows CaseFlows) error {
 	if s.flows != nil {
 		return fmt.Errorf("case flows already registered for ConsignmentService")
@@ -98,8 +109,26 @@ func (s *Service) RegisterCaseFlows(flows CaseFlows) error {
 	return nil
 }
 
-// CreateAndStartConsignment creates an export consignment, with its cases row, and starts
-// its export flow.
+// Roles the consignment's companies hold on its case (case_parties).
+const (
+	partyRoleTrader = "trader"
+	partyRoleCHA    = "cha"
+)
+
+// ownerOf is who a caller reads consignments as: their OU, in each of "trader" and "cha"
+// whose token role they hold. A caller holding neither owns no consignment.
+func (s *Service) ownerOf(ouHandle string, tokenRoles []string) cases.Owner {
+	owner := cases.Owner{OUHandle: ouHandle}
+	for _, role := range []string{partyRoleCHA, partyRoleTrader} {
+		if slices.Contains(tokenRoles, s.roles[role]) {
+			owner.Roles = append(owner.Roles, role)
+		}
+	}
+	return owner
+}
+
+// CreateAndStartConsignment creates an export consignment, with its case, and starts its
+// export flow.
 func (s *Service) CreateAndStartConsignment(ctx context.Context, traderID string, templateID string) (*DetailDTO, error) {
 	traderUser, err := s.userService.GetUser(ctx, traderID)
 	if err != nil {
@@ -126,21 +155,22 @@ func (s *Service) CreateAndStartConsignment(ctx context.Context, traderID string
 		return nil, fmt.Errorf("no case flows registered for ConsignmentService")
 	}
 
-	consignment := &Consignment{
+	c := newConsignment{
 		ID:              uuid.NewString(),
 		Flow:            FlowExport,
 		TraderID:        traderID,
 		TraderCompanyID: traderCompany.ID,
+		TraderOUHandle:  traderCompany.OUHandle,
 	}
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return createConsignment(ctx, tx, consignment, traderCompany.OUHandle)
+		return createConsignment(ctx, tx, c)
 	}); err != nil {
 		return nil, err
 	}
 
 	// The start runs after the commit, so the flow is recorded against a case that exists.
 	if _, err := s.flows.StartFlow(ctx, caseflow.StartRequest{
-		CaseID:     consignment.ID,
+		CaseID:     c.ID,
 		TemplateID: templateID,
 		Vars:       initialVars,
 		Case:       &caseflow.CaseInfo{Attributes: caseAttributes(traderCompany)},
@@ -148,97 +178,128 @@ func (s *Service) CreateAndStartConsignment(ctx context.Context, traderID string
 		return nil, fmt.Errorf("failed to start the export flow: %w", err)
 	}
 
-	consignment, err = s.fetchConsignmentRecord(ctx, consignment.ID)
+	// Its creator reads it as its trader.
+	d, err := s.cases.Get(ctx, cases.Owner{OUHandle: c.TraderOUHandle, Roles: []string{partyRoleTrader}}, c.ID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to reload consignment: %w", err)
 	}
-
-	// Its creator is its trader.
-	owned := []string{partyRoleTrader}
-	responseDTO, err := s.buildConsignmentDetailDTO(ctx, consignment, s.userFlows.Startable(owned), owned)
-	if err != nil {
-		return nil, err
-	}
-	return responseDTO, nil
+	return s.detail(d), nil
 }
 
-// GetConsignmentByID retrieves a consignment by its ID from the database, scoped to the
-// caller's company AND the JWT role tied to whichever slot that company matched: a caller
-// whose company is the trader company must also hold the "trader" role, and a caller whose
-// company is the CHA company must also hold the "cha" role. Matching a company alone is not
-// enough (#272) — e.g. a Trader-only user whose company happens to be the CHA company on some
-// other consignment must not be granted access through that slot. If a company is both the
-// trader and CHA company on the same row, holding either role is sufficient. callerRoles may
-// be nil; slices.Contains on a nil slice reports false, so a caller with no roles is denied,
-// never panics. Otherwise ErrAccessDenied is returned before the workflow engine or task store
-// is touched, so an unauthorized caller triggers no work beyond the single row read.
-func (s *Service) GetConsignmentByID(ctx context.Context, consignmentID, callerCompanyID string, callerRoles []string) (*DetailDTO, error) {
-	consignment, err := s.fetchConsignmentRecord(ctx, consignmentID)
-	if err != nil {
-		return nil, err
-	}
-	owned, err := s.authorize(consignment, callerCompanyID, callerRoles)
-	if err != nil {
-		return nil, err
-	}
-	return s.buildConsignmentResponse(ctx, consignment, s.userFlows.Startable(owned), owned)
+// newConsignment is a consignment for createConsignment to write.
+type newConsignment struct {
+	ID              string
+	Flow            Flow
+	TraderID        string // the trader user, who creates it
+	TraderCompanyID string
+	TraderOUHandle  string // the trader company's OU
 }
 
-// authorize is GetConsignmentByID's access check (see there): the caller's company must be
-// the consignment's trader company with the "trader" role, or its CHA company with the "cha"
-// role. It returns the logical roles the caller owns the consignment in, or ErrAccessDenied
-// when there are none.
-func (s *Service) authorize(consignment *Consignment, callerCompanyID string, callerRoles []string) ([]string, error) {
-	// The empty-callerCompanyID guard documents the invariant the check relies on (a
-	// resolved company always has a non-null id) and ensures an empty caller id can never
-	// match an unassigned (empty) CHA company.
-	if callerCompanyID == "" {
-		return nil, ErrAccessDenied
+// createConsignment creates c's case, with its flow as the case's type and its trader user
+// as the case's creator, records its trader company's OU as the case's "trader" party, and
+// inserts its consignments row, all on tx so they commit together or not at all.
+func createConsignment(ctx context.Context, tx *gorm.DB, c newConsignment) error {
+	// tx.Statement.ConnPool is the transaction's *sql.Tx.
+	conn := tx.Statement.ConnPool
+	if err := caseflow.CreateCase(ctx, conn, caseflow.NewCase{ID: c.ID, Type: string(c.Flow), CreatedBy: c.TraderID}); err != nil {
+		return fmt.Errorf("failed to create the consignment's case: %w", err)
 	}
-	chaCompanyID := ""
-	if consignment.CHACompanyID != nil {
-		chaCompanyID = *consignment.CHACompanyID
+	if err := caseparty.Assign(ctx, conn, caseparty.Party{
+		CaseID:     c.ID,
+		Role:       partyRoleTrader,
+		Type:       caseparty.TypeOU,
+		ID:         c.TraderOUHandle,
+		AssignedBy: &c.TraderID,
+	}); err != nil {
+		return fmt.Errorf("failed to record the consignment's trader: %w", err)
 	}
-	var owned []string
-	if callerCompanyID == consignment.TraderCompanyID && slices.Contains(callerRoles, s.roles[partyRoleTrader]) {
-		owned = append(owned, partyRoleTrader)
+	// TODO(#1412): remove with the consignments table. A deployment rolled back to a
+	// release that lists consignments from this table still lists this one.
+	if _, err := conn.ExecContext(ctx, insertLegacyConsignment, c.ID, c.Flow, c.TraderID, c.TraderCompanyID); err != nil {
+		return fmt.Errorf("failed to create consignment: %w", err)
 	}
-	if callerCompanyID == chaCompanyID && slices.Contains(callerRoles, s.roles[partyRoleCHA]) {
-		owned = append(owned, partyRoleCHA)
+	return nil
+}
+
+// insertLegacyConsignment writes a consignment's consignments row.
+const insertLegacyConsignment = `
+	INSERT INTO consignments (id, flow, trader_id, trader_company_id, created_at, updated_at)
+	VALUES ($1, $2, $3, $4, now(), now())
+`
+
+// GetConsignmentByID returns the consignment if the caller's OU (ouHandle) owns it in a
+// role whose token role the caller holds (tokenRoles): as its trader with the trader role,
+// or as its CHA with the cha role. Holding the company alone is not enough (#272): a
+// Trader-only user whose company is the CHA on some consignment cannot read it through that
+// slot. A consignment the caller does not own is ErrConsignmentNotFound, as one that does
+// not exist, so a denied read cannot be used to probe which IDs exist.
+func (s *Service) GetConsignmentByID(ctx context.Context, consignmentID, ouHandle string, tokenRoles []string) (*DetailDTO, error) {
+	d, err := s.get(ctx, consignmentID, ouHandle, tokenRoles)
+	if err != nil {
+		return nil, err
 	}
-	if len(owned) == 0 {
-		return nil, ErrAccessDenied
+	return s.detail(d), nil
+}
+
+// get reads the consignment the caller owns, with the roles they own it in and its tasks for
+// those roles.
+func (s *Service) get(ctx context.Context, consignmentID, ouHandle string, tokenRoles []string) (*cases.Detail, error) {
+	d, err := s.cases.Get(ctx, s.ownerOf(ouHandle, tokenRoles), consignmentID)
+	if errors.Is(err, cases.ErrCaseNotFound) {
+		return nil, ErrConsignmentNotFound
 	}
-	return owned, nil
+	if err != nil {
+		return nil, fmt.Errorf("failed to retrieve consignment with ID %s: %w", consignmentID, err)
+	}
+	return d, nil
+}
+
+// detail builds the detail of d, which its reader owns in d.OwnedRoles: its tasks for those
+// roles, and the flows listed for them.
+func (s *Service) detail(d *cases.Detail) *DetailDTO {
+	return &DetailDTO{
+		ID:             d.ID,
+		Name:           deref(d.Name),
+		Flow:           Flow(deref(d.Type)),
+		State:          State(d.State),
+		CreatedAt:      d.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:      d.UpdatedAt.Format(time.RFC3339),
+		WorkflowNodes:  d.Nodes,
+		StartableFlows: flowOptions(s.userFlows.Startable(d.OwnedRoles)),
+	}
 }
 
 // StartConsignmentFlow starts one of the configured flows (flows.users) on a consignment for
 // a trader or CHA caller, under the same access check as GetConsignmentByID, and only a flow
-// listed for a role the caller owns the consignment in. The caller only
-// picks the flow: its variables are set here, from the consignment (consignmentId and the
-// trader company, as the export flow gets), never from the request, so a caller cannot pre-set
-// state the flow trusts. Anything the caller supplies is collected by the flow's own tasks. A
-// consignment that has FINISHED still takes new flows; starting one sets it back to
-// IN_PROGRESS.
+// listed for a role the caller owns the consignment in. The caller only picks the flow: its
+// variables are set here, from the consignment (consignmentId and its trader company, as the
+// export flow gets), never from the request, so a caller cannot pre-set state the flow
+// trusts. Anything the caller supplies is collected by the flow's own tasks. A consignment
+// that has FINISHED still takes new flows; starting one sets it back to IN_PROGRESS.
 func (s *Service) StartConsignmentFlow(
-	ctx context.Context, consignmentID, templateID string, callerCompanyID string, callerRoles []string,
+	ctx context.Context, consignmentID, templateID, ouHandle string, tokenRoles []string,
 ) (*FlowDTO, error) {
 	if s.flows == nil {
 		return nil, fmt.Errorf("no case flows registered for ConsignmentService")
 	}
-	consignment, err := s.fetchConsignmentRecord(ctx, consignmentID)
+	d, err := s.get(ctx, consignmentID, ouHandle, tokenRoles)
 	if err != nil {
 		return nil, err
 	}
-	owned, err := s.authorize(consignment, callerCompanyID, callerRoles)
-	if err != nil {
-		return nil, err
-	}
-	if _, ok := s.userFlows.Find(templateID, owned); !ok {
+	if _, ok := s.userFlows.Find(templateID, d.OwnedRoles); !ok {
 		return nil, fmt.Errorf("%w: %q", ErrFlowNotAllowed, templateID)
 	}
 
-	traderCompany, err := s.companyService.GetCompanyByID(ctx, consignment.TraderCompanyID)
+	// A CHA caller does not own the consignment as its trader, so the trader company comes
+	// from the case's trader party.
+	trader, err := s.parties.HolderOf(ctx, consignmentID, partyRoleTrader)
+	if err != nil {
+		return nil, fmt.Errorf("trader lookup failed: %w", err)
+	}
+	if trader == nil || trader.Type != caseparty.TypeOU {
+		return nil, fmt.Errorf("consignment %s has no trader company", consignmentID)
+	}
+	traderCompany, err := s.companyService.GetCompanyByOUHandle(ctx, trader.ID)
 	if err != nil {
 		return nil, fmt.Errorf("trader company lookup failed: %w", err)
 	}
@@ -255,316 +316,105 @@ func (s *Service) StartConsignmentFlow(
 	return &dto, nil
 }
 
-// GetConsignmentByIDForAdmin returns the same full consignment detail as GetConsignmentByID, plus
-// the consignment's flows, but performs no trader/CHA ownership check — callers must already be
-// gated to ConsignmentAdminRead by the router (see HandleAdminGetConsignmentByID).
+// GetConsignmentByIDForAdmin returns a consignment's detail with every task on it, the
+// trader user who created it, and its flows, but performs no trader/CHA ownership check —
+// callers must already be gated to ConsignmentAdminRead by the router (see
+// HandleAdminGetConsignmentByID).
 func (s *Service) GetConsignmentByIDForAdmin(ctx context.Context, consignmentID string) (*AdminDetailDTO, error) {
-	consignment, err := s.fetchConsignmentRecord(ctx, consignmentID)
+	d, err := s.adminCases.GetCaseDetail(ctx, consignmentID)
+	if errors.Is(err, workflowadmin.ErrCaseNotFound) {
+		return nil, ErrConsignmentNotFound
+	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to retrieve consignment with ID %s: %w", consignmentID, err)
 	}
-	// The admin view starts no flows, but lists every one a trader or CHA could.
-	detail, err := s.buildConsignmentResponse(ctx, consignment, s.userFlows.Startable([]string{partyRoleTrader, partyRoleCHA}), nil)
-	if err != nil {
-		return nil, err
-	}
-	flows, err := s.flowDTOs(ctx, consignmentID)
-	if err != nil {
-		return nil, err
-	}
-	return &AdminDetailDTO{DetailDTO: *detail, Flows: flows}, nil
-}
-
-// flowDTOs lists the consignment's flows, oldest first.
-func (s *Service) flowDTOs(ctx context.Context, consignmentID string) ([]FlowDTO, error) {
-	if s.flows == nil {
-		return nil, fmt.Errorf("no case flows registered for ConsignmentService")
-	}
-	flows, err := s.flows.Flows(ctx, consignmentID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list flows of consignment %s: %w", consignmentID, err)
-	}
-	dtos := make([]FlowDTO, 0, len(flows))
-	for _, f := range flows {
-		dtos = append(dtos, caseflow.ViewOf(ctx, s.artifacts, f))
-	}
-	return dtos, nil
-}
-
-// Roles the consignment's companies hold on its case (case_parties).
-const (
-	partyRoleTrader = "trader"
-	partyRoleCHA    = "cha"
-)
-
-// consignmentColumns selects a Consignment from withCase: Name, State and the trader user
-// from its cases row, and the trader and CHA companies from the companies of its parties.
-const consignmentColumns = "consignments.id, consignments.flow, consignments.created_at, consignments.updated_at, " +
-	"cases.name, cases.state, cases.created_by AS trader_id, " +
-	"trader_company.id AS trader_company_id, cha_company.id AS cha_company_id"
-
-// withCase joins consignments to their cases row, which holds Name, State and the trader
-// user, to the case's trader and CHA parties, and to the company each party's OU is.
-// Rows are read with Select(consignmentColumns); columns several tables have (id,
-// timestamps) are qualified in conditions.
-func (s *Service) withCase(ctx context.Context) *gorm.DB {
-	return s.db.WithContext(ctx).Model(&Consignment{}).
-		Joins("JOIN cases ON cases.id = consignments.id").
-		Joins("LEFT JOIN case_parties trader_party ON trader_party.case_id = consignments.id AND trader_party.role = ? AND trader_party.party_type = ?",
-			partyRoleTrader, caseparty.TypeOU).
-		Joins("LEFT JOIN company_records trader_company ON trader_company.ou_handle = trader_party.party_id").
-		Joins("LEFT JOIN case_parties cha_party ON cha_party.case_id = consignments.id AND cha_party.role = ? AND cha_party.party_type = ?",
-			partyRoleCHA, caseparty.TypeOU).
-		Joins("LEFT JOIN company_records cha_company ON cha_company.ou_handle = cha_party.party_id")
-}
-
-// createConsignment creates c's case, with its flow as the case's type and its trader user
-// as the case's creator, records its trader company's OU (traderOUHandle) as the case's
-// "trader" party, and inserts its consignments row, all on tx so they commit together or
-// not at all.
-func createConsignment(ctx context.Context, tx *gorm.DB, c *Consignment, traderOUHandle string) error {
-	// tx.Statement.ConnPool is the transaction's *sql.Tx.
-	conn := tx.Statement.ConnPool
-	if err := caseflow.CreateCase(ctx, conn, caseflow.NewCase{ID: c.ID, Type: string(c.Flow), CreatedBy: c.TraderID}); err != nil {
-		return fmt.Errorf("failed to create the consignment's case: %w", err)
-	}
-	if err := caseparty.Assign(ctx, conn, caseparty.Party{
-		CaseID:     c.ID,
-		Role:       partyRoleTrader,
-		Type:       caseparty.TypeOU,
-		ID:         traderOUHandle,
-		AssignedBy: &c.TraderID,
-	}); err != nil {
-		return fmt.Errorf("failed to record the consignment's trader: %w", err)
-	}
-	// TODO(#1412): remove with the consignments table. A deployment rolled back to a
-	// release that lists consignments from this table still lists this one.
-	if err := tx.WithContext(ctx).Create(c).Error; err != nil {
-		return fmt.Errorf("failed to create consignment: %w", err)
-	}
-	return nil
-}
-
-func (s *Service) fetchConsignmentRecord(ctx context.Context, consignmentID string) (*Consignment, error) {
-	var consignment Consignment
-	result := s.withCase(ctx).Select(consignmentColumns).First(&consignment, "consignments.id = ?", consignmentID)
-	if result.Error != nil {
-		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			return nil, ErrConsignmentNotFound
-		}
-		return nil, fmt.Errorf("failed to retrieve consignment with ID %s: %w", consignmentID, result.Error)
-	}
-	return &consignment, nil
-}
-
-// buildConsignmentResponse builds consignment's detail. startable are the flows the reader
-// may start on it (DetailDTO.StartableFlows).
-func (s *Service) buildConsignmentResponse(ctx context.Context, consignment *Consignment, startable []caseflow.UserFlow, readRoles []string) (*DetailDTO, error) {
-	responseDTO, err := s.buildConsignmentDetailDTO(ctx, consignment, startable, readRoles)
-	if err != nil {
-		return nil, fmt.Errorf("failed to build consignment response DTO: %w", err)
-	}
-
-	return responseDTO, nil
-}
-
-// ListConsignments returns consignments scoped to a company: those it is the trader on
-// (TraderCompanyID), those it is the CHA on (CHACompanyID), or either when both are set. At
-// least one of the two must be set.
-func (s *Service) ListConsignments(ctx context.Context, filter Filter) (*ListResult, error) {
-	var baseQuery *gorm.DB
-	switch {
-	case filter.TraderCompanyID != nil && filter.CHACompanyID != nil:
-		baseQuery = s.withCase(ctx).Where("(trader_company.id = ? OR cha_company.id = ?)", *filter.TraderCompanyID, *filter.CHACompanyID)
-	case filter.TraderCompanyID != nil:
-		baseQuery = s.withCase(ctx).Where("trader_company.id = ?", *filter.TraderCompanyID)
-	case filter.CHACompanyID != nil:
-		baseQuery = s.withCase(ctx).Where("cha_company.id = ?", *filter.CHACompanyID)
-	default:
-		return nil, fmt.Errorf("at least one of TraderCompanyID or CHACompanyID must be set in filter")
-	}
-	return s.listConsignmentsWithBaseQuery(ctx, baseQuery, filter)
-}
-
-// listConsignmentsWithBaseQuery runs the shared list logic (filters, count, pagination, DTOs).
-func (s *Service) listConsignmentsWithBaseQuery(ctx context.Context, baseQuery *gorm.DB, filter Filter) (*ListResult, error) {
-	// Apply pagination with defaults and limits
-	finalOffset, finalLimit := pagination.ResolvePaginationParams(filter.Offset, filter.Limit)
-
-	filteredQuery := func() *gorm.DB {
-		q := baseQuery
-		if filter.State != nil {
-			q = q.Where("cases.state = ?", *filter.State)
-		}
-		if filter.Flow != nil {
-			q = q.Where("flow = ?", *filter.Flow)
-		}
-		if filter.Query != nil && *filter.Query != "" {
-			escaped := strings.ReplaceAll(*filter.Query, "\\", "\\\\")
-			escaped = strings.ReplaceAll(escaped, "%", "\\%")
-			escaped = strings.ReplaceAll(escaped, "_", "\\_")
-			queryVal := "%" + strings.ToLower(escaped) + "%"
-			q = q.Where("LOWER(consignments.id) LIKE ? ESCAPE '\\' OR LOWER(cases.name) LIKE ? ESCAPE '\\'", queryVal, queryVal)
-		}
-		return q
-	}
-
-	var consignments []Consignment
-	if err := filteredQuery().
-		WithContext(ctx).
-		Select(consignmentColumns).
-		Offset(finalOffset).
-		Limit(finalLimit).
-		Order("consignments.created_at DESC").
-		Find(&consignments).Error; err != nil {
-		return nil, fmt.Errorf("failed to retrieve consignments: %w", err)
-	}
-
-	var totalCount int64
-	if len(consignments) < finalLimit && finalOffset == 0 {
-		totalCount = int64(len(consignments))
-	} else {
-		if err := filteredQuery().Count(&totalCount).Error; err != nil {
-			return nil, fmt.Errorf("failed to count filtered consignments: %w", err)
-		}
-	}
-
-	if len(consignments) == 0 {
-		result := pagination.NewPageResult([]SummaryDTO{}, totalCount, finalOffset, finalLimit)
-		return &result, nil
-	}
-
-	// Build Summary DTOs for all consignments
-	var consignmentDTOs []SummaryDTO
-	for i := range consignments {
-		c := consignments[i]
-
-		chaCompanyID := ""
-		if c.CHACompanyID != nil {
-			chaCompanyID = *c.CHACompanyID
-		}
-
-		name := ""
-		if c.Name != nil {
-			name = *c.Name
-		}
-
-		consignmentDTOs = append(consignmentDTOs, SummaryDTO{
-			ID:              c.ID,
-			Name:            name,
-			Flow:            c.Flow,
-			State:           c.State,
-			TraderID:        c.TraderID,
-			TraderCompanyID: c.TraderCompanyID,
-			ChaCompanyID:    chaCompanyID,
-			CallerRoles:     callerRolesOn(c.TraderCompanyID, chaCompanyID, filter),
-			CreatedAt:       c.CreatedAt.Format(time.RFC3339),
-			UpdatedAt:       c.UpdatedAt.Format(time.RFC3339),
+	nodes := make([]cases.WorkflowNode, 0, len(d.WorkflowNodes))
+	for _, n := range d.WorkflowNodes {
+		nodes = append(nodes, cases.WorkflowNode{
+			ID:        n.ID,
+			CreatedAt: n.CreatedAt,
+			UpdatedAt: n.UpdatedAt,
+			WorkflowNodeTemplate: cases.WorkflowNodeTemplate{
+				Name: n.WorkflowNodeTemplate.Name,
+				Type: n.WorkflowNodeTemplate.Type,
+			},
+			State:     nodeState(n.State),
+			DependsOn: []string{},
 		})
 	}
-
-	result := pagination.NewPageResult(consignmentDTOs, totalCount, finalOffset, finalLimit)
-	return &result, nil
-}
-
-// callerRolesOn reports the logical roles the caller acts in on a consignment with
-// these trader and CHA companies. The handler sets a company filter only for a role
-// the caller holds, so a filter matching the consignment's slot means the caller
-// acts in that role there.
-func callerRolesOn(traderCompanyID, chaCompanyID string, filter Filter) []string {
-	roles := []string{}
-	if filter.TraderCompanyID != nil && traderCompanyID == *filter.TraderCompanyID {
-		roles = append(roles, "trader")
+	flows := d.Flows
+	if flows == nil {
+		flows = []FlowDTO{}
 	}
-	if filter.CHACompanyID != nil && chaCompanyID == *filter.CHACompanyID {
-		roles = append(roles, "cha")
-	}
-	return roles
-}
-
-// buildConsignmentDetailDTO builds a DetailDTO from a Consignment. startable are the flows
-// the reader may start on it.
-func (s *Service) buildConsignmentDetailDTO(
-	ctx context.Context,
-	consignment *Consignment,
-	startable []caseflow.UserFlow,
-	readRoles []string,
-) (*DetailDTO, error) {
-	nodeResponseDTOs, err := s.buildNodeDTOsFromTaskRecords(ctx, consignment.ID, readRoles)
-	if err != nil {
-		return nil, err
-	}
-
-	chaCompanyID := ""
-	if consignment.CHACompanyID != nil {
-		chaCompanyID = *consignment.CHACompanyID
-	}
-
-	name := ""
-	if consignment.Name != nil {
-		name = *consignment.Name
-	}
-
-	return &DetailDTO{
-		ID:              consignment.ID,
-		Name:            name,
-		Flow:            consignment.Flow,
-		State:           consignment.State,
-		TraderID:        consignment.TraderID,
-		TraderCompanyID: consignment.TraderCompanyID,
-		ChaCompanyID:    chaCompanyID,
-		CreatedAt:       consignment.CreatedAt.Format(time.RFC3339),
-		UpdatedAt:       consignment.UpdatedAt.Format(time.RFC3339),
-		WorkflowNodes:   nodeResponseDTOs,
-		StartableFlows:  flowOptions(startable),
+	return &AdminDetailDTO{
+		DetailDTO: DetailDTO{
+			ID:            d.ID,
+			Name:          d.Name,
+			Flow:          Flow(d.Type),
+			State:         State(d.State),
+			CreatedAt:     d.CreatedAt,
+			UpdatedAt:     d.UpdatedAt,
+			WorkflowNodes: nodes,
+			// The admin view starts no flows, but lists every one a trader or CHA could.
+			StartableFlows: flowOptions(s.userFlows.Startable([]string{partyRoleTrader, partyRoleCHA})),
+		},
+		TraderID: d.CreatedBy,
+		Flows:    flows,
 	}, nil
 }
 
-// buildNodeDTOsFromTaskRecords lists non-system tasks for the case and read roles.
-// An empty role filter is reserved for the admin view.
-func (s *Service) buildNodeDTOsFromTaskRecords(ctx context.Context, consignmentID string, readRoles []string) ([]WorkflowNodeResponseDTO, error) {
-	if s.taskStore == nil {
-		return nil, fmt.Errorf("task store not initialized")
+// nodeState is the state a consignment's task shows in, as the trader and CHA detail shows
+// it (see cases.WorkflowNode): a task in none of the states listed is IN_PROGRESS, as the
+// trader (or CHA) still has work on it.
+func nodeState(state string) string {
+	switch state {
+	case "COMPLETED", "FAILED", "QUEUED_EXTERNALLY", store.StateCancelled, store.StateOnHold:
+		return state
 	}
-	tasks, err := s.taskStore.GetTasks(ctx, store.TaskFilter{CaseID: consignmentID, Roles: readRoles})
-	if err != nil {
-		return nil, fmt.Errorf("list tasks of consignment %s: %w", consignmentID, err)
-	}
+	return "IN_PROGRESS"
+}
 
-	dtos := make([]WorkflowNodeResponseDTO, 0, len(tasks))
-	for _, t := range tasks {
-		if t.TaskType == "SYSTEM" {
-			continue
-		}
-		var nodeState WorkflowNodeState
-		switch t.State {
-		case "COMPLETED":
-			nodeState = WorkflowNodeStateCompleted
-		case "FAILED":
-			nodeState = WorkflowNodeStateFailed
-		case "QUEUED_EXTERNALLY":
-			nodeState = WorkflowNodeStateQueuedExternally
-		case store.StateCancelled:
-			nodeState = WorkflowNodeStateCancelled
-		case store.StateOnHold:
-			nodeState = WorkflowNodeStateOnHold
-		default:
-			// PENDING_USER and any other active orchestrator state: the trader
-			// still has to act (including after an officer send-back).
-			nodeState = WorkflowNodeStateInProgress
-		}
-		dtos = append(dtos, WorkflowNodeResponseDTO{
-			ID:        t.TaskID,
-			CreatedAt: t.CreatedAt.Format(time.RFC3339),
-			UpdatedAt: t.UpdatedAt.Format(time.RFC3339),
-			WorkflowNodeTemplate: WorkflowNodeTemplateResponseDTO{
-				Name: nswtasks.Title(ctx, nswtasks.RenderConfigs(s.artifacts), t),
-				Type: t.TaskType,
-			},
-			State: nodeState,
+// ListConsignments returns a page of the consignments the caller's OU (ouHandle) owns in a
+// role whose token role the caller holds (tokenRoles): as trader with the trader role, as
+// CHA with the cha role, or either when they hold both. Colleagues at the same company see
+// each other's consignments, since their OU is the same.
+func (s *Service) ListConsignments(ctx context.Context, ouHandle string, tokenRoles []string, filter Filter) (*ListResult, error) {
+	offset, limit := pagination.ResolvePaginationParams(filter.Offset, filter.Limit)
+	var caseFilter cases.ListFilter
+	if filter.Query != nil {
+		caseFilter.Query = *filter.Query
+	}
+	if filter.State != nil {
+		caseFilter.State = string(*filter.State)
+	}
+	if filter.Flow != nil {
+		caseFilter.Type = string(*filter.Flow)
+	}
+	rows, total, err := s.cases.List(ctx, s.ownerOf(ouHandle, tokenRoles), caseFilter, offset, limit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to retrieve consignments: %w", err)
+	}
+	items := make([]SummaryDTO, 0, len(rows))
+	for _, c := range rows {
+		items = append(items, SummaryDTO{
+			ID:        c.ID,
+			Name:      deref(c.Name),
+			Flow:      Flow(deref(c.Type)),
+			State:     State(c.State),
+			CreatedAt: c.CreatedAt.Format(time.RFC3339),
+			UpdatedAt: c.UpdatedAt.Format(time.RFC3339),
 		})
 	}
-	return dtos, nil
+	result := pagination.NewPageResult(items, total, offset, limit)
+	return &result, nil
+}
+
+// deref is *p, or "" for nil.
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
 
 // SharedCaseAttributes are the keys of a case's attributes that EXTERNAL_REVIEW sends to

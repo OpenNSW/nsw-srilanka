@@ -141,7 +141,7 @@ paths:
         '403':
           description: |
             The caller does not hold the JWT role mapped to the requested
-            `?role=`, or has no resolvable company profile.
+            `?role=`.
           content:
             application/json:
               schema:
@@ -186,7 +186,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
-          description: The caller has no resolvable company profile.
+          description: The bearer token lacks scope `consignment:read`.
           content:
             application/json:
               schema:
@@ -255,8 +255,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: >-
-            The bearer token lacks scope `consignment:flow:write`, or the caller has
-            no resolvable company profile.
+            The bearer token lacks scope `consignment:flow:write`.
           content:
             application/json:
               schema:
@@ -335,8 +334,6 @@ components:
         - id
         - flow
         - state
-        - traderId
-        - traderCompanyId
       properties:
         id:
           type: string
@@ -347,15 +344,6 @@ components:
           $ref: '#/components/schemas/Flow'
         state:
           $ref: '#/components/schemas/State'
-        traderId:
-          type: string
-          description: Trader user who created the consignment.
-        traderCompanyId:
-          type: string
-          description: Company the trader belongs to.
-        chaCompanyId:
-          type: string
-          description: CHA company selected at Stage 1.
         createdAt:
           type: string
           format: date-time
@@ -400,6 +388,7 @@ components:
         - id
         - workflowNodeTemplate
         - state
+        - depends_on
       properties:
         id:
           type: string
@@ -417,6 +406,11 @@ components:
           $ref: '#/components/schemas/WorkflowNodeTemplateResponseDTO'
         state:
           $ref: '#/components/schemas/WorkflowNodeState'
+        depends_on:
+          type: array
+          description: Always empty.
+          items:
+            type: string
 
     DetailDTO:
       type: object
@@ -425,8 +419,6 @@ components:
         - id
         - flow
         - state
-        - traderId
-        - traderCompanyId
         - workflowNodes
         - startableFlows
       properties:
@@ -439,12 +431,6 @@ components:
           $ref: '#/components/schemas/Flow'
         state:
           $ref: '#/components/schemas/State'
-        traderId:
-          type: string
-        traderCompanyId:
-          type: string
-        chaCompanyId:
-          type: string
         createdAt:
           type: string
           format: date-time

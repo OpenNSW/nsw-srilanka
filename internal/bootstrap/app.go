@@ -25,6 +25,7 @@ import (
 	nswauthn "github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/caseparty"
+	"github.com/OpenNSW/core/platform/cases"
 	"github.com/OpenNSW/core/platform/catalog"
 	platformmetrics "github.com/OpenNSW/core/platform/metrics"
 	"github.com/OpenNSW/core/platform/payloadschema"
@@ -68,7 +69,6 @@ import (
 	slpawebhook "github.com/OpenNSW/nsw-srilanka/external-integration/slpa/webhook"
 	"github.com/OpenNSW/nsw-srilanka/internal/consignment"
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 	taskplugins "github.com/OpenNSW/nsw-srilanka/internal/tasks/plugins"
 	taskrenderer "github.com/OpenNSW/nsw-srilanka/internal/tasks/renderer"
@@ -239,7 +239,6 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		}
 	}()
 
-	chaService := cha.NewService(db)
 	companyService := company.NewService(sqlDB)
 	userProfileService := user.NewService(sqlDB)
 
@@ -362,14 +361,24 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		consignmentRouter  *consignment.Router
 	)
 	if !agencyMode {
-		consignmentService, err = consignment.NewService(db, artifacts, chaService, companyService, userProfileService, task.Store, globalCatalog.Roles, cfg.Flows.Users)
+		consignmentService, err = consignment.NewService(
+			db,
+			artifacts,
+			cases.NewService(cases.NewCaseRepository(sqlDB), task.Store, artifacts),
+			caseparty.NewRepository(sqlDB),
+			workflowadmin.NewCaseService(sqlDB, task.Store, flowService, artifacts),
+			companyService,
+			userProfileService,
+			globalCatalog.Roles,
+			cfg.Flows.Users,
+		)
 		if err != nil {
 			_ = stopTask()
 			temporalClient.Close()
 			_ = database.Close(db)
 			return nil, fmt.Errorf("failed to build consignment service: %w", err)
 		}
-		consignmentRouter, err = consignment.NewRouter(consignmentService, chaService, companyService, auditor, globalCatalog.Roles, canStartConsignmentFlows)
+		consignmentRouter, err = consignment.NewRouter(consignmentService, auditor, globalCatalog.Roles, canStartConsignmentFlows)
 		if err != nil {
 			_ = stopTask()
 			temporalClient.Close()

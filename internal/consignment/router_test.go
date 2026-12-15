@@ -7,59 +7,27 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
-	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/OpenNSW/core/taskflow/store"
-	gormstore "github.com/OpenNSW/core/taskflow/store/gorm"
-
 	nswaudit "github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
-	"github.com/OpenNSW/core/platform/caseparty"
-	"github.com/OpenNSW/core/platform/profile/company"
-	"github.com/OpenNSW/core/platform/profile/user"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
+	"github.com/OpenNSW/core/platform/cases"
+	"github.com/OpenNSW/core/platform/workflowadmin"
 )
 
-// testCatalogRoles satisfies validateRoles; tests unrelated to that check use it
-// so NewRouter (and, from #272, NewService) always succeeds.
-var testCatalogRoles = map[string]string{"trader": "Trader", "cha": "CHA"}
-
-// mustNewRouter builds a Router with testCatalogRoles, failing the test
-// immediately if construction errors.
-func mustNewRouter(t *testing.T, cs *Service, chaService cha.Service, companyService company.Service, auditor nswaudit.Auditor) *Router {
+// mustNewRouter builds a Router with testCatalogRoles whose callers may start flows,
+// failing the test immediately if construction errors.
+func mustNewRouter(t *testing.T, cs *Service, auditor nswaudit.Auditor) *Router {
 	t.Helper()
-	r, err := NewRouter(cs, chaService, companyService, auditor, testCatalogRoles, func(context.Context) bool { return true })
-	if err != nil {
-		t.Fatalf("NewRouter: %v", err)
-	}
+	r, err := NewRouter(cs, auditor, testCatalogRoles, func(context.Context) bool { return true })
+	require.NoError(t, err)
 	return r
 }
 
-func withAuthContext(ctx context.Context, userID string) context.Context {
-	return authn.ContextWithPrincipal(ctx, &authn.Principal{
-		Kind:   authn.KindUser,
-		UserID: userID,
-		Email:  userID + "@example.com",
-	})
-}
-
-func withAuthContextOU(ctx context.Context, userID, ouHandle string) context.Context {
-	return authn.ContextWithPrincipal(ctx, &authn.Principal{
-		Kind:     authn.KindUser,
-		UserID:   userID,
-		Email:    userID + "@example.com",
-		OUHandle: ouHandle,
-	})
-}
-
-// withAuthContextRoles is withAuthContextOU plus the caller's JWT roles, for
-// tests exercising role-entitlement checks.
+// withAuthContextRoles is a user principal at ouHandle holding the JWT roles roles.
 func withAuthContextRoles(ctx context.Context, userID, ouHandle string, roles ...string) context.Context {
 	return authn.ContextWithPrincipal(ctx, &authn.Principal{
 		Kind:     authn.KindUser,
@@ -70,476 +38,26 @@ func withAuthContextRoles(ctx context.Context, userID, ouHandle string, roles ..
 	})
 }
 
-func TestConsignmentRouter_HandleGetConsignmentByID(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	mockTaskStore := new(MockTaskStore)
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, mockTaskStore)
-	client, capture := nswaudit.NewWithCapture()
-	r := mustNewRouter(t, svc, nil, mockCompany, client)
-
-	consignmentID := uuid.NewString()
-	companyID := "company-trader"
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").Return(&company.Record{ID: companyID, OUHandle: "trader-ou"}, nil)
-
-	// A single consignment read: GetConsignmentByID enforces ownership on the row it reads.
-	// The caller's company matches trader_company_id, so the DTO is built.
-	sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments"`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "state", "trader_company_id"}).AddRow(consignmentID, "IN_PROGRESS", companyID))
-
-	mockTaskStore.On("GetTasks", mock.Anything, store.TaskFilter{CaseID: consignmentID, Roles: []string{partyRoleTrader}}).Return(([]store.TaskRecord)(nil))
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments/"+consignmentID, nil)
-	req.SetPathValue("id", consignmentID)
-	req = req.WithContext(withAuthContextRoles(req.Context(), "trader1", "trader-ou", "Trader"))
-
-	w := httptest.NewRecorder()
-	r.HandleGetConsignmentByID(w, req)
-	assert.Equal(t, http.StatusOK, w.Code)
-
-	recs := capture.Records()
-	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.ActionRead, recs[0].Action)
-	assert.Equal(t, nswaudit.StatusSuccess, recs[0].Status)
-	assert.Equal(t, consignmentID, recs[0].TargetID)
-	assert.Equal(t, companyID, recs[0].Metadata["callerCompanyId"])
-
-	mockCompany.AssertExpectations(t)
-	mockTaskStore.AssertExpectations(t)
-}
-
-func TestConsignmentRouter_HandleGetConsignmentByID_OmitsCHAOnlyTaskForTrader(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	companies := new(MockCompanyService)
-	svc := mustNewService(t, db, nil, nil, companies, nil, gormstore.New(db))
-	router := mustNewRouter(t, svc, nil, companies, nil)
-
-	id := uuid.NewString()
-	companies.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").
-		Return(&company.Record{ID: "trader-co"}, nil).Once()
-	sqlMock.ExpectQuery(fetchConsignmentQuery).
-		WithArgs(fetchConsignmentArgs(id)...).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "state", "trader_company_id", "cha_company_id"}).
-			AddRow(id, "IN_PROGRESS", "trader-co", "cha-co"))
-	// Only the trader-visible task matches the case and role query.
-	sqlMock.ExpectQuery(`SELECT .* FROM "taskflow_tasks" WHERE case_id = \$1 AND task_id IN \(SELECT "task_id" FROM "taskflow_task_roles" WHERE role IN \(\$2\) AND case_id = \$3\)`).
-		WithArgs(id, "trader", id).
-		WillReturnRows(sqlmock.NewRows([]string{"task_id", "task_type", "state"}).
-			AddRow("trader-task", "FORM", "PENDING_USER"))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/consignments/"+id, nil)
-	req.SetPathValue("id", id)
-	req = req.WithContext(withAuthContextRoles(req.Context(), "trader1", "trader-ou", "Trader", "CHA"))
-	w := httptest.NewRecorder()
-	router.HandleGetConsignmentByID(w, req)
-
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var detail DetailDTO
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &detail))
-	require.Len(t, detail.WorkflowNodes, 1)
-	assert.Equal(t, "trader-task", detail.WorkflowNodes[0].ID)
-	require.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-// A CHA whose company is the consignment's cha_company_id may read it, even though it is
-// not the trader company.
-func TestConsignmentRouter_HandleGetConsignmentByID_SameCompanyCHA(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	mockTaskStore := new(MockTaskStore)
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, mockTaskStore)
-	r := mustNewRouter(t, svc, nil, mockCompany, nil)
-
-	consignmentID := uuid.NewString()
-	chaCompanyID := "company-cha"
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "cha-ou").Return(&company.Record{ID: chaCompanyID, OUHandle: "cha-ou"}, nil)
-
-	// Caller's company is the CHA (not the trader) company on the consignment row.
-	sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments"`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "state", "trader_company_id", "cha_company_id"}).
-			AddRow(consignmentID, "IN_PROGRESS", "company-trader", chaCompanyID))
-
-	mockTaskStore.On("GetTasks", mock.Anything, store.TaskFilter{CaseID: consignmentID, Roles: []string{partyRoleCHA}}).Return(([]store.TaskRecord)(nil))
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments/"+consignmentID, nil)
-	req.SetPathValue("id", consignmentID)
-	req = req.WithContext(withAuthContextRoles(req.Context(), "cha1", "cha-ou", "CHA"))
-
-	w := httptest.NewRecorder()
-	r.HandleGetConsignmentByID(w, req)
-	assert.Equal(t, http.StatusOK, w.Code)
-	mockCompany.AssertExpectations(t)
-}
-
-// A caller whose company is neither the trader nor the CHA is denied with 404 (not 403, to
-// avoid an existence oracle), the DTO is never built, and the denial is audited.
-func TestConsignmentRouter_HandleGetConsignmentByID_DifferentCompany(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	client, capture := nswaudit.NewWithCapture()
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, nil)
-	r := mustNewRouter(t, svc, nil, mockCompany, client)
-
-	consignmentID := uuid.NewString()
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "outsider-ou").Return(&company.Record{ID: "company-outsider", OUHandle: "outsider-ou"}, nil)
-
-	// Only the ownership lookup runs; no workflow-engine / task-store calls on the denial path.
-	sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments"`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "state", "trader_company_id", "cha_company_id"}).
-			AddRow(consignmentID, "IN_PROGRESS", "company-trader", "company-cha"))
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments/"+consignmentID, nil)
-	req.SetPathValue("id", consignmentID)
-	req = req.WithContext(withAuthContextOU(req.Context(), "outsider1", "outsider-ou"))
-
-	w := httptest.NewRecorder()
-	r.HandleGetConsignmentByID(w, req)
-
-	assert.Equal(t, http.StatusNotFound, w.Code)
-
-	recs := capture.Records()
-	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.ActionRead, recs[0].Action)
-	assert.Equal(t, nswaudit.TargetConsignment, recs[0].TargetType)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
-	assert.Equal(t, consignmentID, recs[0].TargetID)
-}
-
-// A caller with no resolvable company profile is denied (403) before any consignment read.
-func TestConsignmentRouter_HandleGetConsignmentByID_CompanyNotFound(t *testing.T) {
-	db, _ := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, nil)
-	r := mustNewRouter(t, svc, nil, mockCompany, nil)
-
-	id := uuid.NewString()
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").
-		Return(nil, company.ErrCompanyNotFound)
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments/"+id, nil)
-	req.SetPathValue("id", id)
-	req = req.WithContext(withAuthContextOU(req.Context(), "trader1", "trader-ou"))
-	w := httptest.NewRecorder()
-	r.HandleGetConsignmentByID(w, req)
-
-	assert.Equal(t, http.StatusForbidden, w.Code)
-}
-
-// An empty/unusable OU handle surfaces as ErrInvalidCompanyID and must fail closed (403), not 500.
-func TestConsignmentRouter_HandleGetConsignmentByID_InvalidCompanyID(t *testing.T) {
-	db, _ := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, nil)
-	r := mustNewRouter(t, svc, nil, mockCompany, nil)
-
-	id := uuid.NewString()
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "").
-		Return(nil, company.ErrInvalidCompanyID)
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments/"+id, nil)
-	req.SetPathValue("id", id)
-	req = req.WithContext(withAuthContext(req.Context(), "trader1")) // withAuthContext leaves OUHandle empty
-	w := httptest.NewRecorder()
-	r.HandleGetConsignmentByID(w, req)
-
-	assert.Equal(t, http.StatusForbidden, w.Code)
-}
-
-func TestConsignmentRouter_HandleGetConsignments(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, nil)
-	r := mustNewRouter(t, svc, nil, mockCompany, nil)
-
-	traderID := "trader1"
-	companyID := "company-trader"
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").Return(&company.Record{ID: companyID, OUHandle: "trader-ou"}, nil)
-
-	sqlMock.MatchExpectationsInOrder(false)
-	sqlMock.ExpectQuery("(?i)SELECT count").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-	sqlMock.ExpectQuery("(?i)SELECT .* FROM \"consignments\"").WillReturnRows(sqlmock.NewRows([]string{"id", "trader_id", "trader_company_id"}).AddRow(uuid.NewString(), traderID, companyID))
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments?state=IN_PROGRESS&flow=IMPORT", nil)
-	req = req.WithContext(withAuthContextRoles(req.Context(), traderID, "trader-ou", "Trader"))
-	w := httptest.NewRecorder()
-	r.HandleGetConsignments(w, req)
-	assert.Equal(t, http.StatusOK, w.Code)
-	mockCompany.AssertExpectations(t)
-}
-
-func TestConsignmentRouter_HandleGetConsignments_RejectsUnknownFilters(t *testing.T) {
-	for _, query := range []string{"state=INITIALIZED", "state=FAILED", "flow=TRANSIT"} {
-		t.Run(query, func(t *testing.T) {
-			db, _ := setupTestDB(t)
-			mockCompany := new(MockCompanyService)
-			svc := mustNewService(t, db, nil, nil, mockCompany, nil, nil)
-			r := mustNewRouter(t, svc, nil, mockCompany, nil)
-
-			req, _ := http.NewRequest("GET", "/api/v1/consignments?"+query, nil)
-			req = req.WithContext(withAuthContextRoles(req.Context(), "trader1", "trader-ou", "Trader"))
-			w := httptest.NewRecorder()
-			r.HandleGetConsignments(w, req)
-
-			assert.Equal(t, http.StatusBadRequest, w.Code)
-			mockCompany.AssertNotCalled(t, "GetCompanyByOUHandle", mock.Anything, mock.Anything)
-		})
+// get calls handler for GET path, with id as its {id} path value when not empty, as ctx's
+// caller (none when ctx is nil).
+func get(handler http.HandlerFunc, path, id string, ctx func(context.Context) context.Context) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if id != "" {
+		req.SetPathValue("id", id)
 	}
+	if ctx != nil {
+		req = req.WithContext(ctx(req.Context()))
+	}
+	w := httptest.NewRecorder()
+	handler(w, req)
+	return w
 }
 
-func TestConsignmentRouter_HandleCreateConsignment_Success(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockUser := new(MockUserService)
-	mockCompany := new(MockCompanyService)
-	mockTaskStore := new(MockTaskStore)
-
-	svc := mustNewService(t, db, newExportRegistry(), nil, mockCompany, mockUser, mockTaskStore)
-	svc.userFlows = userFlows
-	require.NoError(t, svc.RegisterCaseFlows(&caseFlowsSpy{}))
-	client, capture := nswaudit.NewWithCapture()
-	r := mustNewRouter(t, svc, nil, mockCompany, client)
-	r.canStartFlows = func(context.Context) bool { return false }
-
-	traderID := "trader1"
-	traderCompanyID := uuid.NewString()
-	returnedID := uuid.NewString()
-
-	mockUser.On("GetUser", mock.Anything, traderID).Return(&user.Record{ID: traderID, OUHandle: "trader-ou"}, nil)
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").Return(&company.Record{ID: traderCompanyID, OUHandle: "trader-ou", Data: []byte(`{}`)}, nil)
-
-	expectCreateConsignment(sqlMock, traderID)
-	sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments"`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "flow", "trader_id", "trader_company_id", "state", "created_at", "updated_at"}).
-			AddRow(returnedID, "EXPORT", traderID, traderCompanyID, "IN_PROGRESS", time.Now(), time.Now()))
-
-	mockTaskStore.On("GetTasks", mock.Anything, store.TaskFilter{CaseID: returnedID, Roles: []string{partyRoleTrader}}).Return([]store.TaskRecord(nil))
-
-	req, _ := http.NewRequest("POST", "/api/v1/consignments", nil)
-	req = req.WithContext(withAuthContextRoles(req.Context(), traderID, "", "Trader"))
-	w := httptest.NewRecorder()
-	r.HandleCreateConsignment(w, req)
-
-	require.Equal(t, http.StatusCreated, w.Code)
-	var detail DetailDTO
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &detail))
-	assert.Equal(t, []FlowOption{}, detail.StartableFlows)
-
-	recs := capture.Records()
-	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.EventConsignment, recs[0].EventType)
-	assert.Equal(t, nswaudit.ActionCreate, recs[0].Action)
-	assert.Equal(t, nswaudit.TargetConsignment, recs[0].TargetType)
-	assert.Equal(t, returnedID, recs[0].TargetID)
-	assert.Equal(t, Flow("EXPORT"), recs[0].Metadata["flow"])
-	assert.Equal(t, traderCompanyID, recs[0].Metadata["traderCompanyId"])
-
-	mockUser.AssertExpectations(t)
-	mockTaskStore.AssertExpectations(t)
-}
-
-func TestConsignmentRouter_HandleGetConsignments_WithSearch(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, nil)
-	r := mustNewRouter(t, svc, nil, mockCompany, nil)
-
-	traderID := "trader1"
-	companyID := "company-trader"
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").Return(&company.Record{ID: companyID, OUHandle: "trader-ou"}, nil)
-
-	sqlMock.MatchExpectationsInOrder(false)
-	sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments".*LIKE`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "trader_id", "trader_company_id"}))
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments?q=abc123", nil)
-	req = req.WithContext(withAuthContextRoles(req.Context(), traderID, "trader-ou", "Trader"))
-	w := httptest.NewRecorder()
-	r.HandleGetConsignments(w, req)
-	assert.Equal(t, http.StatusOK, w.Code)
-	mockCompany.AssertExpectations(t)
-}
-
-func TestConsignmentRouter_HandleCreateConsignment_Unauthorized(t *testing.T) {
-	r := mustNewRouter(t, mustNewService(t, nil, nil, nil, nil, nil, nil), nil, nil, nil)
-
-	req, _ := http.NewRequest("POST", "/api/v1/consignments", nil)
-	w := httptest.NewRecorder()
-	r.HandleCreateConsignment(w, req)
-
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
-}
-
-func TestConsignmentRouter_HandleGetConsignmentByID_NotFound(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, nil)
-	r := mustNewRouter(t, svc, nil, mockCompany, nil)
-
-	id := uuid.NewString()
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").Return(&company.Record{ID: "company-1"}, nil)
-	// The ownership lookup (first DB touch) finds no row -> 404.
-	sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments"`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments/"+id, nil)
-	req.SetPathValue("id", id)
-	req = req.WithContext(withAuthContextOU(req.Context(), "trader1", "trader-ou"))
-	w := httptest.NewRecorder()
-	r.HandleGetConsignmentByID(w, req)
-
-	assert.Equal(t, http.StatusNotFound, w.Code)
-}
-
-func TestConsignmentRouter_HandleGetConsignmentByID_MissingID(t *testing.T) {
-	r := mustNewRouter(t, mustNewService(t, nil, nil, nil, nil, nil, nil), nil, nil, nil)
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments/", nil)
-	req = req.WithContext(withAuthContext(req.Context(), "trader1"))
-	w := httptest.NewRecorder()
-	r.HandleGetConsignmentByID(w, req)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-}
-
-func TestConsignmentRouter_HandleGetConsignments_Unauthorized(t *testing.T) {
-	r := mustNewRouter(t, mustNewService(t, nil, nil, nil, nil, nil, nil), nil, nil, nil)
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments", nil)
-	w := httptest.NewRecorder()
-	r.HandleGetConsignments(w, req)
-
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
-}
-
-// A caller holding both roles lists the consignments its company is the trader or the CHA on.
-func TestConsignmentRouter_HandleGetConsignments_BothRoles(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, nil)
-	r := mustNewRouter(t, svc, nil, mockCompany, nil)
-
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "both-ou").
-		Return(&company.Record{ID: "company-1"}, nil)
-	sqlMock.ExpectQuery(consignmentSelect+`\(trader_company\.id = \$5 OR cha_company\.id = \$6\)`).
-		WithArgs(partyRoleTrader, caseparty.TypeOU, partyRoleCHA, caseparty.TypeOU, "company-1", "company-1", sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments", nil)
-	req = req.WithContext(withAuthContextRoles(req.Context(), "user1", "both-ou", "Trader", "CHA"))
-	w := httptest.NewRecorder()
-	r.HandleGetConsignments(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	mockCompany.AssertExpectations(t)
-	require.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-func TestConsignmentRouter_HandleGetConsignments_CompanyNotFound(t *testing.T) {
-	db, _ := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, nil)
-	client, capture := nswaudit.NewWithCapture()
-	r := mustNewRouter(t, svc, nil, mockCompany, client)
-
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").
-		Return(nil, company.ErrCompanyNotFound)
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments", nil)
-	req = req.WithContext(withAuthContextRoles(req.Context(), "trader1", "trader-ou", "Trader"))
-	w := httptest.NewRecorder()
-	r.HandleGetConsignments(w, req)
-
-	assert.Equal(t, http.StatusForbidden, w.Code)
-	recs := capture.Records()
-	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
-	assert.Equal(t, "company not found", recs[0].Metadata["error"])
-}
-
-func TestConsignmentRouter_HandleGetConsignments_ListError(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, nil)
-	r := mustNewRouter(t, svc, nil, mockCompany, nil)
-
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").
-		Return(&company.Record{ID: "company-1"}, nil)
-	sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments"`).
-		WillReturnError(errors.New("db error"))
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments", nil)
-	req = req.WithContext(withAuthContextRoles(req.Context(), "trader1", "trader-ou", "Trader"))
-	w := httptest.NewRecorder()
-	r.HandleGetConsignments(w, req)
-
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
-}
-
-// A CHA-only caller lists the consignments its company is the CHA on.
-func TestConsignmentRouter_HandleGetConsignments_CHARole(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, nil)
-	r := mustNewRouter(t, svc, nil, mockCompany, nil)
-
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "cha-ou").
-		Return(&company.Record{ID: "company-cha"}, nil)
-	sqlMock.ExpectQuery(consignmentSelect+`cha_company\.id = \$5`).
-		WithArgs(partyRoleTrader, caseparty.TypeOU, partyRoleCHA, caseparty.TypeOU, "company-cha", sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments", nil)
-	req = req.WithContext(withAuthContextRoles(req.Context(), "cha1", "cha-ou", "CHA"))
-	w := httptest.NewRecorder()
-	r.HandleGetConsignments(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	mockCompany.AssertExpectations(t)
-}
-
-// A caller holding neither the trader nor the cha role is denied before any company
-// lookup — the entitlement check must short-circuit ahead of it.
-func TestConsignmentRouter_HandleGetConsignments_RoleNotHeld(t *testing.T) {
-	mockCompany := new(MockCompanyService)
-	client, capture := nswaudit.NewWithCapture()
-	r := mustNewRouter(t, mustNewService(t, nil, nil, nil, nil, nil, nil), nil, mockCompany, client)
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments", nil)
-	req = req.WithContext(withAuthContextRoles(req.Context(), "officer1", "officer-ou", "NSW Admin"))
-	w := httptest.NewRecorder()
-	r.HandleGetConsignments(w, req)
-
-	assert.Equal(t, http.StatusForbidden, w.Code)
-	mockCompany.AssertNotCalled(t, "GetCompanyByOUHandle", mock.Anything, mock.Anything)
-
-	recs := capture.Records()
-	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.ActionRead, recs[0].Action)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
-	assert.Equal(t, "role not held", recs[0].Metadata["error"])
-}
-
-// An empty/unusable OU handle surfaces as ErrInvalidCompanyID and must fail
-// closed (403), not 500 — mirrors
-// TestConsignmentRouter_HandleGetConsignmentByID_InvalidCompanyID.
-func TestConsignmentRouter_HandleGetConsignments_InvalidCompanyID(t *testing.T) {
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, nil, nil, nil, mockCompany, nil, nil)
-	client, capture := nswaudit.NewWithCapture()
-	r := mustNewRouter(t, svc, nil, mockCompany, client)
-
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "").
-		Return(nil, company.ErrInvalidCompanyID)
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments", nil)
-	req = req.WithContext(withAuthContextRoles(req.Context(), "trader1", "", "Trader")) // empty OU handle
-	w := httptest.NewRecorder()
-	r.HandleGetConsignments(w, req)
-
-	assert.Equal(t, http.StatusForbidden, w.Code)
-	recs := capture.Records()
-	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
-	assert.Equal(t, "company not found", recs[0].Metadata["error"])
+// as is a caller for get: userID at ouHandle holding roles.
+func as(userID, ouHandle string, roles ...string) func(context.Context) context.Context {
+	return func(ctx context.Context) context.Context {
+		return withAuthContextRoles(ctx, userID, ouHandle, roles...)
+	}
 }
 
 func TestNewRouter_ValidatesRoles(t *testing.T) {
@@ -558,7 +76,7 @@ func TestNewRouter_ValidatesRoles(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := NewRouter(nil, nil, nil, nil, tc.roles, func(context.Context) bool { return true })
+			_, err := NewRouter(nil, nil, tc.roles, func(context.Context) bool { return true })
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("NewRouter(...) err = %v, wantErr %v", err, tc.wantErr)
 			}
@@ -566,64 +84,341 @@ func TestNewRouter_ValidatesRoles(t *testing.T) {
 	}
 }
 
-// A caller without the trader role (here a CHA) cannot create a consignment.
-func TestConsignmentRouter_HandleCreateConsignment_TraderRoleRequired(t *testing.T) {
-	mockUser := new(MockUserService)
-	svc := mustNewService(t, nil, nil, nil, nil, mockUser, nil)
-	client, capture := nswaudit.NewWithCapture()
-	r := mustNewRouter(t, svc, nil, nil, client)
-
-	req, _ := http.NewRequest("POST", "/api/v1/consignments", nil)
-	req = req.WithContext(withAuthContextRoles(req.Context(), "cha1", "cha-ou", "CHA"))
-	w := httptest.NewRecorder()
-	r.HandleCreateConsignment(w, req)
-
-	assert.Equal(t, http.StatusForbidden, w.Code)
-	mockUser.AssertNotCalled(t, "GetUser", mock.Anything, mock.Anything)
-	recs := capture.Records()
-	require.Len(t, recs, 1)
-	assert.Equal(t, nswaudit.ActionCreate, recs[0].Action)
-	assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
-	assert.Equal(t, "trader role not held", recs[0].Metadata["error"])
-}
-
-func TestConsignmentRouter_HandleCreateConsignment_ServiceError(t *testing.T) {
-	mockUser := new(MockUserService)
-	svc := mustNewService(t, nil, nil, nil, nil, mockUser, nil)
-	r := mustNewRouter(t, svc, nil, nil, nil)
-
-	mockUser.On("GetUser", mock.Anything, "trader1").Return(nil, errors.New("lookup failed"))
-
-	req, _ := http.NewRequest("POST", "/api/v1/consignments", nil)
-	req = req.WithContext(withAuthContextRoles(req.Context(), "trader1", "", "Trader"))
-	w := httptest.NewRecorder()
-	r.HandleCreateConsignment(w, req)
-
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
-}
-
-func TestConsignmentRouter_HandleGetConsignmentByID_ServiceError(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, db, nil, nil, mockCompany, nil, nil)
-	r := mustNewRouter(t, svc, nil, mockCompany, nil)
-
-	id := uuid.NewString()
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").Return(&company.Record{ID: "company-1"}, nil)
-	// The ownership lookup (first DB touch) errors -> 500.
-	sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments"`).
-		WillReturnError(errors.New("connection refused"))
-
-	req, _ := http.NewRequest("GET", "/api/v1/consignments/"+id, nil)
-	req.SetPathValue("id", id)
-	req = req.WithContext(withAuthContextOU(req.Context(), "trader1", "trader-ou"))
-	w := httptest.NewRecorder()
-	r.HandleGetConsignmentByID(w, req)
-
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
-}
-
 func TestNewRouter_RequiresFlowStartCheck(t *testing.T) {
-	_, err := NewRouter(nil, nil, nil, nil, testCatalogRoles, nil)
+	_, err := NewRouter(nil, nil, testCatalogRoles, nil)
 	require.ErrorContains(t, err, "canStartFlows is required")
+}
+
+func TestHandleGetConsignmentByID(t *testing.T) {
+	t.Run("the trader reads it, and the read is audited", func(t *testing.T) {
+		env := newFlowsEnv(t)
+		client, capture := nswaudit.NewWithCapture()
+		r := mustNewRouter(t, env.svc, client)
+
+		w := get(r.HandleGetConsignmentByID, "/api/v1/consignments/C1", "C1", as("trader-1", "acme", "Trader"))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+		assert.Equal(t, "C1", got["id"])
+		assert.Equal(t, "EXPORT", got["flow"])
+		// The dropped fields are not sent.
+		for _, field := range []string{"traderId", "traderCompanyId", "chaCompanyId"} {
+			assert.NotContains(t, got, field)
+		}
+
+		recs := capture.Records()
+		require.Len(t, recs, 1)
+		assert.Equal(t, nswaudit.ActionRead, recs[0].Action)
+		assert.Equal(t, nswaudit.StatusSuccess, recs[0].Status)
+		assert.Equal(t, "C1", recs[0].TargetID)
+		assert.Equal(t, "acme", recs[0].Metadata["callerOuHandle"])
+	})
+
+	t.Run("the CHA reads it", func(t *testing.T) {
+		env := newFlowsEnv(t)
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleGetConsignmentByID, "/api/v1/consignments/C1", "C1", as("cha-1", "broker", "CHA"))
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+
+	// A caller who does not own it is answered 404 (not 403), as for one that does not
+	// exist, so the response cannot be used to probe which IDs exist; the denial is audited.
+	for name, caller := range map[string]func(context.Context) context.Context{
+		"another company":                     as("outsider-1", "outsider", "Trader"),
+		"the trader company without the role": as("trader-1", "acme", "CHA"),
+		"a caller with no OU":                 as("trader-1", "", "Trader"),
+		"a caller holding neither role":       as("officer-1", "acme", "NSW Admin"),
+	} {
+		t.Run(name+" reads it as not found", func(t *testing.T) {
+			env := newFlowsEnv(t)
+			client, capture := nswaudit.NewWithCapture()
+			r := mustNewRouter(t, env.svc, client)
+
+			w := get(r.HandleGetConsignmentByID, "/api/v1/consignments/C1", "C1", caller)
+			assert.Equal(t, http.StatusNotFound, w.Code)
+			recs := capture.Records()
+			require.Len(t, recs, 1)
+			assert.Equal(t, nswaudit.ActionRead, recs[0].Action)
+			assert.Equal(t, nswaudit.TargetConsignment, recs[0].TargetType)
+			assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
+			assert.Equal(t, "C1", recs[0].TargetID)
+		})
+	}
+
+	t.Run("one that does not exist is not found", func(t *testing.T) {
+		env := newFlowsEnv(t)
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleGetConsignmentByID, "/api/v1/consignments/missing", "missing", as("trader-1", "acme", "Trader"))
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+
+	t.Run("missing id", func(t *testing.T) {
+		env := newFlowsEnv(t)
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleGetConsignmentByID, "/api/v1/consignments/", "", as("trader-1", "acme", "Trader"))
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("unauthenticated", func(t *testing.T) {
+		env := newFlowsEnv(t)
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleGetConsignmentByID, "/api/v1/consignments/C1", "C1", nil)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+
+	t.Run("read failure", func(t *testing.T) {
+		env := newFlowsEnv(t)
+		env.cases.err = errors.New("connection refused")
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleGetConsignmentByID, "/api/v1/consignments/C1", "C1", as("trader-1", "acme", "Trader"))
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+	})
+}
+
+func TestHandleGetConsignments(t *testing.T) {
+	t.Run("lists the caller's consignments without the dropped fields", func(t *testing.T) {
+		env := newFlowsEnv(t)
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleGetConsignments, "/api/v1/consignments", "", as("trader-1", "acme", "Trader"))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var got struct {
+			Items []map[string]any `json:"items"`
+			Total int64            `json:"total"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+		require.Len(t, got.Items, 1)
+		assert.Equal(t, int64(1), got.Total)
+		assert.Equal(t, "C1", got.Items[0]["id"])
+		for _, field := range []string{"traderId", "traderCompanyId", "chaCompanyId", "callerRoles"} {
+			assert.NotContains(t, got.Items[0], field)
+		}
+	})
+
+	t.Run("passes the query filters", func(t *testing.T) {
+		env := newFlowsEnv(t)
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleGetConsignments, "/api/v1/consignments?state=IN_PROGRESS&flow=IMPORT&q=%20abc123%20", "", as("trader-1", "acme", "Trader"))
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, cases.ListFilter{Query: "abc123", State: "IN_PROGRESS", Type: "IMPORT"}, env.cases.listFilter)
+	})
+
+	// The caller's token roles decide the roles they list in.
+	for name, tc := range map[string]struct {
+		roles []string
+		want  []string
+	}{
+		"trader": {[]string{"Trader"}, []string{partyRoleTrader}},
+		"cha":    {[]string{"CHA"}, []string{partyRoleCHA}},
+		"both":   {[]string{"Trader", "CHA"}, []string{partyRoleCHA, partyRoleTrader}},
+	} {
+		t.Run("lists as "+name, func(t *testing.T) {
+			env := newFlowsEnv(t)
+			r := mustNewRouter(t, env.svc, nil)
+
+			w := get(r.HandleGetConsignments, "/api/v1/consignments", "", as("user-1", "acme", tc.roles...))
+			require.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, cases.Owner{OUHandle: "acme", Roles: tc.want}, env.cases.listOwner)
+		})
+	}
+
+	// A caller with no OU owns no consignment: core lists none for them.
+	t.Run("a caller with no OU gets an empty page", func(t *testing.T) {
+		env := newFlowsEnv(t)
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleGetConsignments, "/api/v1/consignments", "", as("trader-1", "", "Trader"))
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.JSONEq(t, `[]`, string(mustField(t, w.Body.Bytes(), "items")))
+	})
+
+	t.Run("a caller holding neither role is forbidden and audited", func(t *testing.T) {
+		env := newFlowsEnv(t)
+		client, capture := nswaudit.NewWithCapture()
+		r := mustNewRouter(t, env.svc, client)
+
+		w := get(r.HandleGetConsignments, "/api/v1/consignments", "", as("officer-1", "officer-ou", "NSW Admin"))
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		assert.Equal(t, cases.Owner{}, env.cases.listOwner, "no list was read")
+		recs := capture.Records()
+		require.Len(t, recs, 1)
+		assert.Equal(t, nswaudit.ActionRead, recs[0].Action)
+		assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
+		assert.Equal(t, "role not held", recs[0].Metadata["error"])
+	})
+
+	for _, query := range []string{"state=INITIALIZED", "state=FAILED", "flow=TRANSIT", "limit=abc"} {
+		t.Run("rejects "+query, func(t *testing.T) {
+			env := newFlowsEnv(t)
+			r := mustNewRouter(t, env.svc, nil)
+
+			w := get(r.HandleGetConsignments, "/api/v1/consignments?"+query, "", as("trader-1", "acme", "Trader"))
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, cases.Owner{}, env.cases.listOwner, "no list was read")
+		})
+	}
+
+	t.Run("unauthenticated", func(t *testing.T) {
+		env := newFlowsEnv(t)
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleGetConsignments, "/api/v1/consignments", "", nil)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+
+	t.Run("read failure", func(t *testing.T) {
+		env := newFlowsEnv(t)
+		env.cases.err = errors.New("db error")
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleGetConsignments, "/api/v1/consignments", "", as("trader-1", "acme", "Trader"))
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+	})
+}
+
+// mustField is the raw JSON of body's top-level field.
+func mustField(t *testing.T, body []byte, field string) json.RawMessage {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(body, &fields))
+	return fields[field]
+}
+
+func TestHandleCreateConsignment(t *testing.T) {
+	post := func(r *Router, caller func(context.Context) context.Context) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/consignments", nil)
+		if caller != nil {
+			req = req.WithContext(caller(req.Context()))
+		}
+		w := httptest.NewRecorder()
+		r.HandleCreateConsignment(w, req)
+		return w
+	}
+
+	t.Run("created, and the create is audited", func(t *testing.T) {
+		env := newTestEnv(t)
+		sqlMock := env.withDB(t)
+		env.users.On("GetUser", mock.Anything, "trader-1").Return(traderUser, nil)
+		env.companies.On("GetCompanyByOUHandle", mock.Anything, "acme").Return(traderCompany, nil)
+		expectCreateConsignment(sqlMock, "trader-1", "acme", "co-acme")
+		var createdID string
+		env.svc.flows = &recordingFlows{onStart: func(id string) {
+			createdID = id
+			env.cases.add(exportCase(id, ""), map[string]string{partyRoleTrader: "acme"})
+		}}
+		client, capture := nswaudit.NewWithCapture()
+		r := mustNewRouter(t, env.svc, client)
+		r.canStartFlows = func(context.Context) bool { return false }
+
+		w := post(r, as("trader-1", "acme", "Trader"))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var detail DetailDTO
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &detail))
+		assert.Equal(t, createdID, detail.ID)
+		// A caller who may not start flows is offered none.
+		assert.Equal(t, []FlowOption{}, detail.StartableFlows)
+
+		recs := capture.Records()
+		require.Len(t, recs, 1)
+		assert.Equal(t, nswaudit.EventConsignment, recs[0].EventType)
+		assert.Equal(t, nswaudit.ActionCreate, recs[0].Action)
+		assert.Equal(t, nswaudit.TargetConsignment, recs[0].TargetType)
+		assert.Equal(t, createdID, recs[0].TargetID)
+		assert.Equal(t, map[string]any{"flow": FlowExport}, recs[0].Metadata)
+	})
+
+	// A caller without the trader role (here a CHA) cannot create a consignment.
+	t.Run("the trader role is required", func(t *testing.T) {
+		env := newTestEnv(t)
+		client, capture := nswaudit.NewWithCapture()
+		r := mustNewRouter(t, env.svc, client)
+
+		w := post(r, as("cha-1", "broker", "CHA"))
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		env.users.AssertNotCalled(t, "GetUser", mock.Anything, mock.Anything)
+		recs := capture.Records()
+		require.Len(t, recs, 1)
+		assert.Equal(t, nswaudit.ActionCreate, recs[0].Action)
+		assert.Equal(t, nswaudit.StatusFailure, recs[0].Status)
+		assert.Equal(t, "trader role not held", recs[0].Metadata["error"])
+	})
+
+	t.Run("service failure", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.users.On("GetUser", mock.Anything, "trader-1").Return(nil, errors.New("lookup failed"))
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := post(r, as("trader-1", "acme", "Trader"))
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+	})
+
+	t.Run("unauthenticated", func(t *testing.T) {
+		env := newTestEnv(t)
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := post(r, nil)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+}
+
+func TestHandleAdminGetConsignmentByID(t *testing.T) {
+	t.Run("any consignment, with its trader, audited as an admin read", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.admin.detail = &workflowadmin.CaseDetail{CaseRow: workflowadmin.CaseRow{ID: "C1", Type: "EXPORT", CreatedBy: "trader-1"}}
+		client, capture := nswaudit.NewWithCapture()
+		r := mustNewRouter(t, env.svc, client)
+
+		w := get(r.HandleAdminGetConsignmentByID, "/api/v1/admin/consignments/C1", "C1", as("admin-1", "nsw", "NSW Admin"))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+		assert.Equal(t, "trader-1", got["traderId"])
+		assert.Equal(t, "EXPORT", got["flow"])
+		assert.NotContains(t, got, "traderCompanyId")
+		assert.NotContains(t, got, "chaCompanyId")
+
+		recs := capture.Records()
+		require.Len(t, recs, 1)
+		assert.Equal(t, nswaudit.ActionRead, recs[0].Action)
+		assert.Equal(t, "admin", recs[0].Metadata["view"])
+	})
+
+	t.Run("not found", func(t *testing.T) {
+		env := newTestEnv(t)
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleAdminGetConsignmentByID, "/api/v1/admin/consignments/missing", "missing", as("admin-1", "nsw", "NSW Admin"))
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+
+	t.Run("read failure", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.admin.err = errors.New("connection refused")
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleAdminGetConsignmentByID, "/api/v1/admin/consignments/C1", "C1", as("admin-1", "nsw", "NSW Admin"))
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+	})
+
+	t.Run("missing id", func(t *testing.T) {
+		env := newTestEnv(t)
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleAdminGetConsignmentByID, "/api/v1/admin/consignments/", "", as("admin-1", "nsw", "NSW Admin"))
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("unauthenticated", func(t *testing.T) {
+		env := newTestEnv(t)
+		r := mustNewRouter(t, env.svc, nil)
+
+		w := get(r.HandleAdminGetConsignmentByID, "/api/v1/admin/consignments/C1", "C1", nil)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
 }

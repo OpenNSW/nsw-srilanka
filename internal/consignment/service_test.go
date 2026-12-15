@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -18,10 +17,10 @@ import (
 	"github.com/OpenNSW/core/artifact"
 	"github.com/OpenNSW/core/artifact/testutil"
 	"github.com/OpenNSW/core/platform/caseflow"
-	"github.com/OpenNSW/core/platform/caseparty"
+	"github.com/OpenNSW/core/platform/cases"
 	"github.com/OpenNSW/core/platform/profile/company"
 	"github.com/OpenNSW/core/platform/profile/user"
-	"github.com/OpenNSW/core/taskflow/store"
+	"github.com/OpenNSW/core/platform/workflowadmin"
 )
 
 // MockCompanyService implements company.Service for testing.
@@ -77,375 +76,6 @@ func (m *MockCompanyService) UpsertCompany(ctx context.Context, record *company.
 	return m.Called(ctx, record).Error(0)
 }
 
-func TestConsignmentService_GetConsignmentByID(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockTaskStore := new(MockTaskStore)
-	svc := mustNewService(t, db, nil, nil, nil, nil, mockTaskStore)
-
-	ctx := context.Background()
-	consignmentID := uuid.NewString()
-	companyID := "company-trader"
-
-	sqlMock.ExpectQuery(fetchConsignmentQuery).
-		WithArgs(fetchConsignmentArgs(consignmentID)...).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "flow", "trader_id", "trader_company_id", "state", "created_at", "updated_at"}).
-			AddRow(consignmentID, "My Test Consignment", "IMPORT", "trader1", companyID, "IN_PROGRESS", time.Now(), time.Now()))
-
-	mockTaskStore.On("GetTasks", mock.Anything, store.TaskFilter{CaseID: consignmentID, Roles: []string{partyRoleTrader}}).Return(([]store.TaskRecord)(nil))
-
-	result, err := svc.GetConsignmentByID(ctx, consignmentID, companyID, []string{"Trader"})
-	assert.NoError(t, err)
-	assert.NotNil(t, result)
-	assert.Equal(t, consignmentID, result.ID)
-	assert.Equal(t, "My Test Consignment", result.Name)
-	mockTaskStore.AssertExpectations(t)
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-// GetConsignmentByIDForAdmin must return the full detail with no trader/CHA ownership check —
-// unlike GetConsignmentByID, it takes no callerCompanyID/roles at all, since the router only
-// reaches this path for a ConsignmentAdminRead-scoped caller (see HandleGetConsignmentByID).
-func TestConsignmentService_GetConsignmentByIDForAdmin(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockTaskStore := new(MockTaskStore)
-	svc := mustNewService(t, db, newExportRegistry(), nil, nil, nil, mockTaskStore)
-
-	ctx := context.Background()
-	consignmentID := uuid.NewString()
-	started := time.Date(2026, 10, 11, 9, 0, 0, 0, time.UTC)
-	require.NoError(t, svc.RegisterCaseFlows(&caseFlowsSpy{flows: []caseflow.Flow{
-		{WorkflowID: consignmentID + ":trade-export:u1", CaseID: consignmentID, TemplateID: "trade-export", ManifestVersion: 1, Status: caseflow.StatusCompleted, CreatedAt: started, UpdatedAt: started},
-		{WorkflowID: consignmentID + ":slpa_payment:u2", CaseID: consignmentID, TemplateID: "slpa_payment", ManifestVersion: 1, Status: caseflow.StatusStarted, CreatedAt: started, UpdatedAt: started},
-	}}))
-
-	// Row belongs to a company entirely unrelated to whoever's inspecting it — there is no
-	// caller company to even compare against here, which is the point of this path.
-	sqlMock.ExpectQuery(fetchConsignmentQuery).
-		WithArgs(fetchConsignmentArgs(consignmentID)...).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "flow", "trader_id", "trader_company_id", "state", "created_at", "updated_at"}).
-			AddRow(consignmentID, "Someone Else's Consignment", "IMPORT", "trader1", "some-other-company", "IN_PROGRESS", time.Now(), time.Now()))
-
-	mockTaskStore.On("GetTasks", mock.Anything, store.TaskFilter{CaseID: consignmentID}).Return(([]store.TaskRecord)(nil))
-
-	result, err := svc.GetConsignmentByIDForAdmin(ctx, consignmentID)
-	assert.NoError(t, err)
-	assert.NotNil(t, result)
-	assert.Equal(t, consignmentID, result.ID)
-	assert.Equal(t, "Someone Else's Consignment", result.Name)
-
-	// Each flow is named by its definition's name, else its template ID.
-	require.Len(t, result.Flows, 2)
-	assert.Equal(t, FlowDTO{
-		WorkflowID: consignmentID + ":trade-export:u1", TemplateID: "trade-export", TemplateName: "Trade Export V1",
-		Status: "COMPLETED", CreatedAt: "2026-10-11T09:00:00Z", UpdatedAt: "2026-10-11T09:00:00Z",
-	}, result.Flows[0])
-	assert.Equal(t, "slpa_payment", result.Flows[1].TemplateName)
-	mockTaskStore.AssertExpectations(t)
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-func TestConsignmentService_GetConsignmentByIDForAdmin_NotFound(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-
-	id := uuid.NewString()
-	sqlMock.ExpectQuery(fetchConsignmentQuery).
-		WithArgs(fetchConsignmentArgs(id)...).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	_, err := svc.GetConsignmentByIDForAdmin(context.Background(), id)
-	assert.ErrorIs(t, err, ErrConsignmentNotFound)
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-func TestConsignmentService_GetConsignmentByID_AccessDenied(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-
-	id := uuid.NewString()
-	// The row belongs to other companies and the caller matches neither, so ErrAccessDenied is
-	// returned right after the single read — no workflow/task work is attempted (no WM, nil store).
-	sqlMock.ExpectQuery(fetchConsignmentQuery).
-		WithArgs(fetchConsignmentArgs(id)...).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "state", "trader_company_id", "cha_company_id"}).
-			AddRow(id, "IN_PROGRESS", "trader-co", "cha-co"))
-
-	_, err := svc.GetConsignmentByID(context.Background(), id, "outsider-co", []string{"Trader", "CHA"})
-	assert.ErrorIs(t, err, ErrAccessDenied)
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-// Regression test for #272: matching a company slot is not sufficient — the caller's
-// JWT role must correspond to whichever slot (trader/CHA) their company matched. A
-// caller whose company happens to be the CHA company on this consignment, but who
-// holds only the Trader role (no CHA role), must be denied exactly as if their
-// company matched nothing at all.
-func TestConsignmentService_GetConsignmentByID_CompanyMatchesCHASlot_TraderRoleOnly(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-
-	id := uuid.NewString()
-	callerCompanyID := "company-cha"
-	sqlMock.ExpectQuery(fetchConsignmentQuery).
-		WithArgs(fetchConsignmentArgs(id)...).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "state", "trader_company_id", "cha_company_id"}).
-			AddRow(id, "IN_PROGRESS", "company-trader", callerCompanyID))
-
-	_, err := svc.GetConsignmentByID(context.Background(), id, callerCompanyID, []string{"Trader"})
-	assert.ErrorIs(t, err, ErrAccessDenied)
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-// Symmetric case: caller's company is the trader company, but they hold only the CHA
-// role (no Trader role). Must be denied.
-func TestConsignmentService_GetConsignmentByID_CompanyMatchesTraderSlot_CHARoleOnly(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-
-	id := uuid.NewString()
-	callerCompanyID := "company-trader"
-	sqlMock.ExpectQuery(fetchConsignmentQuery).
-		WithArgs(fetchConsignmentArgs(id)...).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "state", "trader_company_id"}).AddRow(id, "IN_PROGRESS", callerCompanyID))
-
-	_, err := svc.GetConsignmentByID(context.Background(), id, callerCompanyID, []string{"CHA"})
-	assert.ErrorIs(t, err, ErrAccessDenied)
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-// A company that is BOTH the trader and CHA company on the same row (e.g. a trader
-// acting as its own CHA) is granted access via whichever slot matches a role the
-// caller actually holds — holding only one of the two roles is sufficient.
-func TestConsignmentService_GetConsignmentByID_SameCompanyBothSlots(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		jwtRoles  []string
-		readRoles []string
-	}{
-		{name: "CHA only", jwtRoles: []string{"CHA"}, readRoles: []string{partyRoleCHA}},
-		{name: "both roles", jwtRoles: []string{"CHA", "Trader"}, readRoles: []string{partyRoleTrader, partyRoleCHA}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			db, sqlMock := setupTestDB(t)
-			taskStore := new(MockTaskStore)
-			svc := mustNewService(t, db, nil, nil, nil, nil, taskStore)
-
-			id := uuid.NewString()
-			companyID := "company-both"
-			sqlMock.ExpectQuery(fetchConsignmentQuery).
-				WithArgs(fetchConsignmentArgs(id)...).
-				WillReturnRows(sqlmock.NewRows([]string{"id", "state", "trader_company_id", "cha_company_id"}).
-					AddRow(id, "IN_PROGRESS", companyID, companyID))
-			taskStore.On("GetTasks", mock.Anything, store.TaskFilter{CaseID: id, Roles: tc.readRoles}).
-				Return([]store.TaskRecord{{TaskID: "visible-task", TaskType: "FORM"}}).Once()
-
-			result, err := svc.GetConsignmentByID(context.Background(), id, companyID, tc.jwtRoles)
-			require.NoError(t, err)
-			require.Len(t, result.WorkflowNodes, 1)
-			assert.Equal(t, "visible-task", result.WorkflowNodes[0].ID)
-			taskStore.AssertExpectations(t)
-			require.NoError(t, sqlMock.ExpectationsWereMet())
-		})
-	}
-}
-
-func TestNewService_ValidatesRoles(t *testing.T) {
-	tests := []struct {
-		name    string
-		roles   map[string]string
-		wantErr bool
-	}{
-		{name: "both present", roles: map[string]string{"trader": "Trader", "cha": "CHA"}},
-		{name: "extra roles ignored", roles: map[string]string{"trader": "Trader", "cha": "CHA", "fcau": "FCAU_TO_NSW"}},
-		{name: "missing cha", roles: map[string]string{"trader": "Trader"}, wantErr: true},
-		{name: "missing trader", roles: map[string]string{"cha": "CHA"}, wantErr: true},
-		{name: "cha present but empty", roles: map[string]string{"trader": "Trader", "cha": ""}, wantErr: true},
-		{name: "missing both", roles: map[string]string{}, wantErr: true},
-		{name: "nil map", roles: nil, wantErr: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := NewService(nil, nil, nil, nil, nil, nil, tc.roles, caseflow.UserFlows{})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("NewService(...) err = %v, wantErr %v", err, tc.wantErr)
-			}
-		})
-	}
-}
-
-func TestConsignmentService_ListConsignments_WithQuery(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-	ctx := context.Background()
-	companyID := "company-1"
-	query := "abc123"
-
-	sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments".*LIKE`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	result, err := svc.ListConsignments(ctx, Filter{TraderCompanyID: &companyID, Query: &query})
-	assert.NoError(t, err)
-	assert.NotNil(t, result)
-	assert.Empty(t, result.Items)
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-func TestConsignmentService_ListConsignments_EmptyQuery(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-	ctx := context.Background()
-	companyID := "company-1"
-	emptyQuery := ""
-
-	// Empty query string is ignored — no LIKE clause should appear
-	sqlMock.ExpectQuery(consignmentSelect + `trader_company\.id`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	result, err := svc.ListConsignments(ctx, Filter{TraderCompanyID: &companyID, Query: &emptyQuery})
-	assert.NoError(t, err)
-	assert.NotNil(t, result)
-	assert.Empty(t, result.Items)
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-func TestConsignmentService_ListConsignments_TraderCompany_Empty(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-	ctx := context.Background()
-	companyID := "company-1"
-
-	sqlMock.ExpectQuery(consignmentSelect + `trader_company\.id = \$5`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	result, err := svc.ListConsignments(ctx, Filter{TraderCompanyID: &companyID})
-	assert.NoError(t, err)
-	assert.NotNil(t, result)
-	assert.Equal(t, int64(0), result.Total)
-	assert.Empty(t, result.Items)
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-func TestConsignmentService_ListConsignments_NoFilter(t *testing.T) {
-	svc := mustNewService(t, nil, nil, nil, nil, nil, nil)
-
-	_, err := svc.ListConsignments(context.Background(), Filter{})
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "at least one of TraderCompanyID or CHACompanyID must be set")
-}
-
-func TestConsignmentService_ListConsignments_CHACompany(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-	ctx := context.Background()
-	chaCompanyID := "cha-company-1"
-	consignmentID := uuid.NewString()
-
-	sqlMock.ExpectQuery(consignmentSelect + `cha_company\.id`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "flow", "state", "trader_id", "trader_company_id", "cha_company_id", "created_at", "updated_at"}).
-			AddRow(consignmentID, "EXPORT", "IN_PROGRESS", "trader1", "trader-co", chaCompanyID, time.Now(), time.Now()))
-
-	result, err := svc.ListConsignments(ctx, Filter{CHACompanyID: &chaCompanyID})
-	assert.NoError(t, err)
-	assert.Equal(t, int64(1), result.Total)
-	assert.Len(t, result.Items, 1)
-	assert.Equal(t, consignmentID, result.Items[0].ID)
-	assert.Equal(t, chaCompanyID, result.Items[0].ChaCompanyID)
-	assert.Equal(t, []string{"cha"}, result.Items[0].CallerRoles)
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-// Each row says which roles the caller acts in on it: a role counts only when its
-// company filter is set (the caller holds it) and the row's slot matches.
-func TestConsignmentService_ListConsignments_CallerRoles(t *testing.T) {
-	companyID := "company-1"
-	cols := []string{"id", "flow", "state", "trader_id", "trader_company_id", "cha_company_id", "created_at", "updated_at"}
-
-	t.Run("both roles", func(t *testing.T) {
-		db, sqlMock := setupTestDB(t)
-		svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-		sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments"`).
-			WillReturnRows(sqlmock.NewRows(cols).
-				AddRow("as-trader", "EXPORT", "IN_PROGRESS", "t1", companyID, "other-co", time.Now(), time.Now()).
-				AddRow("as-cha", "EXPORT", "IN_PROGRESS", "t2", "other-co", companyID, time.Now(), time.Now()).
-				AddRow("as-both", "EXPORT", "IN_PROGRESS", "t3", companyID, companyID, time.Now(), time.Now()))
-
-		result, err := svc.ListConsignments(context.Background(), Filter{TraderCompanyID: &companyID, CHACompanyID: &companyID})
-		require.NoError(t, err)
-		require.Len(t, result.Items, 3)
-		assert.Equal(t, []string{"trader"}, result.Items[0].CallerRoles)
-		assert.Equal(t, []string{"cha"}, result.Items[1].CallerRoles)
-		assert.Equal(t, []string{"trader", "cha"}, result.Items[2].CallerRoles)
-	})
-
-	// The company fills both slots, but the caller holds only the trader role.
-	t.Run("trader role only", func(t *testing.T) {
-		db, sqlMock := setupTestDB(t)
-		svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-		sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments"`).
-			WillReturnRows(sqlmock.NewRows(cols).
-				AddRow("as-both", "EXPORT", "IN_PROGRESS", "t1", companyID, companyID, time.Now(), time.Now()))
-
-		result, err := svc.ListConsignments(context.Background(), Filter{TraderCompanyID: &companyID})
-		require.NoError(t, err)
-		require.Len(t, result.Items, 1)
-		assert.Equal(t, []string{"trader"}, result.Items[0].CallerRoles)
-	})
-}
-
-func TestConsignmentService_ListConsignments_WithFilters(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-	ctx := context.Background()
-	traderCompanyID := "trader-company-1"
-	state := InProgress
-	flow := FlowExport
-
-	sqlMock.ExpectQuery(consignmentSelect + `trader_company\.id`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	result, err := svc.ListConsignments(ctx, Filter{
-		TraderCompanyID: &traderCompanyID,
-		State:           &state,
-		Flow:            &flow,
-	})
-	assert.NoError(t, err)
-	assert.Empty(t, result.Items)
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-func TestConsignmentService_GetConsignmentByID_NotFound(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-
-	id := uuid.NewString()
-	sqlMock.ExpectQuery(fetchConsignmentQuery).
-		WithArgs(fetchConsignmentArgs(id)...).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}))
-
-	_, err := svc.GetConsignmentByID(context.Background(), id, "company-1", nil)
-	assert.ErrorIs(t, err, ErrConsignmentNotFound)
-}
-
-// caseFlowsSpy records each StartFlow request, and answers StartFlow with err; Flows
-// returns flows.
-type caseFlowsSpy struct {
-	reqs  []caseflow.StartRequest
-	err   error
-	flows []caseflow.Flow
-}
-
-func (f *caseFlowsSpy) Flows(context.Context, string) ([]caseflow.Flow, error) {
-	return f.flows, f.err
-}
-
-func (f *caseFlowsSpy) StartFlow(_ context.Context, req caseflow.StartRequest) (*caseflow.Flow, error) {
-	f.reqs = append(f.reqs, req)
-	if f.err != nil {
-		return nil, f.err
-	}
-	return &caseflow.Flow{WorkflowID: req.WorkflowID, CaseID: req.CaseID, TemplateID: req.TemplateID, Status: caseflow.StatusStarted}, nil
-}
-
 // newExportRegistry is a one-manifest artifact set holding the trade-export workflow.
 func newExportRegistry() *artifact.Set {
 	set, err := artifact.LoadSet(context.Background(), testutil.MemLoader{
@@ -458,212 +88,424 @@ func newExportRegistry() *artifact.Set {
 	return set
 }
 
-func TestConsignmentService_CreateAndStartConsignment_Success(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockUser := new(MockUserService)
-	mockCompany := new(MockCompanyService)
-	mockTaskStore := new(MockTaskStore)
-	flows := &caseFlowsSpy{}
+func ptr(s string) *string { return &s }
 
-	svc := mustNewService(t, db, newExportRegistry(), nil, mockCompany, mockUser, mockTaskStore)
-	require.NoError(t, svc.RegisterCaseFlows(flows))
+var (
+	created = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	updated = time.Date(2026, 12, 2, 10, 30, 0, 0, time.UTC)
+)
 
-	traderID := "trader1"
-	traderCompanyID := uuid.NewString()
-	returnedID := uuid.NewString()
-
-	mockUser.On("GetUser", mock.Anything, traderID).Return(&user.Record{ID: traderID, OUHandle: "trader-ou"}, nil)
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").Return(&company.Record{ID: traderCompanyID, Name: "Adam PVT LTD", OUHandle: "trader-ou", Data: []byte(`{"cmsKey":"secret"}`)}, nil)
-
-	expectCreateConsignment(sqlMock, traderID)
-	sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments" JOIN cases`).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "flow", "trader_id", "trader_company_id", "state", "created_at", "updated_at"}).
-			AddRow(returnedID, "EXPORT", traderID, traderCompanyID, "IN_PROGRESS", time.Now(), time.Now()))
-	mockTaskStore.On("GetTasks", mock.Anything, store.TaskFilter{CaseID: returnedID, Roles: []string{partyRoleTrader}}).Return([]store.TaskRecord(nil))
-
-	result, err := svc.CreateAndStartConsignment(context.Background(), traderID, defaultExportWorkflowTemplateID)
-	assert.NoError(t, err)
-	assert.NotNil(t, result)
-	assert.Equal(t, returnedID, result.ID)
-	assert.Equal(t, FlowExport, result.Flow)
-	assert.Equal(t, InProgress, result.State)
-
-	// The case is created first, then the export flow runs on it, under a workflow ID
-	// StartFlow builds.
-	require.Len(t, flows.reqs, 1)
-	req := flows.reqs[0]
-	assert.NotEmpty(t, req.CaseID)
-	assert.Empty(t, req.WorkflowID)
-	assert.Equal(t, defaultExportWorkflowTemplateID, req.TemplateID)
-	assert.Contains(t, req.Vars, "traderCompany")
-	// The case's attributes, which every agency is sent, hold the trader company's name
-	// alone: not its id or data.
-	assert.Equal(t, &caseflow.CaseInfo{Attributes: map[string]any{"traderCompany": map[string]any{"name": "Adam PVT LTD"}}}, req.Case)
-
-	mockUser.AssertExpectations(t)
-	mockCompany.AssertExpectations(t)
-	mockTaskStore.AssertExpectations(t)
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
+// exportCase is an export consignment's case, named name.
+func exportCase(id, name string) cases.Case {
+	return cases.Case{ID: id, Name: ptr(name), Type: ptr(string(FlowExport)), State: "IN_PROGRESS", CreatedAt: created, UpdatedAt: updated}
 }
 
-func TestConsignmentService_CreateAndStartConsignment_UserLookupFails(t *testing.T) {
-	svc := mustNewService(t, nil, nil, nil, nil, new(MockUserService), nil)
-	mockUser := svc.userService.(*MockUserService)
-	mockUser.On("GetUser", mock.Anything, "trader1").Return(nil, errors.New("user not found"))
-
-	_, err := svc.CreateAndStartConsignment(context.Background(), "trader1", defaultExportWorkflowTemplateID)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "trader user lookup failed")
-}
-
-func TestConsignmentService_CreateAndStartConsignment_CompanyLookupFails(t *testing.T) {
-	mockUser := new(MockUserService)
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, nil, nil, nil, mockCompany, mockUser, nil)
-
-	mockUser.On("GetUser", mock.Anything, "trader1").Return(&user.Record{ID: "trader1", OUHandle: "trader-ou"}, nil)
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").Return(nil, errors.New("company not found"))
-
-	_, err := svc.CreateAndStartConsignment(context.Background(), "trader1", defaultExportWorkflowTemplateID)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "trader company lookup failed")
-}
-
-func TestConsignmentService_CreateAndStartConsignment_StartFlowFails(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockUser := new(MockUserService)
-	mockCompany := new(MockCompanyService)
-	flows := &caseFlowsSpy{err: errors.New("workflow engine unavailable")}
-
-	svc := mustNewService(t, db, newExportRegistry(), nil, mockCompany, mockUser, nil)
-	require.NoError(t, svc.RegisterCaseFlows(flows))
-
-	mockUser.On("GetUser", mock.Anything, "trader1").Return(&user.Record{ID: "trader1", OUHandle: "trader-ou"}, nil)
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").Return(&company.Record{ID: "co1", OUHandle: "trader-ou", Data: []byte(`{}`)}, nil)
-
-	expectCreateConsignment(sqlMock, "trader1")
-
-	_, err := svc.CreateAndStartConsignment(context.Background(), "trader1", defaultExportWorkflowTemplateID)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to start the export flow")
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
-}
-
-func TestConsignmentService_CreateAndStartConsignment_NoCaseFlows(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	mockUser := new(MockUserService)
-	mockCompany := new(MockCompanyService)
-	svc := mustNewService(t, db, newExportRegistry(), nil, mockCompany, mockUser, nil)
-
-	mockUser.On("GetUser", mock.Anything, "trader1").Return(&user.Record{ID: "trader1", OUHandle: "trader-ou"}, nil)
-	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").Return(&company.Record{ID: "co1", OUHandle: "trader-ou", Data: []byte(`{}`)}, nil)
-
-	_, err := svc.CreateAndStartConsignment(context.Background(), "trader1", defaultExportWorkflowTemplateID)
-	assert.ErrorContains(t, err, "no case flows registered")
-	// Nothing is written without a way to start the export flow.
-	assert.NoError(t, sqlMock.ExpectationsWereMet())
+func TestNewService_ValidatesRoles(t *testing.T) {
+	tests := []struct {
+		name    string
+		roles   map[string]string
+		wantErr bool
+	}{
+		{name: "both present", roles: map[string]string{"trader": "Trader", "cha": "CHA"}},
+		{name: "missing cha", roles: map[string]string{"trader": "Trader"}, wantErr: true},
+		{name: "missing trader", roles: map[string]string{"cha": "CHA"}, wantErr: true},
+		{name: "trader present but empty", roles: map[string]string{"trader": "", "cha": "CHA"}, wantErr: true},
+		{name: "nil map", roles: nil, wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewService(nil, nil, nil, nil, nil, nil, nil, tc.roles, caseflow.UserFlows{})
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("NewService(...) err = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
 }
 
 func TestConsignmentService_RegisterCaseFlows(t *testing.T) {
-	svc := mustNewService(t, nil, nil, nil, nil, nil, nil)
-	assert.ErrorContains(t, svc.RegisterCaseFlows(nil), "cannot be nil")
-	require.NoError(t, svc.RegisterCaseFlows(&caseFlowsSpy{}))
-	assert.ErrorContains(t, svc.RegisterCaseFlows(&caseFlowsSpy{}), "already registered")
-}
-
-func TestConsignmentService_GetConsignmentByID_DBError(t *testing.T) {
-	db, sqlMock := setupTestDB(t)
-	svc := mustNewService(t, db, nil, nil, nil, nil, nil)
-
-	id := uuid.NewString()
-	sqlMock.ExpectQuery(fetchConsignmentQuery).
-		WithArgs(fetchConsignmentArgs(id)...).
-		WillReturnError(errors.New("connection refused"))
-
-	_, err := svc.GetConsignmentByID(context.Background(), id, "company-1", nil)
-	assert.Error(t, err)
-	assert.NotErrorIs(t, err, ErrConsignmentNotFound)
-	assert.Contains(t, err.Error(), "failed to retrieve consignment")
-}
-
-func TestConsignmentService_buildNodeDTOsFromTaskRecords_NilStore(t *testing.T) {
-	svc := mustNewService(t, nil, nil, nil, nil, nil, nil)
-	_, err := svc.buildNodeDTOsFromTaskRecords(context.Background(), "id", nil)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "task store not initialized")
-}
-
-// Tasks that could not be read fail the detail rather than show a consignment with none.
-func TestConsignmentService_buildNodeDTOsFromTaskRecords_FailedRead(t *testing.T) {
-	mockTaskStore := new(MockTaskStore)
-	svc := mustNewService(t, nil, nil, nil, nil, nil, mockTaskStore)
-	mockTaskStore.On("GetTasks", mock.Anything, store.TaskFilter{CaseID: "cons-1"}).Return(nil, errors.New("db down"))
-
-	_, err := svc.buildNodeDTOsFromTaskRecords(context.Background(), "cons-1", nil)
-	assert.ErrorContains(t, err, "db down")
-}
-
-func TestConsignmentService_buildNodeDTOsFromTaskRecords_WithTasks(t *testing.T) {
-	mockTaskStore := new(MockTaskStore)
-	set, err := artifact.LoadSet(context.Background(), testutil.MemLoader{
-		"manifest_v1.json": []byte(`{"artifacts":[
-			{"id":"my-task","kind":"task_template","path":"task.json"},
-			{"id":"my-task:render","kind":"generic_template","path":"render.json"}
-		]}`),
-		"task.json":   []byte(`{"id":"my-task","type":"FORM","workflow_id":"my-task-flow","render_config_id":"my-task:render"}`),
-		"render.json": []byte(`{"title":"My Step"}`),
-	})
+	svc, err := NewService(nil, nil, nil, nil, nil, nil, nil, testCatalogRoles, caseflow.UserFlows{})
 	require.NoError(t, err)
-	svc := mustNewService(t, nil, set, nil, nil, nil, mockTaskStore)
-	ctx := context.Background()
-	consignmentID := "cons-1"
-	now := time.Now()
-
-	tasks := []store.TaskRecord{
-		{TaskID: "t1", TaskType: "FORM", State: "COMPLETED", ActiveTaskTemplateID: "step-1", CreatedAt: now, UpdatedAt: now},
-		{TaskID: "t2", TaskType: "FORM", State: "FAILED", ActiveTaskTemplateID: "step-2", CreatedAt: now, UpdatedAt: now},
-		{
-			TaskID: "t3", TaskType: "FORM", State: "PENDING_USER", ActiveTaskTemplateID: "step-3", CreatedAt: now, UpdatedAt: now,
-			TaskTemplateID: "my-task", ManifestVersion: 1,
-		},
-		{TaskID: "t4", TaskType: "FORM", State: "QUEUED_EXTERNALLY", ActiveTaskTemplateID: "step-4", CreatedAt: now, UpdatedAt: now},
-		{TaskID: "t5", TaskType: "SYSTEM", State: "COMPLETED", ActiveTaskTemplateID: "sys", CreatedAt: now, UpdatedAt: now},
-		{TaskID: "t6", TaskType: "FORM", State: store.StateCancelled, ActiveTaskTemplateID: "step-6", CreatedAt: now, UpdatedAt: now},
-		{TaskID: "t7", TaskType: "FORM", State: store.StateOnHold, ActiveTaskTemplateID: "step-7", CreatedAt: now, UpdatedAt: now},
-	}
-	mockTaskStore.On("GetTasks", mock.Anything, store.TaskFilter{CaseID: consignmentID}).Return(tasks)
-
-	dtos, err := svc.buildNodeDTOsFromTaskRecords(ctx, consignmentID, nil)
-	assert.NoError(t, err)
-	assert.Len(t, dtos, 6) // SYSTEM task filtered out
-	assert.Equal(t, WorkflowNodeStateCompleted, dtos[0].State)
-	assert.Equal(t, WorkflowNodeStateFailed, dtos[1].State)
-	assert.Equal(t, WorkflowNodeStateInProgress, dtos[2].State)
-	assert.Equal(t, "My Step", dtos[2].WorkflowNodeTemplate.Name)
-	assert.Equal(t, WorkflowNodeStateQueuedExternally, dtos[3].State)
-	assert.Equal(t, WorkflowNodeStateCancelled, dtos[4].State)
-	assert.Equal(t, WorkflowNodeStateOnHold, dtos[5].State)
+	require.ErrorContains(t, svc.RegisterCaseFlows(nil), "cannot be nil")
+	require.NoError(t, svc.RegisterCaseFlows(&caseFlowsSpy{}))
+	require.ErrorContains(t, svc.RegisterCaseFlows(&caseFlowsSpy{}), "already registered")
 }
 
-func TestConsignmentService_GetConsignmentByID_BuildDTOError(t *testing.T) {
-	// nil taskStore → buildNodeDTOsFromTaskRecords fails → buildConsignmentDetailDTO returns error.
-	db, sqlMock := setupTestDB(t)
-	svc := mustNewService(t, db, nil, nil, nil, nil, nil) // no taskStore, no wm
-	id := uuid.NewString()
+// A caller reads consignments as their OU, in each of trader and cha whose token role they
+// hold, and in no role for a token role the catalog does not map to either.
+func TestOwnerOf(t *testing.T) {
+	env := newTestEnv(t)
+	for name, tc := range map[string]struct {
+		tokenRoles []string
+		want       []string
+	}{
+		"trader":        {[]string{"Trader"}, []string{partyRoleTrader}},
+		"cha":           {[]string{"CHA"}, []string{partyRoleCHA}},
+		"both":          {[]string{"Trader", "CHA"}, []string{partyRoleCHA, partyRoleTrader}},
+		"neither":       {[]string{"FCAU_TO_NSW"}, nil},
+		"no token role": {nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := env.svc.ownerOf("acme", tc.tokenRoles)
+			assert.Equal(t, "acme", got.OUHandle)
+			assert.Equal(t, tc.want, got.Roles)
+		})
+	}
+}
 
-	sqlMock.ExpectQuery(fetchConsignmentQuery).
-		WithArgs(fetchConsignmentArgs(id)...).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "state", "trader_company_id"}).AddRow(id, "IN_PROGRESS", "company-1"))
+func TestListConsignments(t *testing.T) {
+	t.Run("maps each case the caller owns to a summary", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.cases.add(exportCase("C1", "Tea"), map[string]string{partyRoleTrader: "acme"})
+		env.cases.add(cases.Case{ID: "C2", State: "FINISHED", CreatedAt: created, UpdatedAt: updated}, map[string]string{partyRoleTrader: "acme"})
+		env.cases.add(exportCase("C3", "Someone else's"), map[string]string{partyRoleTrader: "other"})
 
-	_, err := svc.GetConsignmentByID(context.Background(), id, "company-1", []string{"Trader"})
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "task store not initialized")
+		got, err := env.svc.ListConsignments(context.Background(), "acme", []string{"Trader"}, Filter{})
+		require.NoError(t, err)
+		assert.Equal(t, int64(2), got.Total)
+		assert.ElementsMatch(t, []SummaryDTO{
+			{ID: "C1", Name: "Tea", Flow: FlowExport, State: "IN_PROGRESS", CreatedAt: "2026-12-01T09:00:00Z", UpdatedAt: "2026-12-02T10:30:00Z"},
+			// A case with no name or type shows them empty.
+			{ID: "C2", State: "FINISHED", CreatedAt: "2026-12-01T09:00:00Z", UpdatedAt: "2026-12-02T10:30:00Z"},
+		}, got.Items)
+		assert.Equal(t, cases.Owner{OUHandle: "acme", Roles: []string{partyRoleTrader}}, env.cases.listOwner)
+	})
+
+	t.Run("passes the search, state and flow to core, the flow as the case type", func(t *testing.T) {
+		env := newTestEnv(t)
+		state, flow, q := Finished, FlowImport, "tea"
+		offset, limit := 20, 10
+		_, err := env.svc.ListConsignments(context.Background(), "acme", []string{"CHA"},
+			Filter{State: &state, Flow: &flow, Query: &q, Offset: &offset, Limit: &limit})
+		require.NoError(t, err)
+		assert.Equal(t, cases.ListFilter{Query: "tea", State: "FINISHED", Type: "IMPORT"}, env.cases.listFilter)
+		assert.Equal(t, cases.Owner{OUHandle: "acme", Roles: []string{partyRoleCHA}}, env.cases.listOwner)
+		assert.Equal(t, 20, env.cases.listOffset)
+		assert.Equal(t, 10, env.cases.listLimit)
+	})
+
+	t.Run("no filter matches every case", func(t *testing.T) {
+		env := newTestEnv(t)
+		_, err := env.svc.ListConsignments(context.Background(), "acme", []string{"Trader"}, Filter{})
+		require.NoError(t, err)
+		assert.Equal(t, cases.ListFilter{}, env.cases.listFilter)
+	})
+
+	t.Run("a caller owning none gets an empty page, not null", func(t *testing.T) {
+		env := newTestEnv(t)
+		got, err := env.svc.ListConsignments(context.Background(), "acme", []string{"Trader"}, Filter{})
+		require.NoError(t, err)
+		assert.NotNil(t, got.Items)
+		assert.Empty(t, got.Items)
+		assert.Zero(t, got.Total)
+	})
+
+	t.Run("read failure", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.cases.err = errors.New("connection refused")
+		_, err := env.svc.ListConsignments(context.Background(), "acme", []string{"Trader"}, Filter{})
+		assert.ErrorContains(t, err, "connection refused")
+	})
+}
+
+func TestGetConsignmentByID(t *testing.T) {
+	node := cases.WorkflowNode{ID: "task-1", State: "IN_PROGRESS", WorkflowNodeTemplate: cases.WorkflowNodeTemplate{Name: "Declare goods", Type: "FORM"}, DependsOn: []string{}}
+
+	t.Run("the trader reads it with its tasks and flows", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.cases.add(exportCase("C1", "Tea"), map[string]string{partyRoleTrader: "acme"})
+		env.cases.nodes["C1"] = []cases.WorkflowNode{node}
+
+		got, err := env.svc.GetConsignmentByID(context.Background(), "C1", "acme", []string{"Trader"})
+		require.NoError(t, err)
+		assert.Equal(t, &DetailDTO{
+			ID: "C1", Name: "Tea", Flow: FlowExport, State: "IN_PROGRESS",
+			CreatedAt: "2026-12-01T09:00:00Z", UpdatedAt: "2026-12-02T10:30:00Z",
+			WorkflowNodes:  []cases.WorkflowNode{node},
+			StartableFlows: []FlowOption{auxFlow},
+		}, got)
+	})
+
+	t.Run("the CHA reads it, offered the CHA's flows", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.cases.add(exportCase("C1", "Tea"), map[string]string{partyRoleTrader: "acme", partyRoleCHA: "broker"})
+
+		got, err := env.svc.GetConsignmentByID(context.Background(), "C1", "broker", []string{"CHA"})
+		require.NoError(t, err)
+		assert.Equal(t, []FlowOption{auxFlow, chaFlow}, got.StartableFlows)
+	})
+
+	// #272: holding the company is not enough; the caller must also hold the role's token role.
+	t.Run("the trader company without the trader role reads it as not found", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.cases.add(exportCase("C1", "Tea"), map[string]string{partyRoleTrader: "acme"})
+
+		_, err := env.svc.GetConsignmentByID(context.Background(), "C1", "acme", []string{"CHA"})
+		assert.ErrorIs(t, err, ErrConsignmentNotFound)
+	})
+
+	t.Run("another company reads it as not found", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.cases.add(exportCase("C1", "Tea"), map[string]string{partyRoleTrader: "acme"})
+
+		_, err := env.svc.GetConsignmentByID(context.Background(), "C1", "other", []string{"Trader"})
+		assert.ErrorIs(t, err, ErrConsignmentNotFound)
+	})
+
+	t.Run("a caller holding neither role reads it as not found", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.cases.add(exportCase("C1", "Tea"), map[string]string{partyRoleTrader: "acme"})
+
+		_, err := env.svc.GetConsignmentByID(context.Background(), "C1", "acme", nil)
+		assert.ErrorIs(t, err, ErrConsignmentNotFound)
+	})
+
+	t.Run("one that does not exist is not found", func(t *testing.T) {
+		env := newTestEnv(t)
+		_, err := env.svc.GetConsignmentByID(context.Background(), "missing", "acme", []string{"Trader"})
+		assert.ErrorIs(t, err, ErrConsignmentNotFound)
+	})
+
+	// A company that is both trader and CHA on a case, read by a caller with both roles, owns
+	// it in both, and is offered the flows of both.
+	t.Run("both roles on one case", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.cases.add(exportCase("C1", "Tea"), map[string]string{partyRoleTrader: "acme", partyRoleCHA: "acme"})
+
+		got, err := env.svc.GetConsignmentByID(context.Background(), "C1", "acme", []string{"Trader", "CHA"})
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{partyRoleTrader, partyRoleCHA}, env.cases.getOwner.Roles)
+		assert.Equal(t, []FlowOption{auxFlow, chaFlow}, got.StartableFlows)
+	})
+
+	// A caller with both roles whose company is only the trader on a case owns it as its
+	// trader only, so is offered only the trader's flows (core lists only that role's tasks).
+	t.Run("both roles, trader only on the case", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.cases.add(exportCase("C1", "Tea"), map[string]string{partyRoleTrader: "acme", partyRoleCHA: "broker"})
+
+		got, err := env.svc.GetConsignmentByID(context.Background(), "C1", "acme", []string{"Trader", "CHA"})
+		require.NoError(t, err)
+		assert.Equal(t, []FlowOption{auxFlow}, got.StartableFlows)
+	})
+
+	t.Run("read failure", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.cases.err = errors.New("connection refused")
+		_, err := env.svc.GetConsignmentByID(context.Background(), "C1", "acme", []string{"Trader"})
+		assert.ErrorContains(t, err, "connection refused")
+		assert.NotErrorIs(t, err, ErrConsignmentNotFound)
+	})
+}
+
+// GetConsignmentByIDForAdmin reads any consignment, with no ownership check: the router
+// only reaches it for a caller holding ConsignmentAdminRead.
+func TestGetConsignmentByIDForAdmin(t *testing.T) {
+	t.Run("maps the admin case read", func(t *testing.T) {
+		env := newTestEnv(t)
+		flows := []caseflow.View{{WorkflowID: "C1:trade-export:u1", TemplateID: "trade-export", TemplateName: "Trade Export V1", Status: "COMPLETED"}}
+		env.admin.detail = &workflowadmin.CaseDetail{
+			CaseRow: workflowadmin.CaseRow{
+				ID: "C1", Name: "Someone else's", Type: "EXPORT", CreatedBy: "trader-1", State: "IN_PROGRESS",
+				CreatedAt: "2026-12-01T09:00:00Z", UpdatedAt: "2026-12-02T10:30:00Z",
+			},
+			WorkflowNodes: []workflowadmin.CaseNode{
+				{ID: "t1", CreatedAt: "a", UpdatedAt: "b", WorkflowNodeTemplate: workflowadmin.CaseNodeTemplate{Name: "Declare", Type: "FORM"}, State: "PENDING_USER"},
+				{ID: "t2", WorkflowNodeTemplate: workflowadmin.CaseNodeTemplate{Name: "Review", Type: "FORM"}, State: "COMPLETED"},
+			},
+			Flows: flows,
+		}
+
+		got, err := env.svc.GetConsignmentByIDForAdmin(context.Background(), "C1")
+		require.NoError(t, err)
+		assert.Equal(t, &AdminDetailDTO{
+			DetailDTO: DetailDTO{
+				ID: "C1", Name: "Someone else's", Flow: FlowExport, State: "IN_PROGRESS",
+				CreatedAt: "2026-12-01T09:00:00Z", UpdatedAt: "2026-12-02T10:30:00Z",
+				WorkflowNodes: []cases.WorkflowNode{
+					// A task awaiting the trader shows as IN_PROGRESS, as on the trader's detail.
+					{ID: "t1", CreatedAt: "a", UpdatedAt: "b", WorkflowNodeTemplate: cases.WorkflowNodeTemplate{Name: "Declare", Type: "FORM"}, State: "IN_PROGRESS", DependsOn: []string{}},
+					{ID: "t2", WorkflowNodeTemplate: cases.WorkflowNodeTemplate{Name: "Review", Type: "FORM"}, State: "COMPLETED", DependsOn: []string{}},
+				},
+				// Every flow a trader or CHA could start, for information.
+				StartableFlows: []FlowOption{auxFlow, chaFlow},
+			},
+			TraderID: "trader-1",
+			Flows:    flows,
+		}, got)
+	})
+
+	t.Run("no tasks or flows show as empty lists", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.admin.detail = &workflowadmin.CaseDetail{CaseRow: workflowadmin.CaseRow{ID: "C1"}}
+
+		got, err := env.svc.GetConsignmentByIDForAdmin(context.Background(), "C1")
+		require.NoError(t, err)
+		assert.NotNil(t, got.WorkflowNodes)
+		assert.Empty(t, got.WorkflowNodes)
+		assert.NotNil(t, got.Flows)
+		assert.Empty(t, got.Flows)
+	})
+
+	t.Run("not found", func(t *testing.T) {
+		env := newTestEnv(t)
+		_, err := env.svc.GetConsignmentByIDForAdmin(context.Background(), "missing")
+		assert.ErrorIs(t, err, ErrConsignmentNotFound)
+	})
+
+	t.Run("read failure", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.admin.err = errors.New("connection refused")
+		_, err := env.svc.GetConsignmentByIDForAdmin(context.Background(), "C1")
+		assert.ErrorContains(t, err, "connection refused")
+		assert.NotErrorIs(t, err, ErrConsignmentNotFound)
+	})
+}
+
+func TestNodeState(t *testing.T) {
+	for state, want := range map[string]string{
+		"COMPLETED":         "COMPLETED",
+		"FAILED":            "FAILED",
+		"QUEUED_EXTERNALLY": "QUEUED_EXTERNALLY",
+		"CANCELLED":         "CANCELLED",
+		"ON_HOLD":           "ON_HOLD",
+		"PENDING_USER":      "IN_PROGRESS",
+		"":                  "IN_PROGRESS",
+	} {
+		assert.Equal(t, want, nodeState(state), state)
+	}
+}
+
+// traderUser creates consignments in these tests, for its company traderCompany (OU acme).
+var (
+	traderUser    = &user.Record{ID: "trader-1", OUHandle: "acme"}
+	traderCompany = &company.Record{ID: "co-acme", OUHandle: "acme", Name: "Acme Exports", Data: []byte(`{}`)}
+)
+
+func TestCreateAndStartConsignment(t *testing.T) {
+	t.Run("creates the case and starts the export flow", func(t *testing.T) {
+		env := newTestEnv(t)
+		sqlMock := env.withDB(t)
+		env.users.On("GetUser", mock.Anything, "trader-1").Return(traderUser, nil)
+		env.companies.On("GetCompanyByOUHandle", mock.Anything, "acme").Return(traderCompany, nil)
+		expectCreateConsignment(sqlMock, "trader-1", "acme", "co-acme")
+		// The service makes the case's ID, so the fake core learns of the case when its flow
+		// starts, as the real one reads the row the transaction wrote.
+		var createdID string
+		flows := &recordingFlows{onStart: func(id string) {
+			createdID = id
+			env.cases.add(exportCase(id, ""), map[string]string{partyRoleTrader: "acme"})
+		}}
+		env.svc.flows = flows
+
+		got, err := env.svc.CreateAndStartConsignment(context.Background(), "trader-1", "trade-export")
+		require.NoError(t, err)
+		require.NoError(t, sqlMock.ExpectationsWereMet())
+
+		require.Len(t, flows.reqs, 1)
+		req := flows.reqs[0]
+		assert.Equal(t, createdID, req.CaseID)
+		assert.Equal(t, "trade-export", req.TemplateID)
+		assert.Contains(t, req.Vars, "traderCompany")
+		// Only the trader company's name goes on the case, which agencies may see.
+		assert.Equal(t, map[string]any{"traderCompany": map[string]any{"name": "Acme Exports"}}, req.Case.Attributes)
+
+		// Its creator reads it back as its trader.
+		assert.Equal(t, cases.Owner{OUHandle: "acme", Roles: []string{partyRoleTrader}}, env.cases.getOwner)
+		assert.Equal(t, createdID, got.ID)
+		assert.Equal(t, FlowExport, got.Flow)
+		assert.Equal(t, []FlowOption{auxFlow}, got.StartableFlows)
+	})
+
+	t.Run("user lookup failure writes nothing", func(t *testing.T) {
+		env := newTestEnv(t)
+		sqlMock := env.withDB(t)
+		env.users.On("GetUser", mock.Anything, "trader-1").Return(nil, errors.New("not found"))
+
+		_, err := env.svc.CreateAndStartConsignment(context.Background(), "trader-1", "trade-export")
+		assert.ErrorContains(t, err, "trader user lookup failed")
+		require.NoError(t, sqlMock.ExpectationsWereMet())
+		assert.Empty(t, env.flows.reqs)
+	})
+
+	t.Run("company lookup failure writes nothing", func(t *testing.T) {
+		env := newTestEnv(t)
+		sqlMock := env.withDB(t)
+		env.users.On("GetUser", mock.Anything, "trader-1").Return(traderUser, nil)
+		env.companies.On("GetCompanyByOUHandle", mock.Anything, "acme").Return(nil, company.ErrCompanyNotFound)
+
+		_, err := env.svc.CreateAndStartConsignment(context.Background(), "trader-1", "trade-export")
+		assert.ErrorContains(t, err, "trader company lookup failed")
+		require.NoError(t, sqlMock.ExpectationsWereMet())
+	})
+
+	t.Run("an unknown template writes nothing", func(t *testing.T) {
+		env := newTestEnv(t)
+		sqlMock := env.withDB(t)
+		env.users.On("GetUser", mock.Anything, "trader-1").Return(traderUser, nil)
+		env.companies.On("GetCompanyByOUHandle", mock.Anything, "acme").Return(traderCompany, nil)
+
+		_, err := env.svc.CreateAndStartConsignment(context.Background(), "trader-1", "no-such-flow")
+		assert.ErrorContains(t, err, "no-such-flow")
+		require.NoError(t, sqlMock.ExpectationsWereMet())
+		assert.Empty(t, env.flows.reqs)
+	})
+
+	t.Run("no case flows registered writes nothing", func(t *testing.T) {
+		env := newTestEnv(t)
+		sqlMock := env.withDB(t)
+		env.svc.flows = nil
+		env.users.On("GetUser", mock.Anything, "trader-1").Return(traderUser, nil)
+		env.companies.On("GetCompanyByOUHandle", mock.Anything, "acme").Return(traderCompany, nil)
+
+		_, err := env.svc.CreateAndStartConsignment(context.Background(), "trader-1", "trade-export")
+		assert.ErrorContains(t, err, "no case flows registered")
+		require.NoError(t, sqlMock.ExpectationsWereMet())
+	})
+
+	t.Run("a failed write starts no flow", func(t *testing.T) {
+		env := newTestEnv(t)
+		sqlMock := env.withDB(t)
+		env.users.On("GetUser", mock.Anything, "trader-1").Return(traderUser, nil)
+		env.companies.On("GetCompanyByOUHandle", mock.Anything, "acme").Return(traderCompany, nil)
+		sqlMock.ExpectBegin()
+		sqlMock.ExpectExec(createCaseQuery).WillReturnError(sql.ErrConnDone)
+		sqlMock.ExpectRollback()
+
+		_, err := env.svc.CreateAndStartConsignment(context.Background(), "trader-1", "trade-export")
+		assert.ErrorIs(t, err, sql.ErrConnDone)
+		require.NoError(t, sqlMock.ExpectationsWereMet())
+		assert.Empty(t, env.flows.reqs)
+	})
+
+	t.Run("start failure", func(t *testing.T) {
+		env := newTestEnv(t)
+		sqlMock := env.withDB(t)
+		env.users.On("GetUser", mock.Anything, "trader-1").Return(traderUser, nil)
+		env.companies.On("GetCompanyByOUHandle", mock.Anything, "acme").Return(traderCompany, nil)
+		expectCreateConsignment(sqlMock, "trader-1", "acme", "co-acme")
+		env.flows.err = errors.New("engine down")
+
+		_, err := env.svc.CreateAndStartConsignment(context.Background(), "trader-1", "trade-export")
+		assert.ErrorContains(t, err, "engine down")
+		require.NoError(t, sqlMock.ExpectationsWereMet())
+	})
+}
+
+// recordingFlows records every flow start and calls onStart with its case ID first.
+type recordingFlows struct {
+	caseFlowsSpy
+	onStart func(caseID string)
+}
+
+func (f *recordingFlows) StartFlow(ctx context.Context, req caseflow.StartRequest) (*caseflow.Flow, error) {
+	f.onStart(req.CaseID)
+	return f.caseFlowsSpy.StartFlow(ctx, req)
 }
 
 // createInOneConnection runs createConsignment for c in a transaction on a pool of one
 // connection, which the transaction takes, so a write on the pool instead of the
 // transaction waits for it and times out.
-func createInOneConnection(t *testing.T, c *Consignment, expect func(sqlmock.Sqlmock)) error {
+func createInOneConnection(t *testing.T, c newConsignment, expect func(sqlmock.Sqlmock)) error {
 	t.Helper()
 	db, sqlMock := setupTestDB(t)
 	sqlDB, err := db.DB()
@@ -672,24 +514,23 @@ func createInOneConnection(t *testing.T, c *Consignment, expect func(sqlmock.Sql
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	expect(sqlMock)
-	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return createConsignment(ctx, tx, c, "acme")
-	})
+	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return createConsignment(ctx, tx, c) })
 	require.NoError(t, sqlMock.ExpectationsWereMet())
 	return err
 }
 
+var exportConsignment = newConsignment{ID: "C1", Flow: FlowExport, TraderID: "trader-1", TraderCompanyID: "co-1", TraderOUHandle: "acme"}
+
 // The case, its trader party and the consignments row are written in that order, in one
 // transaction, the case with the consignment's flow as its type and its trader as creator.
 func TestCreateConsignmentWritesTheCaseFirst(t *testing.T) {
-	c := &Consignment{ID: "C1", Flow: FlowExport, TraderID: "trader-1", TraderCompanyID: "co-1"}
-	err := createInOneConnection(t, c, func(m sqlmock.Sqlmock) {
+	err := createInOneConnection(t, exportConsignment, func(m sqlmock.Sqlmock) {
 		m.ExpectBegin()
 		m.ExpectExec(createCaseQuery).WithArgs("C1", "EXPORT", "trader-1").WillReturnResult(sqlmock.NewResult(0, 1))
 		m.ExpectExec(`INSERT INTO case_parties`).
-			WithArgs("C1", partyRoleTrader, caseparty.TypeOU, "acme", "trader-1", sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WithArgs("C1", partyRoleTrader, "ou", "acme", "trader-1", sqlmock.AnyArg(), sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 1))
-		m.ExpectExec(`(?i)INSERT INTO "consignments"`).WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectExec(`INSERT INTO consignments`).WithArgs("C1", FlowExport, "trader-1", "co-1").WillReturnResult(sqlmock.NewResult(0, 1))
 		m.ExpectCommit()
 	})
 	require.NoError(t, err)
@@ -697,7 +538,7 @@ func TestCreateConsignmentWritesTheCaseFirst(t *testing.T) {
 
 // A failed trader party write rolls back the case and writes no consignments row.
 func TestCreateConsignmentRollsBackWhenThePartyFails(t *testing.T) {
-	err := createInOneConnection(t, &Consignment{ID: "C1", Flow: FlowExport, TraderID: "trader-1"}, func(m sqlmock.Sqlmock) {
+	err := createInOneConnection(t, exportConsignment, func(m sqlmock.Sqlmock) {
 		m.ExpectBegin()
 		m.ExpectExec(createCaseQuery).WillReturnResult(sqlmock.NewResult(0, 1))
 		m.ExpectExec(`INSERT INTO case_parties`).WillReturnError(sql.ErrConnDone)
@@ -708,11 +549,11 @@ func TestCreateConsignmentRollsBackWhenThePartyFails(t *testing.T) {
 
 // A failed consignments insert rolls back the case and its trader party.
 func TestCreateConsignmentRollsBackWhenTheConsignmentFails(t *testing.T) {
-	err := createInOneConnection(t, &Consignment{ID: "C1", Flow: FlowExport, TraderID: "trader-1"}, func(m sqlmock.Sqlmock) {
+	err := createInOneConnection(t, exportConsignment, func(m sqlmock.Sqlmock) {
 		m.ExpectBegin()
 		m.ExpectExec(createCaseQuery).WillReturnResult(sqlmock.NewResult(0, 1))
 		m.ExpectExec(`INSERT INTO case_parties`).WillReturnResult(sqlmock.NewResult(0, 1))
-		m.ExpectExec(`(?i)INSERT INTO "consignments"`).WillReturnError(sql.ErrConnDone)
+		m.ExpectExec(`INSERT INTO consignments`).WillReturnError(sql.ErrConnDone)
 		m.ExpectRollback()
 	})
 	require.ErrorIs(t, err, sql.ErrConnDone)
@@ -721,7 +562,7 @@ func TestCreateConsignmentRollsBackWhenTheConsignmentFails(t *testing.T) {
 // An id that is already a case is refused before anything else is written, so no party
 // or consignment lands on that case.
 func TestCreateConsignmentRefusesAnExistingCase(t *testing.T) {
-	err := createInOneConnection(t, &Consignment{ID: "C1", Flow: FlowExport, TraderID: "trader-1"}, func(m sqlmock.Sqlmock) {
+	err := createInOneConnection(t, exportConsignment, func(m sqlmock.Sqlmock) {
 		m.ExpectBegin()
 		m.ExpectExec(createCaseQuery).WillReturnResult(sqlmock.NewResult(0, 0))
 		m.ExpectRollback()
