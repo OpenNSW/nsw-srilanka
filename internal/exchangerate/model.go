@@ -1,7 +1,8 @@
 // Package exchangerate keeps the exchange rates Customs publishes each week
 // (https://www.customs.gov.lk/exchange-rates/), which an admin replaces as a whole each week.
 // SLTB uses them to convert a CusDec's invoice amounts to LKR for its statistical value, until
-// Customs offers an API for the rates.
+// Customs offers an API for the rates. "Removing the exchange rates" in
+// configs/agency/sltb/README.md lists what to delete then.
 package exchangerate
 
 import (
