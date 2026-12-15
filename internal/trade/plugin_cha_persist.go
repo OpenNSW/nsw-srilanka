@@ -7,12 +7,19 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/OpenNSW/core/platform/caseparty"
 	"github.com/OpenNSW/core/platform/profile/company"
 	"github.com/OpenNSW/core/taskflow/plugins"
+	"github.com/OpenNSW/nsw-srilanka/internal/consignment"
 	chaprofile "github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
-	"gorm.io/gorm"
 )
+
+// CHAAssigner records the CHA a consignment's trader chose (see consignment.CHAWriter).
+type CHAAssigner interface {
+	// AssignCHA records the CHA company's OU as the consignment's "cha" party and names the
+	// consignment when name is not empty. A consignment that does not exist is
+	// consignment.ErrConsignmentNotFound.
+	AssignCHA(ctx context.Context, consignmentID, chaCompanyID, chaOUHandle, name string) error
+}
 
 // CHAPersistPlugin is a synchronous SYSTEM-task plugin that records the CHA company selected
 // during trade_1_cha_selection as the "cha" party of the consignment's case (case_parties).
@@ -34,19 +41,20 @@ import (
 // It is synchronous — it returns nil (not ErrSuspended) so the engine advances
 // immediately without waiting for any user or external action.
 type CHAPersistPlugin struct {
-	db             *gorm.DB
+	consignments   CHAAssigner
 	companyService company.Service
 }
 
-// NewCHAPersistPlugin creates a CHAPersistPlugin backed by db and companyService.
-func NewCHAPersistPlugin(db *gorm.DB, companyService company.Service) *CHAPersistPlugin {
-	if db == nil {
-		panic("db is nil")
+// NewCHAPersistPlugin creates a CHAPersistPlugin that records the CHA through consignments
+// and looks the company up in companyService.
+func NewCHAPersistPlugin(consignments CHAAssigner, companyService company.Service) *CHAPersistPlugin {
+	if consignments == nil {
+		panic("consignments is nil")
 	}
 	if companyService == nil {
 		panic("companyService is nil")
 	}
-	return &CHAPersistPlugin{db: db, companyService: companyService}
+	return &CHAPersistPlugin{consignments: consignments, companyService: companyService}
 }
 
 func (p *CHAPersistPlugin) Execute(ctx plugins.PluginContext, config json.RawMessage) error {
@@ -106,35 +114,18 @@ func (p *CHAPersistPlugin) Execute(ctx plugins.PluginContext, config json.RawMes
 	return nil
 }
 
-// assignCHA records the CHA company's OU (chaOUHandle) as the case's "cha" party and, when
-// name is not empty, names the case, in one transaction. A case that does not exist is a
-// permanent input error.
+// assignCHA records the CHA through p.consignments. A consignment that does not exist fails
+// the step for good, as bad input; any other failure is returned to be retried.
 func (p *CHAPersistPlugin) assignCHA(ctx context.Context, consignmentID, chaCompanyID, chaOUHandle, name string) error {
-	return p.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// One statement both names the case, when there is a name, and finds it.
-		result := tx.Exec(`UPDATE cases SET name = COALESCE(NULLIF(?, ''), name), updated_at = now() WHERE id = ?`, name, consignmentID)
-		if result.Error != nil {
-			return fmt.Errorf("cha_persist: failed to update consignment %q: %w", consignmentID, result.Error)
-		}
-		if result.RowsAffected == 0 {
-			return plugins.Permanent(plugins.ErrorTypeInput, fmt.Errorf("cha_persist: consignment %q not found", consignmentID))
-		}
-		// tx.Statement.ConnPool is the transaction's *sql.Tx, so the party commits with the case.
-		if err := caseparty.Assign(ctx, tx.Statement.ConnPool, caseparty.Party{
-			CaseID: consignmentID,
-			Role:   "cha",
-			Type:   caseparty.TypeOU,
-			ID:     chaOUHandle,
-		}); err != nil {
-			return fmt.Errorf("cha_persist: %w", err)
-		}
-		// TODO(#1412): remove with the consignments table. A deployment rolled back to a
-		// release that reads the CHA company from this column still finds it.
-		if err := tx.Exec(`UPDATE consignments SET cha_company_id = ?, updated_at = now() WHERE id = ?`, chaCompanyID, consignmentID).Error; err != nil {
-			return fmt.Errorf("cha_persist: failed to update consignment %q: %w", consignmentID, err)
-		}
+	err := p.consignments.AssignCHA(ctx, consignmentID, chaCompanyID, chaOUHandle, name)
+	if err == nil {
 		return nil
-	})
+	}
+	err = fmt.Errorf("cha_persist: %w", err)
+	if errors.Is(err, consignment.ErrConsignmentNotFound) {
+		return plugins.Permanent(plugins.ErrorTypeInput, err)
+	}
+	return err
 }
 
 // chaPersistConfig is the plugin_properties of the task template that runs CHAPersistPlugin.

@@ -1100,7 +1100,7 @@ func registerFlowPlugins(reg *plugins.Registry, db *gorm.DB, companyService comp
 		{taskplugins.TaskTypeSLPAContainerSplitBuilder, plugins.NewComputePlugin(taskplugins.SLPAContainerSplitBuilderFunc)},
 		{taskplugins.TaskTypeSLPAConsolidationResolve, plugins.NewComputePlugin(taskplugins.SLPAConsolidationResolveFunc)},
 		{taskplugins.TaskTypeCDNResultsCollector, plugins.NewComputePlugin(taskplugins.CDNResultsCollectorFunc)},
-		{"CHA_PERSIST_WRITER", trade.NewCHAPersistPlugin(db, companyService)},
+		{"CHA_PERSIST_WRITER", trade.NewCHAPersistPlugin(consignment.NewCHAWriter(db), companyService)},
 		{tasktypes.TaskTypeRefIDGenerator, tasktypes.NewRefIDGeneratorPlugin(refIDs)},
 		{tasktypes.TaskTypeHTMLDocumentGenerator, tasktypes.NewHTMLDocumentGeneratorPlugin(htmlTemplates, files, staticData)},
 		{taskplugins.TaskTypeSLPACaseContainers, taskplugins.NewSLPACaseContainersPlugin(caseTasks)},
