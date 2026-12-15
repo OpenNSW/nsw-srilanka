@@ -392,6 +392,9 @@ services:
 # org's defaults. The GovPay+ ids differ per environment, so these are
 # placeholders. Quote them: unquoted, 001 would be read as the number 1.
 payment:
+  # The refid issuer of the default payment reference format
+  # (<issuer>/payment_ref), used for fees without a format of their own.
+  referenceIssuer: TNSW
   methods:
     - id: govpay
       is_active: true
@@ -643,7 +646,6 @@ flows:
 # omit the section) leaves export off. Endpoint is the OTLP/HTTP base without
 # /v1/{metrics,traces,logs} — those paths are appended. serviceName is required
 # when endpoint is set so TNSW, CDA and EFC can be told apart.
-# Queries, fragments, and incomplete/nested /v1 signal paths fail startup.
 # Put authentication in headers, not in the endpoint URL.
 #
 # Local OpenObserve (`make otel`), API in Compose. OpenObserve requires Basic

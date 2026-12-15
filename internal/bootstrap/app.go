@@ -26,8 +26,12 @@ import (
 	"github.com/OpenNSW/core/platform/caseflow"
 	"github.com/OpenNSW/core/platform/caseparty"
 	"github.com/OpenNSW/core/platform/catalog"
+	platformmetrics "github.com/OpenNSW/core/platform/metrics"
 	"github.com/OpenNSW/core/platform/payloadschema"
 	nswpayment "github.com/OpenNSW/core/platform/payment"
+	"github.com/OpenNSW/core/platform/profile"
+	"github.com/OpenNSW/core/platform/profile/company"
+	"github.com/OpenNSW/core/platform/profile/user"
 	platformrenderer "github.com/OpenNSW/core/platform/renderer"
 	nswstorage "github.com/OpenNSW/core/platform/storage"
 	"github.com/OpenNSW/core/platform/storage/fileaccess"
@@ -51,8 +55,8 @@ import (
 	"github.com/OpenNSW/core/taskflow/renderer/zoneview"
 	"github.com/OpenNSW/core/taskflow/store"
 	gormstore "github.com/OpenNSW/core/taskflow/store/gorm"
+	"github.com/OpenNSW/core/telemetry"
 	"github.com/OpenNSW/core/temporal"
-	"github.com/OpenNSW/core/trace"
 	"github.com/OpenNSW/core/uiprojector"
 	workflow "github.com/OpenNSW/core/workflow"
 	"github.com/OpenNSW/nsw-srilanka/cmd/server/config"
@@ -64,14 +68,10 @@ import (
 	slpawebhook "github.com/OpenNSW/nsw-srilanka/external-integration/slpa/webhook"
 	"github.com/OpenNSW/nsw-srilanka/internal/consignment"
 	"github.com/OpenNSW/nsw-srilanka/internal/database"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 	taskplugins "github.com/OpenNSW/nsw-srilanka/internal/tasks/plugins"
 	taskrenderer "github.com/OpenNSW/nsw-srilanka/internal/tasks/renderer"
-	"github.com/OpenNSW/nsw-srilanka/internal/telemetry"
 	"github.com/OpenNSW/nsw-srilanka/internal/trade"
 	"github.com/OpenNSW/nsw-srilanka/internal/version"
 
@@ -193,7 +193,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	globalCatalog := &cfg.Catalog
 
 	paymentRepo := payment.NewRepository(db)
-	paymentRegistry, err := payment.NewRegistry(cfg.Payment, map[string]payment.Factory{
+	paymentRegistry, err := payment.NewRegistry(cfg.Payment.Config, map[string]payment.Factory{
 		govpay.MethodID: govpay.NewGovPayGateway,
 	})
 	if err != nil {
@@ -207,7 +207,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		_ = database.Close(db)
 		return nil, err
 	}
-	paymentService := payment.NewService(paymentRepo, paymentRegistry, nswpayment.NewRefGenerator(refIDs, paymentReferenceIssuer))
+	paymentService := payment.NewService(paymentRepo, paymentRegistry, nswpayment.NewRefGenerator(refIDs, cfg.Payment.EffectiveReferenceIssuer()))
 	// Built before payment and storage are handed to the task stack. Workers
 	// can emit events as soon as those services exist, so the auditor has to
 	// be attached here rather than after the task manager starts. Telemetry
@@ -240,7 +240,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	}()
 
 	chaService := cha.NewService(db)
-	companyService := company.NewService(db)
+	companyService := company.NewService(sqlDB)
 	userProfileService := user.NewService(sqlDB)
 
 	// Outbound HTTP caller configurations. Set before storage, which in
@@ -318,11 +318,23 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 			RenderConfigOf: tasks.RenderConfigs(artifacts),
 		}
 	}
+	taskObserver, err := platformmetrics.NewWorkflowObserver(tel.MeterProvider(), "task")
+	if err != nil {
+		temporalClient.Close()
+		_ = database.Close(db)
+		return nil, fmt.Errorf("failed to build task workflow metrics observer: %w", err)
+	}
+	parentObserver, err := platformmetrics.NewWorkflowObserver(tel.MeterProvider(), "workflow")
+	if err != nil {
+		temporalClient.Close()
+		_ = database.Close(db)
+		return nil, fmt.Errorf("failed to build parent workflow metrics observer: %w", err)
+	}
 	// One caseflow repository serves both the flows started on cases and the case
 	// attributes EXTERNAL_REVIEW sends, of which only the keys consignment lists.
 	flowRepo := caseflow.NewRepository(sqlDB)
 	sharedAttrs := caseflow.SharedAttributes{Repo: flowRepo, Keys: consignment.SharedCaseAttributes}
-	task, stopTask, err := initTask(db, temporalClient, remoteManager, paymentService, refIDs, companyService, storageStack.Service, fileTokens, sharedAttrs, artifacts, globalCatalog, cfg, onTaskCompleted)
+	task, stopTask, err := initTask(db, temporalClient, remoteManager, paymentService, refIDs, companyService, storageStack.Service, fileTokens, sharedAttrs, artifacts, globalCatalog, cfg, onTaskCompleted, taskObserver)
 	if err != nil {
 		temporalClient.Close()
 		_ = database.Close(db)
@@ -373,7 +385,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 		}
 	}
 
-	pr, stopParentRunner, err := wireParentRunner(temporalClient, cfg.Temporal.Namespace, tm, flowService)
+	pr, stopParentRunner, err := wireParentRunner(temporalClient, cfg.Temporal.Namespace, tm, flowService, parentObserver)
 	if err != nil {
 		_ = stopTask()
 		temporalClient.Close()
@@ -625,16 +637,18 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 	// Stage 8: Server Instantiation & Close Hook
 	// -------------------------------------------------------------------
 	// System log reads slog.Default (process stream, and OTLP when export
-	// is on from the early configureLogging). It sits inside trace so the
-	// line carries the trace id, and outside CORS so a preflight is logged
-	// too. CaptureRoute next to the mux records Pattern for Middleware:
-	// otelhttp copies the request before ServeMux sets it. Authentication
-	// attaches the principal on a child request; the log reads it back from
-	// authn.RequestCaller. 401/403 also emit a sparse category=security line.
+	// is on from the early configureLogging). It sits inside tel.Handler so
+	// the line carries the OTel span's trace id, and outside CORS so a
+	// preflight is logged too. telemetry.Routes and CaptureRoute sit next to
+	// the mux so both HTTP metrics and systemlog see r.Pattern even though
+	// middleware between tel.Handler and the mux copies the request.
+	// Authentication attaches the principal on a child request; the log reads
+	// it back from authn.RequestCaller. 401/403 also emit a sparse
+	// category=security line.
 	for _, name := range unwiredAudit {
 		slog.Warn(name + " audit is not wired: service has no WithAuditor")
 	}
-	handler := trace.TraceMiddleware(systemlog.Middleware(slog.Default())(cors.CORS(&cfg.CORS)(tel.Handler("tnsw-api", systemlog.CaptureRoute(mux)))))
+	handler := wrapHTTPHandler(tel, &cfg.CORS, mux)
 	server := newHTTPServer(cfg.Server, handler)
 
 	closeFn := func() error {
@@ -682,6 +696,18 @@ func logRequestLimit(cfg config.ServerConfig) {
 	}
 }
 
+func wrapHTTPHandler(tel *telemetry.Provider, corsCfg *cors.Config, mux *http.ServeMux) http.Handler {
+	return tel.Handler(
+		"tnsw-api",
+		systemlog.Middleware(slog.Default())(cors.CORS(corsCfg)(telemetry.Routes(systemlog.CaptureRoute(mux)))),
+		telemetry.WithSkipTracesFunc(isHealthProbe),
+	)
+}
+
+func isHealthProbe(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == "/health"
+}
+
 func newHTTPServer(cfg config.ServerConfig, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
@@ -692,11 +718,6 @@ func newHTTPServer(cfg config.ServerConfig, handler http.Handler) *http.Server {
 		IdleTimeout:       cfg.IdleTimeout,
 	}
 }
-
-// paymentReferenceIssuer is the issuer of the default payment reference format,
-// TNSW/payment_ref, which the refid section of the server config defines. A fee
-// without a reference format of its own is issued one in it.
-const paymentReferenceIssuer = "TNSW"
 
 // parentWorkflowQueue is the Temporal task queue the macro/parent workflow
 // runner polls.
@@ -754,7 +775,7 @@ func newAdminParkLogger(scope string) func(workflow.AdminParkPayload) error {
 // activator's StartTask is invoked to spawn the corresponding task workflow.
 // On parent-workflow completion, upstream.CompletionHandler is invoked so
 // the workflow's case can advance its state.
-func wireParentRunner(c client.Client, namespace string, activator parentTaskActivator, upstream parentUpstreamService) (workflow.TemporalManager, func() error, error) {
+func wireParentRunner(c client.Client, namespace string, activator parentTaskActivator, upstream parentUpstreamService, observer workflow.LifecycleObserver) (workflow.TemporalManager, func() error, error) {
 	if activator == nil {
 		return nil, nil, fmt.Errorf("parent task activator cannot be nil")
 	}
@@ -773,7 +794,7 @@ func wireParentRunner(c client.Client, namespace string, activator parentTaskAct
 		return nil
 	}
 
-	runner := workflow.NewTemporalManager(c, namespace, parentWorkflowQueue, onActivation, onCompletion)
+	runner := workflow.NewTemporalManager(c, namespace, parentWorkflowQueue, onActivation, onCompletion, workflow.WithLifecycleObserver(observer))
 	runner.RegisterAdminParkHandler(newAdminParkLogger("top-level workflow"))
 	if err := runner.StartWorker(); err != nil {
 		return nil, nil, fmt.Errorf("failed to start parent workflow worker: %w", err)
@@ -881,6 +902,16 @@ func contextStepNamespace(artifacts *artifact.Set) payloadschema.NamespaceOf {
 	}
 }
 
+// searchValidators returns the validators of the search services the trader portal
+// offers form values from (portals/apps/trader-app/src/services/searchService.ts).
+// A form naming any other service fails every submission on its step.
+func searchValidators(artifacts *artifact.Set, companies company.Service) payloadschema.SearchValidators {
+	return payloadschema.SearchValidators{
+		"static-data": registryStaticData{artifacts: artifacts},
+		"cha":         trade.NewCHASearchValidator(companies),
+	}
+}
+
 // taskManagerOptions makes the task manager refuse to complete or draft a step whose
 // template declares no authz extension, so a step that forgets its rule is closed to
 // everyone rather than open to anyone.
@@ -978,10 +1009,22 @@ func (p registryHTMLTemplates) HTMLTemplate(ctx context.Context, id string) ([]b
 }
 
 // registryStaticData adapts static_data artifacts to the HTML document
-// generator's StaticData. Each call reads the artifact through the registry,
+// generator's StaticData and to the payload schema check's SearchValidator of
+// static-data search fields. Each call reads the artifact through the registry,
 // so an edited artifact is seen on the next render, as everywhere else.
 type registryStaticData struct {
 	artifacts *artifact.Set
+}
+
+// Offers reports whether q's value is the const of a row of the static_data
+// artifact q's params.id names, as q's manifest version lists it.
+func (s registryStaticData) Offers(ctx context.Context, q payloadschema.SearchQuery) (bool, error) {
+	id, _ := q.Params["id"].(string)
+	if id == "" {
+		return false, errors.New(`static data: x-search params name no "id"`)
+	}
+	_, found, err := s.Title(ctx, q.ManifestVersion, id, q.Value)
+	return found, err
 }
 
 // Title returns the title of the row whose const is value in static_data
@@ -1092,6 +1135,7 @@ func initTask(
 	globalCatalog *catalog.Catalog,
 	cfg *config.Config,
 	onTaskCompleted orchestrator.TaskCompletedCallback,
+	observer workflow.LifecycleObserver,
 ) (*taskStack, func() error, error) {
 	// Instantiate flow plugins registry
 	pluginsRegistry := plugins.NewRegistry()
@@ -1144,7 +1188,7 @@ func initTask(
 		return tm.HandleTaskCompletion(ctx, completion)
 	}
 
-	workflowRunner := workflow.NewTemporalManager(temporalClient, cfg.Temporal.Namespace, "MICRO_WORKFLOW_QUEUE", microActivationHandler, microCompletionHandler)
+	workflowRunner := workflow.NewTemporalManager(temporalClient, cfg.Temporal.Namespace, "MICRO_WORKFLOW_QUEUE", microActivationHandler, microCompletionHandler, workflow.WithLifecycleObserver(observer))
 	logTaskPark := newAdminParkLogger("task workflow")
 	workflowRunner.RegisterAdminParkHandler(func(payload workflow.AdminParkPayload) error {
 		_ = logTaskPark(payload)
@@ -1161,7 +1205,7 @@ func initTask(
 	if err := taskauthzext.Register(extensionsRegistry, taskCatalog(globalCatalog)); err != nil {
 		return nil, nil, fmt.Errorf("register authz extension: %w", err)
 	}
-	if err := payloadschema.Register(extensionsRegistry, registryTemplateProvider{artifacts: artifacts}.GetTemplate, contextStepNamespace(artifacts)); err != nil {
+	if err := payloadschema.Register(extensionsRegistry, registryTemplateProvider{artifacts: artifacts}.GetTemplate, contextStepNamespace(artifacts), searchValidators(artifacts, companyService)); err != nil {
 		return nil, nil, fmt.Errorf("register payload schema extension: %w", err)
 	}
 	tm = orchestrator.NewTaskManager(taskStore, artifacts, pluginsRegistry, extensionsRegistry, workflowRunner, onTaskCompleted, taskRenderer, taskManagerOptions()...)

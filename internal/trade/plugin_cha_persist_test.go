@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
+	"github.com/OpenNSW/core/platform/profile/company"
 )
 
 // chaCompanies answers GetCompanyByID with one CHA-enabled company, whose data holds a TIN and

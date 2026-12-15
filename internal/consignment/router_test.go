@@ -21,9 +21,9 @@ import (
 	nswaudit "github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/core/platform/caseparty"
+	"github.com/OpenNSW/core/platform/profile/company"
+	"github.com/OpenNSW/core/platform/profile/user"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/user"
 )
 
 // testCatalogRoles satisfies validateRoles; tests unrelated to that check use it

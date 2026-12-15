@@ -14,8 +14,8 @@ import (
 	nswaudit "github.com/OpenNSW/core/platform/audit"
 	"github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/core/platform/catalog"
+	"github.com/OpenNSW/core/platform/profile/company"
 	"github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
-	"github.com/OpenNSW/nsw-srilanka/internal/profile/company"
 )
 
 const (

@@ -13,8 +13,8 @@ import (
 
 	"github.com/OpenNSW/core/database"
 	"github.com/OpenNSW/core/httputil"
+	"github.com/OpenNSW/core/telemetry"
 	"github.com/OpenNSW/nsw-srilanka/cmd/server/config"
-	"github.com/OpenNSW/nsw-srilanka/internal/telemetry"
 	"go.opentelemetry.io/otel"
 	collectorlog "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
@@ -101,12 +101,7 @@ func assertStartupRecord(t *testing.T, record *logspb.LogRecord, err error) {
 }
 
 func TestBuildFailureWithoutTelemetry(t *testing.T) {
-	logger := slog.Default()
-	correlationID := httputil.CorrelationIDFunc
-	t.Cleanup(func() {
-		slog.SetDefault(logger)
-		httputil.CorrelationIDFunc = correlationID
-	})
+	restoreStartupGlobals(t)
 	for _, endpoint := range []string{"", ":invalid"} {
 		t.Run(endpoint, func(t *testing.T) {
 			cfg := &config.Config{Database: database.Config{Postgres: &database.PostgresConfig{}}, Otel: telemetry.Config{Endpoint: endpoint, ServiceName: "startup-test"}}
@@ -164,12 +159,16 @@ func restoreStartupGlobals(t *testing.T) {
 	logger := slog.Default()
 	correlationID := httputil.CorrelationIDFunc
 	tracer := otel.GetTracerProvider()
+	meter := otel.GetMeterProvider()
 	propagator := otel.GetTextMapPropagator()
 	t.Cleanup(func() {
 		slog.SetDefault(logger)
 		httputil.CorrelationIDFunc = correlationID
 		if otel.GetTracerProvider() != tracer {
 			otel.SetTracerProvider(tracer)
+		}
+		if otel.GetMeterProvider() != meter {
+			otel.SetMeterProvider(meter)
 		}
 		if otel.GetTextMapPropagator() != propagator {
 			otel.SetTextMapPropagator(propagator)

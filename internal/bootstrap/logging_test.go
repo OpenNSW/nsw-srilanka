@@ -11,21 +11,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/OpenNSW/core/cors"
 	"github.com/OpenNSW/core/httputil"
 	nswaudit "github.com/OpenNSW/core/platform/audit"
-	"github.com/OpenNSW/core/trace"
+	"github.com/OpenNSW/core/telemetry"
 	"github.com/OpenNSW/nsw-srilanka/cmd/server/config"
+	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 func TestErrorResponseCorrelationIDMatchesTraceID(t *testing.T) {
-	// The correlationId returned to a client must equal the traceId in server
-	// logs, or a client-reported ID can't be looked up. See PR #276.
-	prevDefault := slog.Default()
-	prevCorrelationIDFunc := httputil.CorrelationIDFunc
-	t.Cleanup(func() {
-		slog.SetDefault(prevDefault)
-		httputil.CorrelationIDFunc = prevCorrelationIDFunc
-	})
+	// The correlationId returned to a client must equal the trace_id in server
+	// logs and the X-Trace-ID header, or a client-reported ID can't be looked up.
+	restoreStartupGlobals(t)
+
+	tel, err := telemetry.Start(context.Background(), telemetry.Config{})
+	if err != nil {
+		t.Fatalf("telemetry.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = tel.Shutdown(context.Background()) })
 
 	var logOutput bytes.Buffer
 	configureLogging(&config.Config{Server: config.ServerConfig{LogLevel: slog.LevelInfo}}, &logOutput)
@@ -33,8 +36,8 @@ func TestErrorResponseCorrelationIDMatchesTraceID(t *testing.T) {
 	var got httputil.ErrorResponse
 	var traceID string
 
-	h := trace.TraceMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		traceID = trace.GetTraceID(r.Context())
+	h := tel.Handler("test", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		traceID = telemetry.TraceID(r.Context())
 		slog.InfoContext(r.Context(), "handling request")
 		httputil.Error(w, r, http.StatusNotFound, "not found")
 	}))
@@ -49,10 +52,13 @@ func TestErrorResponseCorrelationIDMatchesTraceID(t *testing.T) {
 		t.Fatal("middleware did not set a trace ID")
 	}
 	if got.CorrelationID != traceID {
-		t.Fatalf("correlationId %q does not match traceId %q", got.CorrelationID, traceID)
+		t.Fatalf("correlationId %q does not match trace_id %q", got.CorrelationID, traceID)
 	}
-	if !strings.Contains(logOutput.String(), "traceId="+traceID) {
-		t.Fatalf("expected server log to contain traceId=%s, got: %s", traceID, logOutput.String())
+	if hdr := w.Header().Get(telemetry.TraceIDHeader); hdr != traceID {
+		t.Fatalf("%s header %q does not match trace_id %q", telemetry.TraceIDHeader, hdr, traceID)
+	}
+	if !strings.Contains(logOutput.String(), "trace_id="+traceID) {
+		t.Fatalf("expected server log to contain trace_id=%s, got: %s", traceID, logOutput.String())
 	}
 }
 
@@ -79,21 +85,24 @@ func TestConfigureLoggingAddSourceTiedToDebugLevel(t *testing.T) {
 // same way otelslog does, so a missing level filter would accept DEBUG.
 // WithAttrs is retained so category=audit from LogSink is visible on records.
 type alwaysEnabled struct {
-	levels *[]slog.Level
-	attrs  *[]map[string]string
-	bound  map[string]string
+	levels   *[]slog.Level
+	attrs    *[]map[string]string
+	traceIDs *[]string
+	bound    map[string]string
 }
 
 func newAlwaysEnabled() *alwaysEnabled {
 	levels := []slog.Level{}
 	attrs := []map[string]string{}
-	return &alwaysEnabled{levels: &levels, attrs: &attrs, bound: map[string]string{}}
+	traceIDs := []string{}
+	return &alwaysEnabled{levels: &levels, attrs: &attrs, traceIDs: &traceIDs, bound: map[string]string{}}
 }
 
 func (h *alwaysEnabled) Enabled(context.Context, slog.Level) bool { return true }
 
-func (h *alwaysEnabled) Handle(_ context.Context, r slog.Record) error {
+func (h *alwaysEnabled) Handle(ctx context.Context, r slog.Record) error {
 	*h.levels = append(*h.levels, r.Level)
+	*h.traceIDs = append(*h.traceIDs, telemetry.TraceID(ctx))
 	got := map[string]string{}
 	for k, v := range h.bound {
 		got[k] = v
@@ -114,7 +123,7 @@ func (h *alwaysEnabled) WithAttrs(attrs []slog.Attr) slog.Handler {
 	for _, a := range attrs {
 		bound[a.Key] = a.Value.String()
 	}
-	return &alwaysEnabled{levels: h.levels, attrs: h.attrs, bound: bound}
+	return &alwaysEnabled{levels: h.levels, attrs: h.attrs, traceIDs: h.traceIDs, bound: bound}
 }
 
 func (h *alwaysEnabled) WithGroup(string) slog.Handler { return h }
@@ -247,21 +256,102 @@ func TestConfigureLoggingStampsSystemCategory(t *testing.T) {
 	}
 }
 
-func TestConfigureLoggingExtrasIncludeTraceID(t *testing.T) {
+func TestConfigureLoggingExtrasReceiveSpanContext(t *testing.T) {
 	prevDefault := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(prevDefault) })
 
 	extra := newAlwaysEnabled()
 	configureLogging(&config.Config{Server: config.ServerConfig{LogLevel: slog.LevelInfo}}, io.Discard, extra)
 
-	const traceID = "abc123"
-	ctx := trace.ContextWithTraceID(context.Background(), traceID)
+	traceID, err := oteltrace.TraceIDFromHex("0102030405060708090a0b0c0d0e0f10")
+	if err != nil {
+		t.Fatalf("parse trace ID: %v", err)
+	}
+	ctx := oteltrace.ContextWithSpanContext(context.Background(), oteltrace.NewSpanContext(oteltrace.SpanContextConfig{
+		TraceID: traceID,
+		SpanID:  oteltrace.SpanID{1},
+	}))
 	slog.InfoContext(ctx, "handled")
 
-	if len(*extra.attrs) != 1 {
-		t.Fatalf("extra records = %d, want 1", len(*extra.attrs))
+	if len(*extra.traceIDs) != 1 {
+		t.Fatalf("extra records = %d, want 1", len(*extra.traceIDs))
 	}
-	if (*extra.attrs)[0]["traceId"] != traceID {
-		t.Fatalf("traceId = %q, want %q", (*extra.attrs)[0]["traceId"], traceID)
+	if (*extra.traceIDs)[0] != traceID.String() {
+		t.Fatalf("trace_id = %q, want %q", (*extra.traceIDs)[0], traceID.String())
+	}
+}
+
+func TestIsHealthProbe(t *testing.T) {
+	tests := []struct {
+		method, path string
+		want         bool
+	}{
+		{http.MethodGet, "/health", true},
+		{http.MethodHead, "/health", true},
+		{http.MethodPost, "/health", false},
+		{http.MethodGet, "/api/v1/health", false},
+	}
+	for _, tc := range tests {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		if got := isHealthProbe(req); got != tc.want {
+			t.Errorf("isHealthProbe(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestWrapHTTPHandler_TracesAndLogsMatchedRoute(t *testing.T) {
+	restoreStartupGlobals(t)
+
+	tel, err := telemetry.Start(context.Background(), telemetry.Config{})
+	if err != nil {
+		t.Fatalf("telemetry.Start: %v", err)
+	}
+	t.Cleanup(func() { _ = tel.Shutdown(context.Background()) })
+
+	var logOutput bytes.Buffer
+	configureLogging(&config.Config{Server: config.ServerConfig{LogLevel: slog.LevelInfo}}, &logOutput)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /api/v1/items/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	h := wrapHTTPHandler(tel, &cors.Config{}, mux)
+
+	// Health probe skips server span and systemlog.
+	healthRec := httptest.NewRecorder()
+	h.ServeHTTP(healthRec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if healthRec.Code != http.StatusOK {
+		t.Fatalf("health status = %d, want 200", healthRec.Code)
+	}
+	if got := healthRec.Header().Get(telemetry.TraceIDHeader); got != "" {
+		t.Fatalf("health %s = %q, want empty", telemetry.TraceIDHeader, got)
+	}
+	if logOutput.Len() != 0 {
+		t.Fatalf("health probe logged unexpectedly: %s", logOutput.String())
+	}
+
+	// API request gets trace span, X-Trace-ID header, and systemlog with trace_id and matched pattern.
+	apiRec := httptest.NewRecorder()
+	h.ServeHTTP(apiRec, httptest.NewRequest(http.MethodGet, "/api/v1/items/42", nil))
+	if apiRec.Code != http.StatusNoContent {
+		t.Fatalf("api status = %d, want 204", apiRec.Code)
+	}
+	traceID := apiRec.Header().Get(telemetry.TraceIDHeader)
+	if len(traceID) != 32 {
+		t.Fatalf("api %s = %q, want 32 hex chars", telemetry.TraceIDHeader, traceID)
+	}
+	logged := logOutput.String()
+	for _, want := range []string{
+		"category=system",
+		"trace_id=" + traceID,
+		`pattern="GET /api/v1/items/{id}"`,
+	} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("systemlog missing %s; got: %s", want, logged)
+		}
 	}
 }
