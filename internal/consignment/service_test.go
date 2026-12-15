@@ -18,6 +18,7 @@ import (
 	"github.com/OpenNSW/core/artifact"
 	"github.com/OpenNSW/core/artifact/testutil"
 	"github.com/OpenNSW/core/platform/caseflow"
+	"github.com/OpenNSW/core/platform/caseparty"
 	"github.com/OpenNSW/core/platform/profile/company"
 	"github.com/OpenNSW/core/platform/profile/user"
 	"github.com/OpenNSW/core/taskflow/store"
@@ -425,18 +426,12 @@ func TestConsignmentService_GetConsignmentByID_NotFound(t *testing.T) {
 	assert.ErrorIs(t, err, ErrConsignmentNotFound)
 }
 
-// caseFlowsSpy records each case created and each StartFlow request, and answers StartFlow
-// with err; Flows returns flows.
+// caseFlowsSpy records each StartFlow request, and answers StartFlow with err; Flows
+// returns flows.
 type caseFlowsSpy struct {
-	cases []string
 	reqs  []caseflow.StartRequest
 	err   error
 	flows []caseflow.Flow
-}
-
-func (f *caseFlowsSpy) EnsureCase(_ context.Context, caseID string) error {
-	f.cases = append(f.cases, caseID)
-	return nil
 }
 
 func (f *caseFlowsSpy) Flows(context.Context, string) ([]caseflow.Flow, error) {
@@ -480,7 +475,7 @@ func TestConsignmentService_CreateAndStartConsignment_Success(t *testing.T) {
 	mockUser.On("GetUser", mock.Anything, traderID).Return(&user.Record{ID: traderID, OUHandle: "trader-ou"}, nil)
 	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").Return(&company.Record{ID: traderCompanyID, Name: "Adam PVT LTD", OUHandle: "trader-ou", Data: []byte(`{"cmsKey":"secret"}`)}, nil)
 
-	expectCreateConsignment(sqlMock)
+	expectCreateConsignment(sqlMock, traderID)
 	sqlMock.ExpectQuery(`(?i)SELECT .* FROM "consignments" JOIN cases`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "flow", "trader_id", "trader_company_id", "state", "created_at", "updated_at"}).
 			AddRow(returnedID, "EXPORT", traderID, traderCompanyID, "IN_PROGRESS", time.Now(), time.Now()))
@@ -498,7 +493,6 @@ func TestConsignmentService_CreateAndStartConsignment_Success(t *testing.T) {
 	require.Len(t, flows.reqs, 1)
 	req := flows.reqs[0]
 	assert.NotEmpty(t, req.CaseID)
-	assert.Equal(t, []string{req.CaseID}, flows.cases)
 	assert.Empty(t, req.WorkflowID)
 	assert.Equal(t, defaultExportWorkflowTemplateID, req.TemplateID)
 	assert.Contains(t, req.Vars, "traderCompany")
@@ -547,7 +541,7 @@ func TestConsignmentService_CreateAndStartConsignment_StartFlowFails(t *testing.
 	mockUser.On("GetUser", mock.Anything, "trader1").Return(&user.Record{ID: "trader1", OUHandle: "trader-ou"}, nil)
 	mockCompany.On("GetCompanyByOUHandle", mock.Anything, "trader-ou").Return(&company.Record{ID: "co1", OUHandle: "trader-ou", Data: []byte(`{}`)}, nil)
 
-	expectCreateConsignment(sqlMock)
+	expectCreateConsignment(sqlMock, "trader1")
 
 	_, err := svc.CreateAndStartConsignment(context.Background(), "trader1", defaultExportWorkflowTemplateID)
 	assert.Error(t, err)
@@ -666,25 +660,71 @@ func TestConsignmentService_GetConsignmentByID_BuildDTOError(t *testing.T) {
 	assert.Contains(t, err.Error(), "task store not initialized")
 }
 
-// A failed trader party write rolls back the consignment's insert with it. The pool holds one
-// connection, which the transaction takes, so a party write on the pool instead of the
+// createInOneConnection runs createConsignment for c in a transaction on a pool of one
+// connection, which the transaction takes, so a write on the pool instead of the
 // transaction waits for it and times out.
-func TestCreateConsignmentRollsBackWhenThePartyFails(t *testing.T) {
+func createInOneConnection(t *testing.T, c *Consignment, expect func(sqlmock.Sqlmock)) error {
+	t.Helper()
 	db, sqlMock := setupTestDB(t)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	sqlMock.ExpectBegin()
-	sqlMock.ExpectExec(`(?i)INSERT INTO "consignments"`).WillReturnResult(sqlmock.NewResult(1, 1))
-	sqlMock.ExpectExec(`INSERT INTO case_parties`).WillReturnError(sql.ErrConnDone)
-	sqlMock.ExpectRollback()
-
-	c := &Consignment{ID: "C1", TraderID: "trader-1"}
+	expect(sqlMock)
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return createConsignment(ctx, tx, c, "acme")
 	})
-	require.ErrorIs(t, err, sql.ErrConnDone)
 	require.NoError(t, sqlMock.ExpectationsWereMet())
+	return err
+}
+
+// The case, its trader party and the consignments row are written in that order, in one
+// transaction, the case with the consignment's flow as its type and its trader as creator.
+func TestCreateConsignmentWritesTheCaseFirst(t *testing.T) {
+	c := &Consignment{ID: "C1", Flow: FlowExport, TraderID: "trader-1", TraderCompanyID: "co-1"}
+	err := createInOneConnection(t, c, func(m sqlmock.Sqlmock) {
+		m.ExpectBegin()
+		m.ExpectExec(createCaseQuery).WithArgs("C1", "EXPORT", "trader-1").WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectExec(`INSERT INTO case_parties`).
+			WithArgs("C1", partyRoleTrader, caseparty.TypeOU, "acme", "trader-1", sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectExec(`(?i)INSERT INTO "consignments"`).WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectCommit()
+	})
+	require.NoError(t, err)
+}
+
+// A failed trader party write rolls back the case and writes no consignments row.
+func TestCreateConsignmentRollsBackWhenThePartyFails(t *testing.T) {
+	err := createInOneConnection(t, &Consignment{ID: "C1", Flow: FlowExport, TraderID: "trader-1"}, func(m sqlmock.Sqlmock) {
+		m.ExpectBegin()
+		m.ExpectExec(createCaseQuery).WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectExec(`INSERT INTO case_parties`).WillReturnError(sql.ErrConnDone)
+		m.ExpectRollback()
+	})
+	require.ErrorIs(t, err, sql.ErrConnDone)
+}
+
+// A failed consignments insert rolls back the case and its trader party.
+func TestCreateConsignmentRollsBackWhenTheConsignmentFails(t *testing.T) {
+	err := createInOneConnection(t, &Consignment{ID: "C1", Flow: FlowExport, TraderID: "trader-1"}, func(m sqlmock.Sqlmock) {
+		m.ExpectBegin()
+		m.ExpectExec(createCaseQuery).WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectExec(`INSERT INTO case_parties`).WillReturnResult(sqlmock.NewResult(0, 1))
+		m.ExpectExec(`(?i)INSERT INTO "consignments"`).WillReturnError(sql.ErrConnDone)
+		m.ExpectRollback()
+	})
+	require.ErrorIs(t, err, sql.ErrConnDone)
+}
+
+// An id that is already a case is refused before anything else is written, so no party
+// or consignment lands on that case.
+func TestCreateConsignmentRefusesAnExistingCase(t *testing.T) {
+	err := createInOneConnection(t, &Consignment{ID: "C1", Flow: FlowExport, TraderID: "trader-1"}, func(m sqlmock.Sqlmock) {
+		m.ExpectBegin()
+		m.ExpectExec(createCaseQuery).WillReturnResult(sqlmock.NewResult(0, 0))
+		m.ExpectRollback()
+	})
+	require.ErrorIs(t, err, caseflow.ErrCaseExists)
 }

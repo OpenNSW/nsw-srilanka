@@ -88,8 +88,6 @@ type flowRepo struct{ flows map[string]*caseflow.Flow }
 
 func newFlowRepo() *flowRepo { return &flowRepo{flows: map[string]*caseflow.Flow{}} }
 
-func (r *flowRepo) EnsureCase(context.Context, string) error { return nil }
-
 func (r *flowRepo) Record(_ context.Context, f caseflow.Flow, _ *caseflow.Owner, _ *caseflow.CaseInfo) error {
 	if _, ok := r.flows[f.WorkflowID]; !ok {
 		f.Status = caseflow.StatusStarting
