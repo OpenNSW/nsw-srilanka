@@ -14,9 +14,9 @@ require (
 	github.com/OpenNSW/core/notification v0.3.0
 	github.com/OpenNSW/core/pagination v0.1.0
 	github.com/OpenNSW/core/payment v0.6.0
-	github.com/OpenNSW/core/platform v0.0.0-20261214084418-1797681d0498
+	github.com/OpenNSW/core/platform v0.0.0-20261215042428-15cc89bc69d6
 	github.com/OpenNSW/core/refid v0.5.0
-	github.com/OpenNSW/core/remote v0.9.0
+	github.com/OpenNSW/core/remote v0.9.1-0.20261214110025-f8364bdf1042
 	github.com/OpenNSW/core/replay v0.0.0-20261119070135-f8da807a00b9
 	github.com/OpenNSW/core/secret v0.2.0
 	github.com/OpenNSW/core/shared v0.4.0
@@ -97,6 +97,7 @@ require (
 	go.opentelemetry.io/otel/sdk/log v1.47.0 // indirect
 	go.opentelemetry.io/otel/sdk/metric v1.47.0 // indirect
 	go.temporal.io/api v1.64.4 // indirect
+	go.temporal.io/sdk/contrib/opentelemetry v0.9.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
