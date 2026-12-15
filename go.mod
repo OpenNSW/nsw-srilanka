@@ -23,7 +23,7 @@ require (
 	github.com/OpenNSW/core/staticdata v0.0.0-20261119094345-8e4e7a003f80
 	github.com/OpenNSW/core/storage v0.5.0
 	github.com/OpenNSW/core/telemetry v0.0.0-20261214053320-9f4422ece412
-	github.com/OpenNSW/core/temporal v0.1.0
+	github.com/OpenNSW/core/temporal v0.1.1-0.20261215042428-15cc89bc69d6
 	github.com/OpenNSW/core/uiprojector v0.3.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
