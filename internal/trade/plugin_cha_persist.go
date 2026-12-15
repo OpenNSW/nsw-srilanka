@@ -10,7 +10,6 @@ import (
 	"github.com/OpenNSW/core/platform/caseparty"
 	"github.com/OpenNSW/core/platform/profile/company"
 	"github.com/OpenNSW/core/taskflow/plugins"
-	"github.com/OpenNSW/nsw-srilanka/internal/consignment"
 	chaprofile "github.com/OpenNSW/nsw-srilanka/internal/profile/cha"
 	"gorm.io/gorm"
 )
@@ -23,8 +22,7 @@ import (
 // workflow variable. Without this write-back, the CHA-role visibility filter and task
 // ownership (which read the case's "cha" party) would never match these consignments. This
 // plugin runs immediately after CHA selection completes, validates the chosen company is
-// CHA-enabled, and records it, replacing an earlier selection. It also still writes the
-// consignment's cha_company_id column, until a later migration drops it.
+// CHA-enabled, and records it, replacing an earlier selection.
 //
 // Access to the consignment is company-wide — any user in the selected CHA company's OU can
 // act on it — so only the company's OU is recorded; no individual CHA user is assigned.
@@ -109,19 +107,19 @@ func (p *CHAPersistPlugin) Execute(ctx plugins.PluginContext, config json.RawMes
 }
 
 // assignCHA records the CHA company's OU (chaOUHandle) as the case's "cha" party and, when
-// name is not empty, names the case, in one transaction.
+// name is not empty, names the case, in one transaction. A case that does not exist is a
+// permanent input error.
 func (p *CHAPersistPlugin) assignCHA(ctx context.Context, consignmentID, chaCompanyID, chaOUHandle, name string) error {
 	return p.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&consignment.Consignment{}).
-			Where("id = ?", consignmentID).
-			Update("cha_company_id", chaCompanyID)
+		// One statement both names the case, when there is a name, and finds it.
+		result := tx.Exec(`UPDATE cases SET name = COALESCE(NULLIF(?, ''), name), updated_at = now() WHERE id = ?`, name, consignmentID)
 		if result.Error != nil {
 			return fmt.Errorf("cha_persist: failed to update consignment %q: %w", consignmentID, result.Error)
 		}
 		if result.RowsAffected == 0 {
 			return plugins.Permanent(plugins.ErrorTypeInput, fmt.Errorf("cha_persist: consignment %q not found", consignmentID))
 		}
-		// tx.Statement.ConnPool is the transaction's *sql.Tx, so the party commits with the update.
+		// tx.Statement.ConnPool is the transaction's *sql.Tx, so the party commits with the case.
 		if err := caseparty.Assign(ctx, tx.Statement.ConnPool, caseparty.Party{
 			CaseID: consignmentID,
 			Role:   "cha",
@@ -130,11 +128,10 @@ func (p *CHAPersistPlugin) assignCHA(ctx context.Context, consignmentID, chaComp
 		}); err != nil {
 			return fmt.Errorf("cha_persist: %w", err)
 		}
-		if name == "" {
-			return nil
-		}
-		if err := tx.Exec(`UPDATE cases SET name = ?, updated_at = now() WHERE id = ?`, name, consignmentID).Error; err != nil {
-			return fmt.Errorf("cha_persist: failed to name consignment %q: %w", consignmentID, err)
+		// TODO(#1412): remove with the consignments table. A deployment rolled back to a
+		// release that reads the CHA company from this column still finds it.
+		if err := tx.Exec(`UPDATE consignments SET cha_company_id = ?, updated_at = now() WHERE id = ?`, chaCompanyID, consignmentID).Error; err != nil {
+			return fmt.Errorf("cha_persist: failed to update consignment %q: %w", consignmentID, err)
 		}
 		return nil
 	})

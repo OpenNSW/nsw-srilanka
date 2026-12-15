@@ -57,6 +57,25 @@ func pluginContext(inputs map[string]any) plugins.PluginContext {
 	}
 }
 
+// expectCase expects the plugin to find case C1 and name it name, or keep its name when
+// name is empty; found is whether C1 exists.
+func expectCase(mock sqlmock.Sqlmock, name string, found bool) {
+	var rows int64
+	if found {
+		rows = 1
+	}
+	mock.ExpectExec(`UPDATE cases SET name = COALESCE\(NULLIF\(\$1, ''\), name\), updated_at = now\(\) WHERE id = \$2`).
+		WithArgs(name, "C1").
+		WillReturnResult(sqlmock.NewResult(0, rows))
+}
+
+// expectLegacyCHA expects the plugin to write cha-1 to C1's consignments row.
+func expectLegacyCHA(mock sqlmock.Sqlmock) {
+	mock.ExpectExec(`UPDATE consignments SET cha_company_id = \$1, updated_at = now\(\) WHERE id = \$2`).
+		WithArgs("cha-1", "C1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+}
+
 // expectCHAParty expects the plugin to record cha-1's OU as case C1's "cha" party,
 // replacing an earlier one.
 func expectCHAParty(mock sqlmock.Sqlmock) {
@@ -68,12 +87,9 @@ func expectCHAParty(mock sqlmock.Sqlmock) {
 func TestCHAPersistNamesTheCase(t *testing.T) {
 	p, mock := newCHAPersist(t)
 	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "consignments" SET "cha_company_id"=\$1.* WHERE id = \$3`).
-		WithArgs("cha-1", sqlmock.AnyArg(), "C1").
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectCase(mock, "Tea to Rotterdam", true)
 	expectCHAParty(mock)
-	mock.ExpectExec(`UPDATE cases SET name`).WithArgs("Tea to Rotterdam", "C1").
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectLegacyCHA(mock)
 	mock.ExpectCommit()
 
 	err := p.Execute(pluginContext(map[string]any{"cha_company_id": "cha-1", "consignment_name": "Tea to Rotterdam"}), nil)
@@ -88,9 +104,9 @@ func TestCHAPersistNamesTheCase(t *testing.T) {
 func TestCHAPersistWithoutName(t *testing.T) {
 	p, mock := newCHAPersist(t)
 	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "consignments" SET "cha_company_id"`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectCase(mock, "", true)
 	expectCHAParty(mock)
+	expectLegacyCHA(mock)
 	mock.ExpectCommit()
 
 	// A blank name leaves the case's name alone.
@@ -103,11 +119,11 @@ func TestCHAPersistWithoutName(t *testing.T) {
 	}
 }
 
+// A case that does not exist is refused before any party is written.
 func TestCHAPersistUnknownConsignment(t *testing.T) {
 	p, mock := newCHAPersist(t)
 	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "consignments" SET "cha_company_id"`).
-		WillReturnResult(sqlmock.NewResult(0, 0))
+	expectCase(mock, "Tea", false)
 	mock.ExpectRollback()
 
 	err := p.Execute(pluginContext(map[string]any{"cha_company_id": "cha-1", "consignment_name": "Tea"}), nil)
@@ -265,9 +281,9 @@ func TestCHAPersistEmitsTheConfiguredDetails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p, mock := newCHAPersist(t)
 			mock.ExpectBegin()
-			mock.ExpectExec(`UPDATE "consignments" SET "cha_company_id"`).
-				WillReturnResult(sqlmock.NewResult(0, 1))
+			expectCase(mock, "", true)
 			expectCHAParty(mock)
+			expectLegacyCHA(mock)
 			mock.ExpectCommit()
 
 			ctx := pluginContext(map[string]any{"cha_company_id": "cha-1"})
@@ -302,8 +318,7 @@ func TestCHAPersistRejectsAnInvalidConfigBeforeAnything(t *testing.T) {
 func TestCHAPersistEmitsNothingWhenTheWriteFails(t *testing.T) {
 	p, mock := newCHAPersist(t)
 	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "consignments" SET "cha_company_id"`).
-		WillReturnResult(sqlmock.NewResult(0, 0))
+	expectCase(mock, "", false)
 	mock.ExpectRollback()
 
 	ctx := pluginContext(map[string]any{"cha_company_id": "cha-1"})
@@ -312,7 +327,7 @@ func TestCHAPersistEmitsNothingWhenTheWriteFails(t *testing.T) {
 	assert.NotContains(t, ctx.Record.Data, "cha")
 }
 
-// A failed party write rolls back the consignment's update with it. The pool holds one
+// A failed party write rolls back the case's update with it. The pool holds one
 // connection, which the transaction takes, so a party write on the pool instead of the
 // transaction waits for it and times out.
 func TestCHAPersistRollsBackWhenThePartyFails(t *testing.T) {
@@ -321,8 +336,7 @@ func TestCHAPersistRollsBackWhenThePartyFails(t *testing.T) {
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	mock.ExpectBegin()
-	mock.ExpectExec(`UPDATE "consignments" SET "cha_company_id"`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectCase(mock, "", true)
 	mock.ExpectExec(`INSERT INTO case_parties`).WillReturnError(sql.ErrConnDone)
 	mock.ExpectRollback()
 
@@ -332,5 +346,34 @@ func TestCHAPersistRollsBackWhenThePartyFails(t *testing.T) {
 	defer cancel()
 	require.ErrorIs(t, p.Execute(ctx, nil), sql.ErrConnDone)
 	assert.NotContains(t, ctx.Record.Data, "cha")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A failed write of the consignments row's CHA rolls back the case and its party.
+func TestCHAPersistRollsBackWhenTheLegacyWriteFails(t *testing.T) {
+	p, mock := newCHAPersist(t)
+	mock.ExpectBegin()
+	expectCase(mock, "", true)
+	expectCHAParty(mock)
+	mock.ExpectExec(`UPDATE consignments SET cha_company_id`).WillReturnError(sql.ErrConnDone)
+	mock.ExpectRollback()
+
+	ctx := pluginContext(map[string]any{"cha_company_id": "cha-1"})
+	require.ErrorIs(t, p.Execute(ctx, nil), sql.ErrConnDone)
+	assert.NotContains(t, ctx.Record.Data, "cha")
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A case with no consignments row, as one created after the table is retired, still gets
+// its CHA: the row's update needs no row.
+func TestCHAPersistWithoutAConsignmentsRow(t *testing.T) {
+	p, mock := newCHAPersist(t)
+	mock.ExpectBegin()
+	expectCase(mock, "", true)
+	expectCHAParty(mock)
+	mock.ExpectExec(`UPDATE consignments SET cha_company_id`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	require.NoError(t, p.Execute(pluginContext(map[string]any{"cha_company_id": "cha-1"}), nil))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
