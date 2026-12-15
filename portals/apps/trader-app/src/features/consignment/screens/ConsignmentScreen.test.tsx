@@ -37,8 +37,6 @@ function makeConsignment(id: string): ConsignmentSummary {
     id,
     name: `Shipment ${id}`,
     flow: 'EXPORT',
-    traderId: 't-1',
-    callerRoles: [],
     state: 'IN_PROGRESS',
     items: [],
     createdAt: '2026-01-01T00:00:00Z',

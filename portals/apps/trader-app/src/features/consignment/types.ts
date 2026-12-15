@@ -94,15 +94,10 @@ export interface ConsignmentItem {
   hsCode: HSCodeDetails
 }
 
-export type CallerRole = 'trader' | 'cha'
-
 export interface ConsignmentSummary {
   id: string
   name?: string
   flow: TradeFlow
-  traderId: string
-  // The roles the signed-in user acts in on this consignment.
-  callerRoles: CallerRole[]
   state: ConsignmentState
   items: ConsignmentItem[]
   createdAt: string
@@ -115,7 +110,6 @@ export interface ConsignmentDetail {
   id: string
   name?: string
   flow: TradeFlow
-  traderId: string
   state: ConsignmentState
   items: ConsignmentItem[]
   globalContext: GlobalContext

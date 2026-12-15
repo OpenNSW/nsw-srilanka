@@ -117,5 +117,7 @@ export interface ConsignmentFlow {
 
 // The admin view of a consignment: its detail plus its flows, oldest first.
 export interface AdminConsignmentDetail extends ConsignmentDetail {
+  // The trader user who created the consignment.
+  traderId: string
   flows: ConsignmentFlow[]
 }
