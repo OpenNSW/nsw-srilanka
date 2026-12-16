@@ -4,6 +4,11 @@ import { useAdminConsignment, useAdminConsignmentLookup } from '@/features/admin
 import { getCaseForAdmin, getConsignmentForAdmin } from '@/features/admin/service'
 import type { AdminConsignmentDetail } from '@/features/admin/types'
 
+// config.js sets this in the app; @/constants reads it as it loads.
+vi.hoisted(() => {
+  window.__APP_CONFIG__ = { API_BASE_URL: 'http://api.test' }
+})
+
 // An agency deployment shows cases. isAgencyMode is read once as the hooks module loads, so this
 // case gets a file of its own.
 vi.mock('@/features/case/mode', () => ({ isAgencyMode: true }))

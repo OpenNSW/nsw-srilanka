@@ -61,7 +61,7 @@ function renderScreen(path: string, pattern = PATTERN) {
   const router = createMemoryRouter(
     [
       { path: pattern, element: <AdminConsignmentEngineStatusScreen /> },
-      { path: '/admin', element: <p>Dashboard</p> },
+      { path: '/admin/search', element: <p>Search</p> },
     ],
     { initialEntries: [path] },
   )
@@ -99,8 +99,8 @@ describe('AdminConsignmentEngineStatusScreen', () => {
     expect(await screen.findByText('Shipment c-1')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('link', { name: 'Back to search' }))
-    expect(await screen.findByText('Dashboard')).toBeTruthy()
-    expect(router.state.location.pathname).toBe('/admin')
+    expect(await screen.findByText('Search')).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/admin/search')
   })
 
   it('offers the way back to the admin search when the consignment is not found', async () => {
@@ -109,15 +109,15 @@ describe('AdminConsignmentEngineStatusScreen', () => {
     expect(await screen.findByText('Consignment not found')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('link', { name: 'Back to search' }))
-    expect(await screen.findByText('Dashboard')).toBeTruthy()
-    expect(router.state.location.pathname).toBe('/admin')
+    expect(await screen.findByText('Search')).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/admin/search')
   })
 
   it('offers the way back to the admin search when the load fails', async () => {
     mockGetConsignment.mockRejectedValueOnce(new Error('network down'))
     renderScreen('/admin/consignments/c-1')
     expect(await screen.findByText('Failed to load consignment')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Back to search' }).getAttribute('href')).toBe('/admin')
+    expect(screen.getByRole('link', { name: 'Back to search' }).getAttribute('href')).toBe('/admin/search')
   })
 
   it('asks for an ID when the route has none', () => {
