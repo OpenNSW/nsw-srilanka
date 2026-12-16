@@ -11,14 +11,17 @@ import { formatDateTime } from '@/features/consignment/utils'
 // the trader company that applied, which the agency's config.yaml copies in.
 export const caseList: ListConfig<CaseSummary> = {
   queryKey: 'cases',
-  fetchPage: ({ offset, limit }, signal) => getCases(offset, limit, signal),
+  fetchPage: getCases,
   rowHref: (row) => ROUTES.CONSIGNMENT_DETAIL(row.id),
   messages: {
     title: 'cases.list.title',
     loading: 'cases.list.loading',
     error: 'cases.list.error',
     empty: 'cases.list.empty',
+    emptyFiltered: 'cases.list.emptyFiltered',
   },
+  search: { placeholder: 'cases.list.searchPlaceholder' },
+  stateFilter: true,
   columns: [
     { id: 'name', header: 'cases.list.table.id', cell: (row) => <ConsignmentName name={row.name} id={row.id} /> },
     { id: 'state', header: 'cases.list.table.state', cell: (row) => <ConsignmentStateBadge state={row.state} /> },

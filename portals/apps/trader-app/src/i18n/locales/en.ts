@@ -40,6 +40,8 @@ const en = {
         title: 'Cases',
         empty: 'No cases yet.',
         error: 'Could not load cases.',
+        searchPlaceholder: 'Search by name or ID...',
+        emptyFiltered: 'No cases match your filters.',
         table: {
           id: 'Case',
           state: 'State',
