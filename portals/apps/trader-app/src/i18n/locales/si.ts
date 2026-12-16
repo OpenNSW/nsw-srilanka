@@ -79,12 +79,6 @@ const si: Locale = {
           createFailed: 'භාණ්ඩ තොගය සකස් කළ නොහැක. නැවත උත්සාහ කරන්න.',
         },
         searchPlaceholder: 'නම, අංකය, හෝ HS කේතය මගින් සොයන්න...',
-        filter: {
-          statePlaceholder: 'තත්ත්වය',
-          allStates: 'සියලු තත්ත්වයන්',
-          inProgress: 'ක්‍රියාත්මක වෙමින් පවතී',
-          finished: 'අවසන් කරන ලදී',
-        },
         empty: {
           none: 'තවමත් භාණ්ඩ තොග නොමැත',
           filtered: 'ඔබගේ තේරීම් නිර්ණායක/ පෙරහන් වලට ගැලපෙන භාණ්ඩ තොග නොමැත.',
