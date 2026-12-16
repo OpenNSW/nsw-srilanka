@@ -141,6 +141,17 @@ describe('LookupForm', () => {
     expect(input().closest(`.${className}`)).not.toBeNull()
   })
 
+  it('shows its footer below the form', () => {
+    render(
+      <Theme>
+        <LookupForm copy={COPY} onSearch={vi.fn()} footer={<a href="/more">More</a>} />
+      </Theme>,
+    )
+    const link = screen.getByRole('link', { name: 'More' })
+    expect(link.closest('form')).toBeNull()
+    expect(link.getAttribute('href')).toBe('/more')
+  })
+
   it('shows no message while idle', () => {
     renderForm()
     expect(screen.queryByRole('alert')).toBeNull()

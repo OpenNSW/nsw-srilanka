@@ -27,16 +27,17 @@ describe('the nav in an agency', () => {
     expect(firstPermittedPath(NAV_STRUCTURE, granting('consignment.view'))).toBe('/cases')
   })
 
-  it('lists the case search for an admin, and lands them there', () => {
+  it('lists the dashboard and case search for an admin, and lands them on the dashboard', () => {
     // An agency's admin role grants only the admin scopes (onboarding-agency-mode-agencies.md).
-    expect(navPaths(granting('admin.view'))).toEqual(['/admin'])
+    expect(navPaths(granting('admin.view'))).toEqual(['/admin', '/admin/search'])
     expect(firstPermittedPath(NAV_STRUCTURE, granting('admin.view'))).toBe('/admin')
-    const search = permittedNav(NAV_STRUCTURE, granting('admin.view'))[0] as NavItem
+    const [dashboard, search] = permittedNav(NAV_STRUCTURE, granting('admin.view')) as NavItem[]
+    expect(dashboard.labelKey).toBe('nav.dashboard')
     expect(search.labelKey).toBe('nav.caseSearch')
   })
 
-  it('lists both for a user with both roles, and lands them on the cases', () => {
-    expect(navPaths(granting('consignment.view', 'admin.view'))).toEqual(['/cases', '/admin'])
+  it('lists all three for a user with both roles, and lands them on the cases', () => {
+    expect(navPaths(granting('consignment.view', 'admin.view'))).toEqual(['/cases', '/admin', '/admin/search'])
     expect(firstPermittedPath(NAV_STRUCTURE, granting('consignment.view', 'admin.view'))).toBe('/cases')
   })
 })

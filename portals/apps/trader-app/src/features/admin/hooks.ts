@@ -4,15 +4,24 @@ import { useMutation } from '@/hooks/useMutation'
 import { useQuery, type UseQueryResult } from '@/hooks/useQuery'
 import { isAgencyMode } from '@/features/case/mode'
 import type { FetchError } from '@/features/admin/components/engine/shared'
+import { startOfLocalDay } from '@/features/admin/components/dashboard/format'
 import {
   forceParkNode,
   getCaseForAdmin,
   getConsignmentForAdmin,
+  getDashboardAttention,
+  getDashboardSummary,
   getTaskWorkflowEngineStatus,
   getWorkflowEngineStatus,
   resolveAdminIntervention,
 } from '@/features/admin/service'
-import type { AdminConsignmentDetail, AdminWorkflowKind, EngineStatus } from '@/features/admin/types'
+import type {
+  AdminConsignmentDetail,
+  AdminWorkflowKind,
+  DashboardAttentionPage,
+  DashboardSummary,
+  EngineStatus,
+} from '@/features/admin/types'
 
 // getConsignmentForAdmin in TNSW, getCaseForAdmin in an agency: the same AdminConsignmentDetail
 // shape either way (see getCaseForAdmin), minus the trade-only fields.
@@ -159,4 +168,71 @@ export function useAdminConsignmentLookup(
   const clear = useCallback(() => setStatus('idle'), [])
 
   return { search, retry, clear, status, isPending }
+}
+
+export interface UseDashboardSummaryResult {
+  // Null until the first load succeeds: the tiles show skeletons until then.
+  summary: DashboardSummary | null
+  error: boolean
+  // Any load in flight, including a refresh that keeps the current figures on screen.
+  isFetching: boolean
+  // When the figures on screen arrived, for the header's "Updated hh:mm".
+  fetchedAt: Date | null
+  refetch: () => void
+}
+
+// The dashboard's KPI tiles. "Today" starts at the admin's local midnight, worked out again on
+// each render. Nothing re-renders at midnight, so a dashboard left open overnight keeps the
+// previous day's counts until the next Refresh loads the new day.
+export function useDashboardSummary(): UseDashboardSummaryResult {
+  const since = startOfLocalDay(new Date()).toISOString()
+  const query = useQuery(['admin-dashboard-summary', since], async (signal) => ({
+    summary: await getDashboardSummary(since, signal),
+    fetchedAt: new Date(),
+  }))
+
+  return {
+    summary: query.data?.summary ?? null,
+    error: query.status === 'error',
+    isFetching: query.isFetching,
+    fetchedAt: query.data?.fetchedAt ?? null,
+    refetch: () => void query.refetch(),
+  }
+}
+
+// How many needs-attention items the dashboard shows at a time.
+export const ATTENTION_PAGE_SIZE = 10
+
+export interface UseDashboardAttentionResult {
+  // The page on screen: while the next page loads, still the previous one.
+  page: DashboardAttentionPage | null
+  // No result yet: the first load, or a retry after a failure.
+  loading: boolean
+  error: boolean
+  isFetching: boolean
+  // When the page on screen arrived, for the dashboard's "Updated hh:mm".
+  fetchedAt: Date | null
+  refetch: () => void
+}
+
+// A page of the dashboard's needs-attention list, page counting from 0.
+export function useDashboardAttention(page: number): UseDashboardAttentionResult {
+  const offset = page * ATTENTION_PAGE_SIZE
+  const query = useQuery(
+    ['admin-dashboard-attention', offset],
+    async (signal) => ({
+      page: await getDashboardAttention({ offset, limit: ATTENTION_PAGE_SIZE }, signal),
+      fetchedAt: new Date(),
+    }),
+    { keepPreviousData: true },
+  )
+
+  return {
+    page: query.data?.page ?? null,
+    loading: query.status === 'pending',
+    error: query.status === 'error',
+    isFetching: query.isFetching,
+    fetchedAt: query.data?.fetchedAt ?? null,
+    refetch: () => void query.refetch(),
+  }
 }
