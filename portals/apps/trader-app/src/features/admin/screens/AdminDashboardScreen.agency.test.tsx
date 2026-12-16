@@ -1,13 +1,13 @@
 import { Theme } from '@radix-ui/themes'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdminDashboardScreen } from '@/features/admin/screens/AdminDashboardScreen'
-import { getCaseForAdmin, getConsignmentForAdmin } from '@/features/admin/service'
+import { getCaseForAdmin, getConsignmentForAdmin, getDashboardSummary } from '@/features/admin/service'
 import type { AdminConsignmentDetail } from '@/features/admin/types'
 
-// An agency deployment searches cases. isAgencyMode is read once as the screen module loads, so
-// this case gets a file of its own.
+// An agency deployment finds cases. isAgencyMode is read once as the copy module loads, so this
+// case gets a file of its own.
 vi.mock('@/features/case/mode', () => ({ isAgencyMode: true }))
 vi.mock('@/features/admin/service', () => ({
   getConsignmentForAdmin: vi.fn(),
@@ -16,6 +16,7 @@ vi.mock('@/features/admin/service', () => ({
   getTaskWorkflowEngineStatus: vi.fn(),
   forceParkNode: vi.fn(),
   resolveAdminIntervention: vi.fn(),
+  getDashboardSummary: vi.fn(),
 }))
 
 // config.js sets this in the app; @/constants reads it as it loads.
@@ -24,22 +25,6 @@ vi.hoisted(() => {
 })
 
 const mockGetCase = vi.mocked(getCaseForAdmin)
-
-function makeCase(id: string): AdminConsignmentDetail {
-  return {
-    id,
-    name: `Case ${id}`,
-    flow: 'EXPORT',
-    traderId: 't-1',
-    state: 'IN_PROGRESS',
-    items: [],
-    globalContext: {} as AdminConsignmentDetail['globalContext'],
-    createdAt: '2026-01-01T00:00:00Z',
-    updatedAt: '2026-01-01T00:00:00Z',
-    workflowNodes: [],
-    flows: [],
-  }
-}
 
 function renderScreen() {
   const router = createMemoryRouter(
@@ -57,46 +42,50 @@ function renderScreen() {
   return router
 }
 
-function search(id: string) {
-  fireEvent.change(screen.getByLabelText('Case ID'), { target: { value: id } })
-  fireEvent.click(screen.getByRole('button', { name: /Search/ }))
-}
+beforeEach(() => {
+  vi.mocked(getDashboardSummary).mockResolvedValue({
+    mode: 'agency',
+    createdToday: { count: 14, byFlow: {} },
+    inProgress: { count: 40, finishedToday: 9, awaitingUser: 25 },
+  })
+})
 
 afterEach(() => {
   vi.clearAllMocks()
 })
 
 describe('AdminDashboardScreen in an agency', () => {
-  it('shows the case search', () => {
+  it('describes an overview of cases, not consignments', () => {
     renderScreen()
-    expect(screen.getByRole('heading', { name: 'Case search' })).toBeTruthy()
-    expect(screen.getByText('Open a case you have been referred to.')).toBeTruthy()
-    expect(screen.getByLabelText('Case ID')).toBeTruthy()
-    expect(screen.getByText(/shown on the case list and detail screens/)).toBeTruthy()
+    expect(screen.getByText('Operational overview of cases and workflows.')).toBeTruthy()
+    expect(screen.queryByText(/consignments/)).toBeNull()
+  })
+
+  it('finds a case and links to the case search tab', () => {
+    renderScreen()
+    expect(screen.getByLabelText('Find a case')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Go to Case search →' }).getAttribute('href')).toBe('/admin/search')
   })
 
   it('looks the case up through the admin cases endpoint and opens its debugger', async () => {
-    mockGetCase.mockResolvedValue(makeCase('abc-123'))
+    mockGetCase.mockResolvedValue({ id: 'abc-123' } as AdminConsignmentDetail)
     const router = renderScreen()
-    search('  abc-123  ')
+    fireEvent.change(screen.getByLabelText('Find a case'), { target: { value: 'abc-123' } })
+    fireEvent.click(screen.getByRole('button', { name: /Search/ }))
     expect(await screen.findByText('Debugger')).toBeTruthy()
     expect(router.state.location.pathname).toBe('/admin/cases/abc-123')
     expect(mockGetCase).toHaveBeenCalledWith('abc-123', expect.any(AbortSignal))
     expect(getConsignmentForAdmin).not.toHaveBeenCalled()
   })
 
-  it('reports a missing case', async () => {
-    mockGetCase.mockResolvedValue(null)
-    const router = renderScreen()
-    search('missing-1')
-    expect(await screen.findByText('Case not found. Check the ID and try again.')).toBeTruthy()
-    expect(router.state.location.pathname).toBe('/admin')
-  })
-
-  it('reports a failed lookup in case wording', async () => {
-    mockGetCase.mockRejectedValue(new Error('network down'))
+  it("counts the agency's own tasks, in task wording", async () => {
     renderScreen()
-    search('abc-123')
-    expect(await screen.findByText("Couldn't look up the case. Please try again.")).toBeTruthy()
+    const today = screen.getByRole('region', { name: 'Tasks today' })
+    expect(await within(today).findByText('14')).toBeTruthy()
+    expect(within(today).getByText('9 completed today')).toBeTruthy()
+    const open = screen.getByRole('region', { name: 'Open tasks' })
+    expect(within(open).getByText('40')).toBeTruthy()
+    expect(within(open).getByText('25 waiting on officer')).toBeTruthy()
+    expect(screen.queryByText('Consignments today')).toBeNull()
   })
 })

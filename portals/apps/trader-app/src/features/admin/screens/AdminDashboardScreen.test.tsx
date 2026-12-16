@@ -1,10 +1,10 @@
 import { Theme } from '@radix-ui/themes'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdminDashboardScreen } from '@/features/admin/screens/AdminDashboardScreen'
-import { getCaseForAdmin, getConsignmentForAdmin } from '@/features/admin/service'
-import type { AdminConsignmentDetail } from '@/features/admin/types'
+import { getCaseForAdmin, getConsignmentForAdmin, getDashboardSummary } from '@/features/admin/service'
+import type { AdminConsignmentDetail, DashboardSummary } from '@/features/admin/types'
 
 // config.js sets this in the app; @/constants reads it as it loads.
 vi.hoisted(() => {
@@ -18,12 +18,26 @@ vi.mock('@/features/admin/service', () => ({
   getTaskWorkflowEngineStatus: vi.fn(),
   forceParkNode: vi.fn(),
   resolveAdminIntervention: vi.fn(),
+  getDashboardSummary: vi.fn(),
 }))
 
 const mockGetConsignment = vi.mocked(getConsignmentForAdmin)
+const mockGetSummary = vi.mocked(getDashboardSummary)
 
-const NOT_FOUND = 'Consignment not found. Check the ID with the trader.'
-const ERROR = "Couldn't look up the consignment. Please try again."
+const SUMMARY: DashboardSummary = {
+  mode: 'tnsw',
+  createdToday: { count: 42, byFlow: { EXPORT: 42 } },
+  inProgress: { count: 1318, finishedToday: 25, awaitingUser: 0 },
+}
+
+// A summary the test settles itself, to see the screen while it loads.
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((r) => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
 
 function makeConsignment(id: string): AdminConsignmentDetail {
   return {
@@ -41,20 +55,12 @@ function makeConsignment(id: string): AdminConsignmentDetail {
   }
 }
 
-// A lookup the test settles itself, to see the screen while it is pending.
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((r) => {
-    resolve = r
-  })
-  return { promise, resolve }
-}
-
-// The debugger route stands in for AdminConsignmentEngineStatusScreen.
+// The search tab and the debugger stand in for their screens.
 function renderScreen() {
   const router = createMemoryRouter(
     [
       { path: '/admin', element: <AdminDashboardScreen /> },
+      { path: '/admin/search', element: <p>Search tab</p> },
       { path: '/admin/consignments/:consignmentId', element: <p>Debugger</p> },
     ],
     { initialEntries: ['/admin'] },
@@ -67,43 +73,50 @@ function renderScreen() {
   return router
 }
 
-function input() {
-  return screen.getByLabelText<HTMLInputElement>('Consignment ID')
-}
-
-function searchButton() {
-  return screen.getByRole<HTMLButtonElement>('button', { name: /Search/ })
-}
-
 function search(id: string) {
-  fireEvent.change(input(), { target: { value: id } })
-  fireEvent.click(searchButton())
+  fireEvent.change(screen.getByLabelText('Find a consignment'), { target: { value: id } })
+  fireEvent.click(screen.getByRole('button', { name: /Search/ }))
 }
+
+function tile(name: string) {
+  return screen.getByRole('region', { name })
+}
+
+beforeEach(() => {
+  mockGetSummary.mockResolvedValue(SUMMARY)
+})
 
 afterEach(() => {
   vi.clearAllMocks()
 })
 
 describe('AdminDashboardScreen', () => {
-  it('shows the consignment search', () => {
+  it('shows the header and the quick-find card', () => {
     renderScreen()
-    expect(screen.getByRole('heading', { name: 'Consignment search' })).toBeTruthy()
-    expect(screen.getByText('Open a consignment a trader has referred you to.')).toBeTruthy()
-    expect(document.activeElement).toBe(input())
+    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeTruthy()
+    expect(screen.getByText('Operational overview of consignments and workflows.')).toBeTruthy()
+    expect(screen.getByLabelText('Find a consignment')).toBeTruthy()
+    expect(screen.getByText('Exact ID match · opens the debugger')).toBeTruthy()
   })
 
-  it('disables Search until an ID is typed, ignoring spaces', () => {
+  it('sets the quick-find ID in mono without taking focus', () => {
     renderScreen()
-    expect(searchButton().disabled).toBe(true)
-
-    fireEvent.change(input(), { target: { value: '   ' } })
-    expect(searchButton().disabled).toBe(true)
-
-    fireEvent.change(input(), { target: { value: ' abc-123 ' } })
-    expect(searchButton().disabled).toBe(false)
+    const field = screen.getByLabelText('Find a consignment')
+    expect(field.closest('.font-mono')).not.toBeNull()
+    expect(document.activeElement).not.toBe(field)
   })
 
-  it('looks up the trimmed ID and opens the debugger when it exists', async () => {
+  it('links to the consignment search tab', async () => {
+    const router = renderScreen()
+    const link = screen.getByRole('link', { name: 'Go to Consignment search →' })
+    expect(link.getAttribute('href')).toBe('/admin/search')
+
+    fireEvent.click(link)
+    expect(await screen.findByText('Search tab')).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/admin/search')
+  })
+
+  it('looks the trimmed ID up and opens the debugger when it exists', async () => {
     mockGetConsignment.mockResolvedValue(makeConsignment('abc-123'))
     const router = renderScreen()
     search('  abc-123  ')
@@ -113,59 +126,14 @@ describe('AdminDashboardScreen', () => {
     expect(getCaseForAdmin).not.toHaveBeenCalled()
   })
 
-  it('opens the ID the server returned, not the one typed', async () => {
-    mockGetConsignment.mockResolvedValue(makeConsignment('abc-123'))
-    const router = renderScreen()
-    search('ABC-123')
-    expect(await screen.findByText('Debugger')).toBeTruthy()
-    expect(mockGetConsignment).toHaveBeenCalledWith('ABC-123', expect.any(AbortSignal))
-    expect(router.state.location.pathname).toBe('/admin/consignments/abc-123')
-  })
-
-  it('submits on Enter', async () => {
-    mockGetConsignment.mockResolvedValue(makeConsignment('abc-123'))
-    const router = renderScreen()
-    fireEvent.change(input(), { target: { value: 'abc-123' } })
-    fireEvent.submit(input().closest('form')!)
-    expect(await screen.findByText('Debugger')).toBeTruthy()
-    expect(router.state.location.pathname).toBe('/admin/consignments/abc-123')
-  })
-
-  it('encodes the ID so it stays one path segment', async () => {
-    mockGetConsignment.mockResolvedValue(makeConsignment('a/b?c'))
-    const router = renderScreen()
-    search('a/b?c')
-    expect(await screen.findByText('Debugger')).toBeTruthy()
-    expect(router.state.location.pathname).toBe('/admin/consignments/a%2Fb%3Fc')
-  })
-
-  it("doesn't look anything up when only spaces are submitted", () => {
-    const router = renderScreen()
-    fireEvent.change(input(), { target: { value: '   ' } })
-    fireEvent.submit(input().closest('form')!)
-    expect(mockGetConsignment).not.toHaveBeenCalled()
-    expect(router.state.location.pathname).toBe('/admin')
-  })
-
-  it('reports a missing consignment and keeps the ID', async () => {
+  it('reports a missing consignment on the dashboard', async () => {
     mockGetConsignment.mockResolvedValue(null)
     const router = renderScreen()
     search('missing-1')
-    expect((await screen.findByRole('alert')).textContent).toContain(NOT_FOUND)
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Consignment not found. Check the ID with the trader.',
+    )
     expect(router.state.location.pathname).toBe('/admin')
-    expect(input().value).toBe('missing-1')
-    expect(input().getAttribute('aria-invalid')).toBe('true')
-  })
-
-  it('clears the not-found message once the ID is edited', async () => {
-    mockGetConsignment.mockResolvedValue(null)
-    renderScreen()
-    search('missing-1')
-    expect(await screen.findByText(NOT_FOUND)).toBeTruthy()
-
-    fireEvent.change(input(), { target: { value: 'missing-12' } })
-    expect(screen.queryByText(NOT_FOUND)).toBeNull()
-    expect(input().getAttribute('aria-invalid')).toBeNull()
   })
 
   it('reports a failed lookup, and Try Again looks the same ID up again', async () => {
@@ -173,8 +141,7 @@ describe('AdminDashboardScreen', () => {
     mockGetConsignment.mockResolvedValueOnce(makeConsignment('abc-123'))
     const router = renderScreen()
     search('abc-123')
-    expect(await screen.findByText(ERROR)).toBeTruthy()
-    expect(router.state.location.pathname).toBe('/admin')
+    expect(await screen.findByText("Couldn't look up the consignment. Please try again.")).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Try Again' }))
     expect(await screen.findByText('Debugger')).toBeTruthy()
@@ -183,40 +150,71 @@ describe('AdminDashboardScreen', () => {
     expect(router.state.location.pathname).toBe('/admin/consignments/abc-123')
   })
 
-  it('shows the lookup as busy and ignores a second submit while it runs', async () => {
-    const pending = deferred<AdminConsignmentDetail | null>()
-    mockGetConsignment.mockReturnValue(pending.promise)
-    renderScreen()
-    search('abc-123')
+  describe('KPI tiles', () => {
+    it("shows skeletons while loading, then today's figures", async () => {
+      const pending = deferred<DashboardSummary>()
+      mockGetSummary.mockReturnValue(pending.promise)
+      renderScreen()
+      expect(tile('Consignments today').getAttribute('aria-busy')).toBe('true')
+      expect(tile('In progress').getAttribute('aria-busy')).toBe('true')
+      expect(screen.getByText('Updating…')).toBeTruthy()
 
-    await waitFor(() => expect(searchButton().disabled).toBe(true))
-    expect(input().readOnly).toBe(true)
-    fireEvent.submit(input().closest('form')!)
-    expect(mockGetConsignment).toHaveBeenCalledTimes(1)
-
-    await act(async () => {
-      pending.resolve(null)
-      await pending.promise
+      pending.resolve(SUMMARY)
+      await waitFor(() => expect(tile('Consignments today').getAttribute('aria-busy')).toBeNull())
+      expect(within(tile('Consignments today')).getByText('42')).toBeTruthy()
+      expect(within(tile('Consignments today')).getByText('Exports created since 00:00')).toBeTruthy()
+      expect(within(tile('In progress')).getByText((1318).toLocaleString())).toBeTruthy()
+      expect(within(tile('In progress')).getByText('25 finished today')).toBeTruthy()
+      expect(screen.getByText(/^Updated /)).toBeTruthy()
     })
-    expect(await screen.findByText(NOT_FOUND)).toBeTruthy()
-    expect(input().readOnly).toBe(false)
-  })
 
-  it('cancels the lookup when the screen goes, and ignores its result', async () => {
-    const pending = deferred<AdminConsignmentDetail | null>()
-    mockGetConsignment.mockReturnValue(pending.promise)
-    const router = renderScreen()
-    search('abc-123')
-    await waitFor(() => expect(searchButton().disabled).toBe(true))
+    it("asks for today's figures from the admin's local midnight", async () => {
+      renderScreen()
+      await screen.findByText('42')
+      const since = new Date(mockGetSummary.mock.calls[0][0])
+      expect([since.getHours(), since.getMinutes(), since.getSeconds()]).toEqual([0, 0, 0])
+      expect(Date.now() - since.getTime()).toBeLessThan(24 * 60 * 60 * 1000)
+    })
 
-    await act(async () => {
-      await router.navigate('/admin/consignments/other')
+    it('words both flows when consignments of each were created today', async () => {
+      mockGetSummary.mockResolvedValue({ ...SUMMARY, createdToday: { count: 5, byFlow: { EXPORT: 3, IMPORT: 2 } } })
+      renderScreen()
+      expect(await screen.findByText('3 exports · 2 imports')).toBeTruthy()
     })
-    expect(mockGetConsignment.mock.calls[0][1]?.aborted).toBe(true)
-    await act(async () => {
-      pending.resolve(makeConsignment('abc-123'))
-      await pending.promise
+
+    it('shows a section error that Retry recovers from, and keeps the quick find', async () => {
+      mockGetSummary.mockRejectedValueOnce(new Error('server down'))
+      renderScreen()
+      expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load this section.")
+      expect(screen.queryByRole('region', { name: 'Consignments today' })).toBeNull()
+      expect(screen.getByLabelText('Find a consignment')).toBeTruthy()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      expect(await screen.findByText('42')).toBeTruthy()
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(mockGetSummary).toHaveBeenCalledTimes(2)
     })
-    expect(router.state.location.pathname).toBe('/admin/consignments/other')
+
+    it('drops the Updated time when a refresh fails, so it never sits beside the error', async () => {
+      renderScreen()
+      expect(await screen.findByText('42')).toBeTruthy()
+      expect(screen.getByText(/^Updated /)).toBeTruthy()
+
+      mockGetSummary.mockRejectedValueOnce(new Error('server down'))
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+      expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load this section.")
+      expect(screen.queryByText(/^Updated /)).toBeNull()
+      expect(screen.queryByText('Updating…')).toBeNull()
+    })
+
+    it('reads the figures again on Refresh', async () => {
+      renderScreen()
+      expect(await screen.findByText('42')).toBeTruthy()
+
+      mockGetSummary.mockResolvedValue({ ...SUMMARY, createdToday: { count: 43, byFlow: { EXPORT: 43 } } })
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+      expect(await screen.findByText('43')).toBeTruthy()
+      expect(mockGetSummary).toHaveBeenCalledTimes(2)
+    })
   })
 })

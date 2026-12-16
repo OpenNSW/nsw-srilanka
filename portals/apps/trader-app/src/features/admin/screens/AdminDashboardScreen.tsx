@@ -1,69 +1,47 @@
-import { useNavigate } from 'react-router-dom'
-import { isAgencyMode } from '@/features/case/mode'
-import { ROUTES } from '@/constants'
-import { useAdminConsignmentLookup } from '@/features/admin/hooks'
-import { LookupForm, type LookupFormCopy } from '@portals/ui'
+import { Button } from '@radix-ui/themes'
+import { ReloadIcon } from '@radix-ui/react-icons'
+import { useDashboardSummary } from '@/features/admin/hooks'
+import { formatClock } from '@/features/admin/components/dashboard/format'
+import { KpiRow } from '@/features/admin/components/dashboard/KpiRow'
+import { DASHBOARD_SUBTITLE } from '@/features/admin/components/search/copy'
 
-// The screen's heading and the lookup's wording, per mode.
-interface SearchCopy {
-  title: string
-  subtitle: string
-  lookup: LookupFormCopy
-}
-
-const CONSIGNMENT_COPY: SearchCopy = {
-  title: 'Consignment search',
-  subtitle: 'Open a consignment a trader has referred you to.',
-  lookup: {
-    label: 'Consignment ID',
-    placeholder: 'e.g. 0b6f3c2e-…',
-    helper: 'Traders find this ID on their consignment list and detail screens. Exact match only.',
-    notFound: 'Consignment not found. Check the ID with the trader.',
-    error: "Couldn't look up the consignment. Please try again.",
-  },
-}
-
-const CASE_COPY: SearchCopy = {
-  title: 'Case search',
-  subtitle: 'Open a case you have been referred to.',
-  lookup: {
-    label: 'Case ID',
-    placeholder: 'e.g. 0b6f3c2e-…',
-    helper: 'The ID is shown on the case list and detail screens. Exact match only.',
-    notFound: 'Case not found. Check the ID and try again.',
-    error: "Couldn't look up the case. Please try again.",
-  },
-}
-
-const SEARCH_COPY = isAgencyMode ? CASE_COPY : CONSIGNMENT_COPY
-
-// The admin's landing page (/admin), where an admin opens a consignment, or an agency's case,
-// that someone referred them to. Admins can't browse or list them: every lookup starts from an
-// ID. A search looks the ID up first, so a missing ID or a failed lookup is reported here; a
-// found one opens the debugger, at /admin/consignments/{id} in TNSW or /admin/cases/{id} in an
-// agency.
+// The admin's landing page (/admin): an operational overview of consignments, or an agency's
+// cases, with a quick ID lookup. The search tab (/admin/search) has the full search. Every
+// figure is read when the page opens; Refresh reads them again.
 export function AdminDashboardScreen() {
-  const navigate = useNavigate()
-  // Opens the ID the server returned, encoded so an ID like "a/b" can't open another route.
-  const lookup = useAdminConsignmentLookup(
-    (found) => void navigate(ROUTES.ADMIN_CONSIGNMENT(encodeURIComponent(found.id))),
-  )
+  const summary = useDashboardSummary()
 
   return (
     <div className="p-4 md:p-6">
-      <div className="max-w-2xl">
-        <h1 className="text-xl font-semibold text-foreground">{SEARCH_COPY.title}</h1>
-        <p className="mt-1 mb-4 text-sm text-foreground-muted">{SEARCH_COPY.subtitle}</p>
-        <LookupForm
-          copy={SEARCH_COPY.lookup}
-          autoFocus
-          font="mono"
-          onSearch={lookup.search}
-          pending={lookup.isPending}
-          status={lookup.status}
-          onRetry={lookup.retry}
-          onChange={lookup.clear}
-        />
+      <div className="max-w-7xl">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-semibold text-foreground">Dashboard</h1>
+            <p className="mt-1 text-sm text-foreground-muted">{DASHBOARD_SUBTITLE}</p>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-foreground-muted">
+            <span aria-live="polite">
+              {/* After a failed refresh the tiles show an error, so no "Updated" time beside it. */}
+              {summary.isFetching
+                ? 'Updating…'
+                : !summary.error && summary.fetchedAt
+                  ? `Updated ${formatClock(summary.fetchedAt)}`
+                  : null}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              color="gray"
+              size="2"
+              onClick={summary.refetch}
+              disabled={summary.isFetching}
+            >
+              <ReloadIcon />
+              Refresh
+            </Button>
+          </div>
+        </div>
+        <KpiRow summary={summary.summary} error={summary.error} onRetry={summary.refetch} />
       </div>
     </div>
   )

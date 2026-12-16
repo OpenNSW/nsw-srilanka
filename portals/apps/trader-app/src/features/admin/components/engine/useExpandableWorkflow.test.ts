@@ -5,6 +5,11 @@ import { NO_EXPAND_SIGNAL, type ExpandSignal } from '@/features/admin/components
 import { getTaskWorkflowEngineStatus, getWorkflowEngineStatus } from '@/features/admin/service'
 import type { EngineStatus } from '@/features/admin/types'
 
+// config.js sets this in the app; @/constants reads it as it loads.
+vi.hoisted(() => {
+  window.__APP_CONFIG__ = { API_BASE_URL: 'http://api.test' }
+})
+
 vi.mock('@/features/admin/service', () => ({
   getConsignmentForAdmin: vi.fn(),
   getCaseForAdmin: vi.fn(),
