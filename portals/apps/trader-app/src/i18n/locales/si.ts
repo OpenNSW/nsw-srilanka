@@ -327,6 +327,12 @@ const si: Locale = {
       poweredBy: '<1>Lanka Software Foundation</1> හි <0>OpenNSW</0> මගින් ක්‍රියාත්මක වේ',
       search: 'සොයන්න',
       searching: 'සොයමින්…',
+      stateFilter: {
+        placeholder: 'තත්ත්වය',
+        all: 'සියලු තත්ත්වයන්',
+        inProgress: 'ක්‍රියාත්මක වෙමින් පවතී',
+        finished: 'අවසන් කරන ලදී',
+      },
       pagination: {
         total: 'එකතුව: {{count}}',
         page: '{{totalPages}} න් {{page}} වැනි පිටුව',
