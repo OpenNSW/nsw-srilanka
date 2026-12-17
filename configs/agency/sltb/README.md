@@ -240,9 +240,10 @@ size limit gets `413`. `force` gets past none of these.
 
 The audit log records, with the admin who sent it, each request whose rates were
 checked: every update, dry run and forced update, and every refusal for anomalies
-(`409`) or for the problems listed in a `400`. A request refused before its rates are
-checked is not recorded: a currency listed twice, an unreadable body, a bad query, or a
-body over the size limit.
+(`409`) or for the problems listed in a `400`. Each record holds the rates exactly as
+sent, so a week's rates can still be found there after the next week replaces them. A
+request refused before its rates are checked is not recorded: a currency listed twice, an
+unreadable body, a bad query, or a body over the size limit.
 
 ### Removing the exchange rates
 

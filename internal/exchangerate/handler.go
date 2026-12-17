@@ -203,6 +203,8 @@ func parseOptions(r *http.Request) (Options, string) {
 
 // auditUpdate records an update: a dry run as a read, since it changes nothing, and anything
 // else as an update, failed unless the rates were stored.
+// It records the rates as sent, each the decimal string the admin gave, so the audit log
+// keeps every week's rates after the next week replaces them in the table.
 func (h *Handler) auditUpdate(ctx context.Context, req UpdateRequest, opts Options, result Result, err error) {
 	if h.audit == nil {
 		return
@@ -219,6 +221,7 @@ func (h *Handler) auditUpdate(ctx context.Context, req UpdateRequest, opts Optio
 		"effectiveTo":   req.EffectiveTo,
 		"sourceUrl":     req.SourceURL,
 		"currencies":    len(req.Rates),
+		"rates":         map[string]string(req.Rates),
 		"applied":       result.Applied,
 		"forced":        result.Forced,
 	}

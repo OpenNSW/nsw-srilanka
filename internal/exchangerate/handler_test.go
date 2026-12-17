@@ -110,6 +110,8 @@ func TestHandleUpdate_Applied(t *testing.T) {
 	assert.Equal(t, "2026-12-07", rec0.TargetID)
 	assert.Equal(t, true, rec0.Metadata["applied"])
 	assert.Equal(t, 3, rec0.Metadata["currencies"])
+	assert.Equal(t, map[string]string{"EUR": "320", "USD": "303.5", "GBP": "377.9"}, rec0.Metadata["rates"],
+		"the audit keeps the week's rates after the next week replaces them")
 	assert.NotContains(t, rec0.Metadata, "anomalies")
 }
 
@@ -191,6 +193,23 @@ func TestHandleUpdate_Invalid(t *testing.T) {
 	records := sink.Records()
 	require.Len(t, records, 1)
 	assert.Equal(t, audit.StatusFailure, records[0].Status)
+	assert.Equal(t, map[string]string{"USD": "0"}, records[0].Metadata["rates"], "a refused file is audited as sent")
+}
+
+// The audit records each rate as the string the admin sent, not the number it parses to, on a
+// dry run as on an update.
+func TestHandleUpdate_AuditsRatesAsSent(t *testing.T) {
+	st := &fakeStore{rates: lastWeek()}
+	mux, sink := setupHandler(st)
+	body := `{"effectiveFrom":"2026-12-07","effectiveTo":"2026-12-13","sourceUrl":"https://www.customs.gov.lk/exchange-rates/","rates":{"USD":"298.450000","EUR":"321.10"}}`
+
+	rec := serve(mux, http.MethodPut, "/api/v1/admin/exchange-rates?dryRun=true", body, false)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	records := sink.Records()
+	require.Len(t, records, 1)
+	assert.Equal(t, audit.ActionRead, records[0].Action)
+	assert.Equal(t, map[string]string{"USD": "298.450000", "EUR": "321.10"}, records[0].Metadata["rates"])
 }
 
 // A currency listed twice is refused with 400 naming it, like the rates' other problems, on a
