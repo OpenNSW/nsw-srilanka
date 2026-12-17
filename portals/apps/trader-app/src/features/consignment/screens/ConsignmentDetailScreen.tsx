@@ -19,7 +19,7 @@ import {
   PageState,
   RefreshButton,
   Surface,
-} from '@portals/ui'
+} from '@opennsw/ui'
 
 interface ConsignmentDetailScreenProps {
   // Keeps this view's results apart from other views of the same consignment.

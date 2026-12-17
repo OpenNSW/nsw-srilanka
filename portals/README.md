@@ -32,10 +32,8 @@ portals/
 ├── pnpm-lock.yaml         # Single lock file for entire monorepo
 ├── package.json           # Root workspace configuration
 ├── tsconfig.json          # Shared TypeScript configuration
-├── apps/                  # Applications
-│   └── trader-app/        # Trader portal application
-└── packages/              # Code the apps share
-    └── ui/                # @portals/ui: generic components and design tokens
+└── apps/                  # Applications
+    └── trader-app/        # Trader portal application
 ```
 
 ## Apps
@@ -48,35 +46,30 @@ project. Shared JSON Forms renderers are consumed from the published
 
 - `trader-app` - Trader portal application
 
-## Packages
+## Shared packages
 
-`packages/ui` is `@portals/ui`: the generic components every portal can use
-(breadcrumbs, pagination, table rows, error states) and the design tokens they
-paint with. An app depends on it with `"@portals/ui": "workspace:*"`; Vite
-compiles its TypeScript source, so it has no build step.
+The portals share code through `@opennsw/*` npm packages published from
+[OpenNSW/ui-packages](https://github.com/OpenNSW/ui-packages); changes to them
+are made there.
 
-- Only generic UI goes in. A component that knows about consignments, tasks or
-  the app's config stays in the app.
-- It does no translation. Text comes in through props, and the fixed words
-  (Previous, Next, Copy, Try Again) through `UiLabelsProvider`, which the app
-  sets once with its translations.
-- An app imports the tokens after Tailwind, in its CSS:
+- `@opennsw/ui`: the generic components every portal can use (breadcrumbs,
+  pagination, table rows, error states) and the design tokens they paint with.
+  Only generic UI goes there: a component that knows about consignments, tasks
+  or the app's config stays in the app. It does no translation: text comes in
+  through props, and the fixed words (Previous, Next, Copy, Try Again) through
+  `UiLabelsProvider`, which the app sets once with its translations. An app
+  imports the tokens after Tailwind, in its CSS:
 
   ```css
   @import 'tailwindcss';
-  @import '@portals/ui/theme.css';
+  @import '@opennsw/ui/theme.css';
   ```
 
-- `pnpm --filter @portals/ui test:coverage` runs its tests with coverage: a
-  per-file table in the terminal, and an HTML report in
-  `packages/ui/coverage/index.html`.
-
-The published `@opennsw/theme` npm package (from
-[OpenNSW/ui-packages](https://github.com/OpenNSW/ui-packages)) paints a
-deployment's `branding.theme` (Radix scale names and step overrides) into
-Radix's CSS variables, which `@portals/ui`'s tokens read. `@portals/ui` holds
-only the token names, so the colors live in the deployment's config, not in
-code. An app calls its `applyTheme()` before its first render.
+- `@opennsw/theme`: paints a deployment's `branding.theme` (Radix scale names
+  and step overrides) into Radix's CSS variables, which `@opennsw/ui`'s tokens
+  read. `@opennsw/ui` holds only the token names, so the colors live in the
+  deployment's config, not in code. An app calls its `applyTheme()` before its
+  first render.
 
 ---
 

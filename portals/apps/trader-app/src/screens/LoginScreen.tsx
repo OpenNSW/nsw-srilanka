@@ -5,7 +5,7 @@ import { appConfig, displayName } from '@/config'
 import { AppearanceSwitcher } from '@/components/Layout/AppearanceSwitcher'
 import { LanguageSwitcher } from '@/components/Layout/LanguageSwitcher'
 import { useAppearance } from '@/services/useAppearance'
-import { Banner } from '@portals/ui'
+import { Banner } from '@opennsw/ui'
 
 export function LoginScreen() {
   const auth = useAuth()

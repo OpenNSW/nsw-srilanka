@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { LookupStatus } from '@portals/ui'
+import type { LookupStatus } from '@opennsw/ui'
 import { useMutation } from '@/hooks/useMutation'
 import { useQuery, type UseQueryResult } from '@/hooks/useQuery'
 import { isAgencyMode } from '@/features/case/mode'

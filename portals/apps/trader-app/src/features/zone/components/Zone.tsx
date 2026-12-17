@@ -1,6 +1,6 @@
 import type { ZoneAction, ZoneComponent } from '@/features/zone/types'
 import { isStepperUiSchema } from '@opennsw/jsonforms-renderers'
-import { Surface } from '@portals/ui'
+import { Surface } from '@opennsw/ui'
 import { renderZoneComponent } from './renderers'
 
 type Props = {

@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { isAgencyMode } from '@/features/case/mode'
 import { ROUTES } from '@/constants'
 import { useAdminConsignmentLookup } from '@/features/admin/hooks'
-import { LookupForm, type LookupFormCopy } from '@portals/ui'
+import { LookupForm, type LookupFormCopy } from '@opennsw/ui'
 
 // The screen's heading and the lookup's wording, per mode.
 interface SearchCopy {

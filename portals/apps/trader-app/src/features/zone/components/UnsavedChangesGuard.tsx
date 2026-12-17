@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useBlocker } from 'react-router-dom'
-import { ConfirmDialog } from '@portals/ui'
+import { ConfirmDialog } from '@opennsw/ui'
 import { useTranslation } from 'react-i18next'
 import { UnsavedChangesContext, type ReportUnsaved } from '@/features/zone/unsavedChanges'
 

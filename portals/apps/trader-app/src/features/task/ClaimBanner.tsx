@@ -1,7 +1,7 @@
 import { Button, Spinner, Text } from '@radix-ui/themes'
 import { LockClosedIcon, LockOpen1Icon } from '@radix-ui/react-icons'
 import { useTranslation } from 'react-i18next'
-import { ConfirmDialog, StatusBadge, Surface, useConfirm } from '@portals/ui'
+import { ConfirmDialog, StatusBadge, Surface, useConfirm } from '@opennsw/ui'
 import type { TaskClaim } from '@/features/zone/types'
 
 type Props = {
