@@ -1,35 +1,21 @@
 import { useState, type ChangeEvent } from 'react'
 import { useDebounce } from '@/hooks/useDebounce.ts'
-import { useMutation } from '@/hooks/useMutation'
 import { useQuery } from '@/hooks/useQuery'
-import { useNavigate } from 'react-router-dom'
-import { Button, Select, Spinner, Text, TextField } from '@radix-ui/themes'
-import { MagnifyingGlassIcon, PlusIcon } from '@radix-ui/react-icons'
+import { Select, Spinner, Text, TextField } from '@radix-ui/themes'
+import { MagnifyingGlassIcon } from '@radix-ui/react-icons'
 import { useTranslation } from 'react-i18next'
 import type { ConsignmentState } from '@/features/consignment/types.ts'
-import { createConsignment, getAllConsignments } from '@/features/consignment/service.ts'
+import { getAllConsignments } from '@/features/consignment/service.ts'
 import { formatDateTime } from '@/features/consignment/utils.ts'
 import { ConsignmentName } from '@/features/consignment/components/ConsignmentName'
 import { ConsignmentCard } from '@/features/consignment/components/ConsignmentCard'
+import { CreateConsignmentButton } from '@/features/consignment/components/CreateConsignmentButton'
 import { ROUTES } from '@/constants'
-import {
-  ConfirmDialog,
-  LinkRow,
-  LoadingOverlay,
-  PageHeader,
-  PageState,
-  PaginationControl,
-  RowLink,
-  Surface,
-  Table,
-  useConfirm,
-} from '@portals/ui'
+import { LinkRow, LoadingOverlay, PageHeader, PageState, PaginationControl, RowLink, Surface, Table } from '@portals/ui'
 import { ConsignmentStateBadge } from '@/features/consignment/components/ConsignmentStateBadge'
 import { TradeFlowBadge } from '@/features/consignment/components/TradeFlowBadge'
-import { Can } from '@/components/Can'
 
 export function ConsignmentScreen() {
-  const navigate = useNavigate()
   const { t } = useTranslation()
   const [page, setPage] = useState(0)
   const limit = 50
@@ -67,67 +53,9 @@ export function ConsignmentScreen() {
   const consignments = loadError ? [] : (data?.items ?? [])
   const totalCount = loadError ? 0 : (data?.total ?? 0)
 
-  const { mutate: create, isPending: creating, error: createError } = useMutation(createConsignment)
-  // A consignment can't be deleted once created, so the button asks first.
-  const confirmCreate = useConfirm()
-
-  // Runs from the confirmation dialog, which stays open, busy, until the
-  // create ends. A failure shows under the button.
-  const handleCreateConsignment = async () => {
-    try {
-      const response = await create()
-      void navigate(ROUTES.CONSIGNMENT_DETAIL(response.id))
-    } catch (error) {
-      console.error('Failed to create consignment:', error)
-    } finally {
-      confirmCreate.close()
-    }
-  }
-
   return (
     <div style={{ minHeight: 'calc(100vh - var(--app-top-offset))' }} className="px-4 py-6 sm:px-6 lg:px-8">
-      <PageHeader
-        title={t('consignments.list.title')}
-        count={totalCount}
-        actions={
-          <Can I="consignment.create">
-            <div className="flex flex-col items-end gap-2">
-              <Button
-                onClick={() => confirmCreate.ask()}
-                disabled={creating}
-                loading={creating}
-                // Below Radix's xs breakpoint (520px) the button shows the short
-                // label; its name stays the full one.
-                aria-label={creating ? undefined : t('consignments.list.create')}
-              >
-                <PlusIcon />
-                {creating ? (
-                  t('consignments.list.creating')
-                ) : (
-                  <>
-                    <span className="min-[520px]:hidden">{t('consignments.list.createShort')}</span>
-                    <span className="hidden min-[520px]:inline">{t('consignments.list.create')}</span>
-                  </>
-                )}
-              </Button>
-              {createError && (
-                <Text size="2" color="red">
-                  {t('consignments.list.error.createFailed')}
-                </Text>
-              )}
-            </div>
-            <ConfirmDialog
-              {...confirmCreate.dialogProps}
-              title={t('consignments.list.confirm.title')}
-              description={t('consignments.list.confirm.description')}
-              confirmLabel={t('consignments.list.confirm.create')}
-              cancelLabel={t('consignments.list.confirm.cancel')}
-              onConfirm={() => void handleCreateConsignment()}
-              busy={creating}
-            />
-          </Can>
-        }
-      />
+      <PageHeader title={t('consignments.list.title')} count={totalCount} actions={<CreateConsignmentButton />} />
 
       <Surface className="overflow-hidden">
         <div className="p-4 bg-app-surface/60">
