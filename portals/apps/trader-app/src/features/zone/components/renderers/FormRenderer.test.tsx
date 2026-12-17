@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Theme } from '@radix-ui/themes'
+import { SearchServiceProvider, type SearchService } from '@opennsw/jsonforms-renderers'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import '@/i18n'
 import { FormRenderer } from '@/features/zone/components/renderers/FormRenderer'
@@ -317,5 +318,159 @@ describe('FormRenderer on a refetched task', () => {
 
     expect(nameField().value).toBe('Tea')
     expect(onAction).not.toHaveBeenCalled()
+  })
+})
+
+describe('FormRenderer with an x-search field', () => {
+  const searchSchema = {
+    type: 'object',
+    properties: {
+      port: { type: 'string', title: 'Port', 'x-search': { service: 'ports' } },
+    },
+  } as FormPayload['schema']
+  const searchUiSchema = {
+    type: 'VerticalLayout',
+    elements: [{ type: 'Control', scope: '#/properties/port' }],
+  } as FormPayload['uiSchema']
+
+  const ports = new Map([['CMB', { id: 'CMB', name: 'Colombo' }]])
+  const searchPorts: SearchService['search'] = () => Promise.resolve({ options: [...ports.values()] })
+  const resolvePort = (value: string) => Promise.resolve(ports.get(value))
+
+  // A ports service whose lookups answer only when the test says so.
+  function deferredPorts() {
+    const answers: Array<() => void> = []
+    const service: SearchService = {
+      search: searchPorts,
+      resolve: (value) => new Promise((done) => answers.push(() => done(ports.get(value)))),
+    }
+    return { service, answerAll: () => answers.splice(0).forEach((answer) => answer()) }
+  }
+
+  function renderSearchForm(
+    data: Record<string, unknown>,
+    onAction: ZoneAction,
+    service: SearchService,
+    handles: Handle[] = [draft, submit],
+  ) {
+    render(
+      <Theme>
+        <SearchServiceProvider services={{ ports: service }}>
+          <FormRenderer
+            payload={{ schema: searchSchema, uiSchema: searchUiSchema, data }}
+            handles={handles}
+            onAction={onAction}
+          />
+        </SearchServiceProvider>
+      </Theme>,
+    )
+  }
+
+  const known: SearchService = { search: searchPorts, resolve: resolvePort }
+
+  it('refuses a value the service does not know, and shows why on the field', async () => {
+    const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
+    renderSearchForm({ port: 'XXX' }, onAction, known)
+
+    expect(screen.queryByText('Choose one of the options in the list.')).toBeNull()
+    await waitFor(() => expect(formButton('Submit').hasAttribute('disabled')).toBe(false))
+    fireEvent.click(formButton('Submit'))
+
+    expect(await screen.findByText('Choose one of the options in the list.')).toBeTruthy()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(onAction).not.toHaveBeenCalled()
+  })
+
+  it('submits a value the service knows', async () => {
+    const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
+    renderSearchForm({ port: 'CMB' }, onAction, known)
+
+    await act(() => Promise.resolve())
+    fireEvent.click(formButton('Submit'))
+
+    expect(await screen.findByRole('alertdialog', { name: 'Submit?' })).toBeTruthy()
+  })
+
+  it('waits for a pending check, then asks to confirm', async () => {
+    const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
+    const { service, answerAll } = deferredPorts()
+    renderSearchForm({ port: 'CMB' }, onAction, service)
+
+    await act(() => Promise.resolve())
+    fireEvent.click(formButton('Submit'))
+
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(formButton('Checking…').hasAttribute('disabled')).toBe(true)
+    // The other buttons stay usable while the check is out.
+    expect(formButton('Save as Draft').hasAttribute('disabled')).toBe(false)
+
+    await act(() => {
+      answerAll()
+      return Promise.resolve()
+    })
+
+    expect(await screen.findByRole('alertdialog', { name: 'Submit?' })).toBeTruthy()
+  })
+
+  it('waits for a pending check, then shows the error when it fails', async () => {
+    const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
+    const { service, answerAll } = deferredPorts()
+    renderSearchForm({ port: 'XXX' }, onAction, service)
+
+    await act(() => Promise.resolve())
+    fireEvent.click(formButton('Submit'))
+    await act(() => {
+      answerAll()
+      return Promise.resolve()
+    })
+
+    expect(await screen.findByText('Choose one of the options in the list.')).toBeTruthy()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(formButton('Submit').hasAttribute('disabled')).toBe(false)
+  })
+
+  it('saves a draft with an unknown value, without waiting', async () => {
+    const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
+    const { service } = deferredPorts()
+    renderSearchForm({ port: 'XXX' }, onAction, service)
+
+    await act(() => Promise.resolve())
+    fireEvent.click(formButton('Save as Draft'))
+
+    expect(onAction).toHaveBeenCalledWith('save', { port: 'XXX' }, { draft: true })
+  })
+
+  it('checks a failed lookup again when a submit is refused', async () => {
+    const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
+    const resolve = vi
+      .fn<NonNullable<SearchService['resolve']>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementation(resolvePort)
+    renderSearchForm({ port: 'CMB' }, onAction, { search: searchPorts, resolve })
+
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(1))
+    await act(() => Promise.resolve())
+    fireEvent.click(formButton('Submit'))
+
+    expect(await screen.findByText(/couldn't be checked/)).toBeTruthy()
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByText(/couldn't be checked/)).toBeNull())
+
+    fireEvent.click(formButton('Submit'))
+    expect(await screen.findByRole('alertdialog', { name: 'Submit?' })).toBeTruthy()
+  })
+
+  it('shows no x-search error on a read-only form', async () => {
+    const resolve = vi.fn<NonNullable<SearchService['resolve']>>().mockResolvedValue(undefined)
+    render(
+      <Theme>
+        <SearchServiceProvider services={{ ports: { search: searchPorts, resolve } }}>
+          <FormRenderer payload={{ schema: searchSchema, uiSchema: searchUiSchema, data: { port: 'XXX' } }} />
+        </SearchServiceProvider>
+      </Theme>,
+    )
+
+    await act(() => Promise.resolve())
+    expect(screen.queryByText('Choose one of the options in the list.')).toBeNull()
   })
 })

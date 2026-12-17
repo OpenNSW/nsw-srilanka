@@ -149,6 +149,7 @@ const en = {
       draftSaved: 'Draft saved',
       savingDraft: 'Saving…',
       submitting: 'Submitting...',
+      checking: 'Checking…',
       onHoldBanner: 'This step is on hold while our team looks into a problem. No action is needed from you.',
       handles: {
         saveAsDraft: 'Save as Draft',
@@ -238,6 +239,12 @@ const en = {
     },
 
     form: {
+      // Errors on an x-search field holding a value its search service doesn't know.
+      search: {
+        notFound: 'Choose one of the options in the list.',
+        notFoundMulti: 'Choose only options in the list.',
+        lookupFailed: "This value couldn't be checked. Try again.",
+      },
       stepper: {
         back: 'Back',
         continue: 'Continue',

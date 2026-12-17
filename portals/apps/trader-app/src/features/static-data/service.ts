@@ -148,10 +148,12 @@ export const staticDataSearchService: SearchService = {
     }
   },
 
+  // A value outside params.parent's scope resolves to nothing, as search would not offer it.
   async resolve(value, params) {
     const { id, manifestVersion } = staticDataParams(params)
+    const parent = parentParam(params)
     const rows = await fetchRows(id, manifestVersion)
-    const match = rows.find((row) => row.const === value)
+    const match = rows.find((row) => row.const === value && (!parent || row.parents?.includes(parent)))
     return match ? toSearchOption(match) : undefined
   },
 }
