@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { DesktopIcon, MoonIcon, SunIcon } from '@radix-ui/react-icons'
-import type { AppearanceSetting } from '@portals/theme'
+import type { AppearanceSetting } from '@opennsw/theme'
 import { useAppearance } from '@/services/useAppearance'
 
 const ICONS = { system: DesktopIcon, light: SunIcon, dark: MoonIcon }

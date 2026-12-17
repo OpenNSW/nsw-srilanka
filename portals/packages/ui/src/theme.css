@@ -1,7 +1,7 @@
 /* The design tokens every portal paints with, as Tailwind theme variables.
  * Each color token names a role (primary, error-strong, border) and the
  * Radix step that plays it; the steps' values come from the app's theme
- * (@portals/theme), so this file holds no brand colors and works with any.
+ * (@opennsw/theme), so this file holds no brand colors and works with any.
  * Without a theme, or with one that names no accent, the accent is Radix's
  * default, indigo (see the fallback after @theme).
  *
