@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react'
 import type { ParseKeysWithoutVariables } from 'i18next'
+import type { CaseState } from '@/features/case/types'
 import type { PaginatedResponse } from '@/services/types/common'
 
 // A translation key. Typing the keys a list names checks them against the
 // locale files at compile time, as the navigation's labelKey does.
 export type MessageKey = ParseKeysWithoutVariables
-
-// The states the state filter offers: the states a case can be in.
-export type ListState = 'IN_PROGRESS' | 'FINISHED'
 
 // One column of a list: its header, and what it shows for a row.
 export interface Column<T> {
@@ -23,7 +21,7 @@ export interface ListParams {
   // The debounced search text; absent when the search box is empty.
   q?: string
   // Absent while the filter shows every state.
-  state?: ListState
+  state?: CaseState
 }
 
 // What differs between the lists ListScreen shows: where the rows come from,

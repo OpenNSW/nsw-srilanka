@@ -5,7 +5,8 @@ import { useQuery } from '@/hooks/useQuery'
 import { LinkRow, LoadingOverlay, PageHeader, PageState, PaginationControl, RowLink, Surface, Table } from '@opennsw/ui'
 import { ListCard } from '@/features/case/list/ListCard'
 import { ListToolbar } from '@/features/case/list/ListToolbar'
-import type { ListConfig, ListState } from '@/features/case/list/types'
+import type { ListConfig } from '@/features/case/list/types'
+import type { CaseState } from '@/features/case/types'
 
 const PAGE_SIZE = 50
 // How long the search text must rest before it is sent, so a request doesn't go out per keystroke.
@@ -20,7 +21,7 @@ export function ListScreen<T extends { id: string }>({ config }: { config: ListC
 
   const [searchText, setSearchText] = useState('')
   const debouncedSearchText = useDebounce(searchText, SEARCH_DEBOUNCE_MS)
-  const [state, setState] = useState<ListState | undefined>(undefined)
+  const [state, setState] = useState<CaseState | undefined>(undefined)
 
   // A new search starts again from the first page.
   const [prevDebouncedSearchText, setPrevDebouncedSearchText] = useState(debouncedSearchText)
@@ -29,7 +30,7 @@ export function ListScreen<T extends { id: string }>({ config }: { config: ListC
     setPage(0)
   }
 
-  const handleStateChange = (next: ListState | undefined) => {
+  const handleStateChange = (next: CaseState | undefined) => {
     setState(next)
     setPage(0)
   }

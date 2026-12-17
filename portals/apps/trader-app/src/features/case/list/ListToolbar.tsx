@@ -2,13 +2,14 @@ import type { ChangeEvent } from 'react'
 import { Select, Spinner, TextField } from '@radix-ui/themes'
 import { MagnifyingGlassIcon } from '@radix-ui/react-icons'
 import { useTranslation } from 'react-i18next'
-import type { ListState, MessageKey } from '@/features/case/list/types'
+import type { MessageKey } from '@/features/case/list/types'
+import type { CaseState } from '@/features/case/types'
 
 // The dropdown item that shows every state. Radix gives no item an empty
 // value, so it needs one of its own, which no state may use.
 const ALL_STATES = 'all'
 
-const STATE_OPTIONS: { value: ListState; labelKey: MessageKey }[] = [
+const STATE_OPTIONS: { value: CaseState; labelKey: MessageKey }[] = [
   { value: 'IN_PROGRESS', labelKey: 'common.stateFilter.inProgress' },
   { value: 'FINISHED', labelKey: 'common.stateFilter.finished' },
 ]
@@ -22,8 +23,8 @@ interface ListToolbarProps {
   loading: boolean
   stateFilter: boolean
   // undefined while every state is shown.
-  state: ListState | undefined
-  onStateChange: (state: ListState | undefined) => void
+  state: CaseState | undefined
+  onStateChange: (state: CaseState | undefined) => void
 }
 
 // The search box and state dropdown above a list. A list with neither has no toolbar.
