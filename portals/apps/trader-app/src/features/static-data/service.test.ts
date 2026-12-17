@@ -327,6 +327,22 @@ describe('staticDataSearchService', () => {
     expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({ params: { manifestVersion: 5 } }))
   })
 
+  it('resolves a value only inside its parent', async () => {
+    const id = freshId()
+    mockRequest.mockResolvedValue({ data: { data: options } })
+
+    await expect(staticDataSearchService.resolve?.('SIN', { id, manifestVersion: 1, parent: 'SG' })).resolves.toEqual(
+      expect.objectContaining({ id: 'SIN', name: 'Singapore' }),
+    )
+    await expect(
+      staticDataSearchService.resolve?.('SIN', { id, manifestVersion: 1, parent: 'LK' }),
+    ).resolves.toBeUndefined()
+    // An empty parent is no constraint.
+    await expect(staticDataSearchService.resolve?.('SIN', { id, manifestVersion: 1, parent: '' })).resolves.toEqual(
+      expect.objectContaining({ id: 'SIN' }),
+    )
+  })
+
   it('drops malformed entries', async () => {
     const id = freshId()
     mockRequest.mockResolvedValue({ data: { data: ['bare', { const: 'A' }, { const: 'B', title: 'Bee' }] } })

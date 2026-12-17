@@ -1,7 +1,13 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { JsonForms } from '@jsonforms/react'
 import type { JsonSchema, Translator } from '@jsonforms/core'
-import { FormStepsProvider, isStepperUiSchema, radixRenderers } from '@opennsw/jsonforms-renderers'
+import {
+  FormStepsProvider,
+  isStepperUiSchema,
+  radixRenderers,
+  useSearchErrors,
+  type SearchValueError,
+} from '@opennsw/jsonforms-renderers'
 import { Button, Text } from '@radix-ui/themes'
 import { Banner, ConfirmDialog, useConfirm } from '@portals/ui'
 import { CheckIcon } from '@radix-ui/react-icons'
@@ -43,7 +49,7 @@ function seedWithDefaults(
 // this constant (so an empty error list is always the same reference), and
 // `stableAdditionalErrors`'s content-based memoization for when it's
 // non-empty (see its own comment, further down).
-const EMPTY_ADDITIONAL_ERRORS: RequiredFieldError[] = []
+const EMPTY_ADDITIONAL_ERRORS: AdditionalError[] = []
 
 // How long the "Draft saved" note stays next to the buttons.
 const DRAFT_SAVED_NOTE_MS = 3000
@@ -62,6 +68,10 @@ type RequiredFieldError = {
   params: { missingProperty: string }
   message: 'is a required property'
 }
+
+// The errors the form adds to AJV's: present-but-empty required values, and
+// x-search values their search service doesn't know.
+type AdditionalError = RequiredFieldError | SearchValueError
 
 type Props = ZoneRendererProps<'FORM'> & {
   // handles, when non-empty, render as physical controls in the form's own
@@ -114,6 +124,10 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   const [submitting, setSubmitting] = useState(false)
   // The command of the handle in flight, so only its button says so.
   const [pendingCommand, setPendingCommand] = useState<string | null>(null)
+  // A handle clicked while x-search values were still being checked, and the
+  // form's content key at that click. It goes on, or is refused, once the
+  // checks have answered, for the form the trader clicked on.
+  const [waitingFor, setWaitingFor] = useState<{ handle: Handle; key: string } | null>(null)
   // When the last draft save succeeded; null hides the "Draft saved" note.
   const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null)
   // The handle the confirmation dialog asks about.
@@ -126,6 +140,33 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   // is what counts as "nothing typed yet". null until then.
   const [savedKey, setSavedKey] = useState<string | null>(null)
   const dataKey = useMemo(() => formDataKey(data), [data])
+  // An edit after the click drops it: the click was for the form as it was
+  // then, so it doesn't send what was entered since.
+  if (waitingFor && waitingFor.key !== dataKey) setWaitingFor(null)
+
+  const formI18n = useMemo(
+    () => ({
+      locale: i18n.resolvedLanguage ?? i18n.language,
+      translate: ((id: string, defaultMessage?: string, values?: Record<string, unknown>) => {
+        const formKey = `form.${id}`
+        if (i18n.exists(formKey)) {
+          return String(t(formKey as never, values ?? {}))
+        }
+        if (i18n.exists(id)) {
+          return String(t(id as never, values ?? {}))
+        }
+        return defaultMessage
+      }) as Translator,
+      translateError: createFormErrorTranslator(payload.schema),
+    }),
+    [payload.schema, i18n, t],
+  )
+
+  // A form that can be submitted checks its x-search values with their search
+  // services; a read-only one has nothing to check. `data` is the object the
+  // form holds, a new one only when the form changes, as the hook requires.
+  const interactive = (handles?.length ?? 0) > 0 && onAction !== undefined
+  const search = useSearchErrors(interactive ? payload.schema : undefined, data, { translate: formI18n.translate })
 
   const requiredErrors = useMemo(() => collectRequiredErrors(payload.schema, data), [payload.schema, data])
   // JsonForms merges additionalErrors with native AJV errors. Absent keys
@@ -148,11 +189,18 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   // ref's `.current` during render, so "remember what render-N computed" has
   // to go through the same sanctioned "adjust state during render" pattern
   // used below for lastFed, not a ref-based memo.
-  const [prevStableErrors, setPrevStableErrors] = useState<RequiredFieldError[]>(EMPTY_ADDITIONAL_ERRORS)
+  //
+  // The x-search errors join them on the same terms: hidden until a refused
+  // action shows the form's errors, as AJV's are.
+  const [prevStableErrors, setPrevStableErrors] = useState<AdditionalError[]>(EMPTY_ADDITIONAL_ERRORS)
+  const shownAdditionalErrors = useMemo<AdditionalError[]>(
+    () => [...additionalRequiredErrors, ...search.errors],
+    [additionalRequiredErrors, search.errors],
+  )
   const candidateErrors =
-    showErrors && additionalRequiredErrors.length > 0 ? additionalRequiredErrors : EMPTY_ADDITIONAL_ERRORS
+    showErrors && shownAdditionalErrors.length > 0 ? shownAdditionalErrors : EMPTY_ADDITIONAL_ERRORS
   const stableAdditionalErrors =
-    missingFieldsSignature(candidateErrors) === missingFieldsSignature(prevStableErrors)
+    additionalErrorsSignature(candidateErrors) === additionalErrorsSignature(prevStableErrors)
       ? prevStableErrors
       : candidateErrors
   if (stableAdditionalErrors !== prevStableErrors) {
@@ -160,24 +208,6 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   }
 
   const validationMode: 'ValidateAndShow' | 'ValidateAndHide' = showErrors ? 'ValidateAndShow' : 'ValidateAndHide'
-
-  const formI18n = useMemo(
-    () => ({
-      locale: i18n.resolvedLanguage ?? i18n.language,
-      translate: ((id: string, defaultMessage?: string, values?: Record<string, unknown>) => {
-        const formKey = `form.${id}`
-        if (i18n.exists(formKey)) {
-          return String(t(formKey as never, values ?? {}))
-        }
-        if (i18n.exists(id)) {
-          return String(t(id as never, values ?? {}))
-        }
-        return defaultMessage
-      }) as Translator,
-      translateError: createFormErrorTranslator(payload.schema),
-    }),
-    [payload.schema, i18n, t],
-  )
 
   // Catch dataSeed up to data, synchronously, exactly when additionalErrors,
   // validationMode, schema or uiSchema is about to change — the only moments JsonForms's
@@ -211,7 +241,7 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   // with, or everything entered since (uploaded files included) is dropped and
   // the autosave stores the older data over the draft.
   const [lastFed, setLastFed] = useState<{
-    additionalErrors: RequiredFieldError[]
+    additionalErrors: AdditionalError[]
     validationMode: 'ValidateAndShow' | 'ValidateAndHide'
     schema: Props['payload']['schema']
     uiSchema: Props['payload']['uiSchema']
@@ -240,8 +270,7 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   // dispatch callback; otherwise it renders read-only with no footer. This
   // collapses interactivity, readonly, and button visibility into a single
   // derived fact — the same rule the backend uses to derive Role.
-  const isValid = errors.length === 0 && requiredErrors.length === 0
-  const interactive = (handles?.length ?? 0) > 0 && onAction !== undefined
+  const isValid = errors.length === 0 && requiredErrors.length === 0 && search.errors.length === 0
   const showAutoFill = interactive && getBooleanEnv('SHOW_AUTOFILL_BUTTON', false)
   // A stepper form (a Categorization with options.variant "stepper") offers
   // the handles that need a complete form only on its last step, the review
@@ -293,6 +322,11 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   // skip, goes at once; any other handle asks the user to confirm first.
   const handleAction = (h: Handle) => {
     if (!onAction) return
+    setWaitingFor(null)
+    if (!acceptsPartialForm(h) && isValid && search.pending) {
+      setWaitingFor({ handle: h, key: dataKey })
+      return
+    }
     if (!acceptsPartialForm(h) && !isValid) {
       // Flipping showErrors changes validationMode, a dependency of
       // JsonForms's own resync effect (see EMPTY_ADDITIONAL_ERRORS above) —
@@ -300,6 +334,9 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
       // the very next render whenever that happens, so this doesn't need
       // its own copy of that logic.
       setShowErrors(true)
+      // A value that couldn't be checked is checked again, so the next click
+      // can go through once the service answers.
+      search.retry()
       return
     }
     if (h.element === 'draft_action' || h.pre_confirm?.skip) {
@@ -308,6 +345,19 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
     }
     confirm.ask(h)
   }
+
+  // A handle clicked while values were being checked goes on once they have
+  // all answered, and once no action is in flight: a draft save that started
+  // in the meantime, such as the autosave, would otherwise run alongside it
+  // and close its confirmation dialog when it ends. It goes from a timer
+  // callback, as the autosave does, not from the effect itself.
+  const resumeWaiting = useEffectEvent((h: Handle) => handleAction(h))
+  const waitingHandle = waitingFor?.handle
+  useEffect(() => {
+    if (!waitingHandle || search.pending || submitting) return
+    const timer = setTimeout(() => resumeWaiting(waitingHandle), 0)
+    return () => clearTimeout(timer)
+  }, [waitingHandle, search.pending, submitting])
 
   // Autosave: a form that can save a draft does so once its input has stayed
   // unsaved for AUTOSAVE_DRAFT_MS. A save (manual or not) clears the timer, as
@@ -338,6 +388,7 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
       onAutoFill={showAutoFill ? handleAutoFill : undefined}
       submitting={submitting}
       pendingCommand={pendingCommand}
+      checkingCommand={waitingHandle?.command ?? null}
       draftSaved={draftSavedAt !== null}
       inBar={!stepper}
     />
@@ -423,6 +474,7 @@ function FormActions({
   onAutoFill,
   submitting,
   pendingCommand,
+  checkingCommand,
   draftSaved,
   inBar,
 }: {
@@ -431,6 +483,8 @@ function FormActions({
   onAutoFill?: () => void
   submitting: boolean
   pendingCommand: string | null
+  // The command of a handle waiting for the form's values to be checked.
+  checkingCommand: string | null
   draftSaved: boolean
   inBar: boolean
 }) {
@@ -464,6 +518,7 @@ function FormActions({
           onClick={onAction}
           submitting={submitting}
           pending={pendingCommand === h.command}
+          checking={checkingCommand === h.command}
           fullWidthOnPhone={inBar}
         />
       ))}
@@ -476,6 +531,7 @@ function HandleButton({
   onClick,
   submitting,
   pending,
+  checking,
   fullWidthOnPhone,
 }: {
   handle: Handle
@@ -484,13 +540,18 @@ function HandleButton({
   // pending is set on the button whose action is in flight; the others are
   // only disabled.
   pending: boolean
+  // checking is set on the button waiting for the form's values to be
+  // checked. Only it is disabled, so a lookup that never answers leaves the
+  // other buttons, Save as draft among them, usable.
+  checking: boolean
   // In the form's own action bar, where the buttons stack on a phone.
   fullWidthOnPhone: boolean
 }) {
   const { t, i18n } = useTranslation()
   const style = (handle.element && FORM_ELEMENT_CATALOG[handle.element]) || { variant: 'solid' as const }
-  const disabled = submitting
+  const disabled = submitting || checking
   let label = handleLabel(handle, i18n.resolvedLanguage ?? i18n.language, t)
+  if (checking) label = t('tasks.checking')
   if (pending) label = handle.element === 'draft_action' ? t('tasks.savingDraft') : t('tasks.submitting')
   return (
     <Button
@@ -560,14 +621,19 @@ function collectRequiredErrors(schema: JsonSchema | undefined, data: unknown, in
   return out
 }
 
-// A cheap content key for a required-errors list: `instancePath` and
-// `missingProperty` are the only fields that ever vary between calls
-// (schemaPath/keyword/message are the same literals every time), so this is
-// enough to tell "the missing-fields set is unchanged" from "it changed" —
-// see stableAdditionalErrors, which uses it to reuse the previous array
-// reference whenever the set hasn't moved.
-function missingFieldsSignature(errors: RequiredFieldError[]): string {
-  return errors.map((error) => `${error.instancePath}:${error.params.missingProperty}`).join(',')
+// A cheap content key for the additional-errors list, to tell "the set is
+// unchanged" from "it changed": see stableAdditionalErrors, which uses it to
+// reuse the previous array reference whenever the set hasn't moved. The
+// message counts, so a change of language shows the errors in the new one.
+function additionalErrorsSignature(errors: AdditionalError[]): string {
+  return JSON.stringify(
+    errors.map((error) => [
+      error.instancePath,
+      error.keyword,
+      error.keyword === 'required' ? error.params.missingProperty : error.params.reason,
+      error.message,
+    ]),
+  )
 }
 
 // True when the required property exists on the instance but is empty, so
