@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { applyAppearance, systemAppearance, watchSystemAppearance, type AppearanceSetting } from '@portals/theme'
+import { applyAppearance, systemAppearance, watchSystemAppearance, type AppearanceSetting } from '@opennsw/theme'
 import { AppearanceContext, storeAppearanceSetting, storedAppearanceSetting } from './appearanceContextCore'
 
 // Light, dark or the OS's appearance, as the user chose; the OS's until they

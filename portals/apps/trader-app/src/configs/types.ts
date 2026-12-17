@@ -1,10 +1,10 @@
 import { z } from 'zod'
-import { ACCENT_SCALES, GRAY_SCALES, isThemeVariable } from '@portals/theme'
+import { ACCENT_SCALES, GRAY_SCALES, isThemeVariable } from '@opennsw/theme'
 
 // The Radix scales a palette names, and any CSS variables it sets by name
 // ('accent-9': '#1e3a8a'). A name must be a Radix step, so a typo fails here
 // rather than doing nothing; the values aren't checked, they go to the
-// browser as given (see @portals/theme).
+// browser as given (see @opennsw/theme).
 const PaletteSchema = z.object({
   accent: z.enum(ACCENT_SCALES).optional(),
   gray: z.enum(GRAY_SCALES).optional(),

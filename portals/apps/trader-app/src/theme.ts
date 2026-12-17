@@ -1,4 +1,4 @@
-import type { ThemeConfig } from '@portals/theme'
+import type { ThemeConfig } from '@opennsw/theme'
 
 // The portal's colors when branding.json sets no theme: the Maritime navy it
 // has shipped with, on Radix's blue and slate scales.

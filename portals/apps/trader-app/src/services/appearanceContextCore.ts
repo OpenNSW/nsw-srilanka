@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import { isAppearanceSetting, type Appearance, type AppearanceSetting } from '@portals/theme'
+import { isAppearanceSetting, type Appearance, type AppearanceSetting } from '@opennsw/theme'
 
 // Where the user's choice is kept. The script in index.html reads the same
 // key, with the same rule, to set the appearance before the app loads.

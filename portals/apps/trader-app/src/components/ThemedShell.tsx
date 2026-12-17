@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { Theme } from '@radix-ui/themes'
-import { THEME_ROOT_PROPS } from '@portals/theme'
+import { THEME_ROOT_PROPS } from '@opennsw/theme'
 
-// Radix's root for the whole app. @portals/theme sets every --accent-* and
+// Radix's root for the whole app. @opennsw/theme sets every --accent-* and
 // --gray-* variable on each Theme root from the deployment's branding.json,
 // outranking the scale Radix would pick; THEME_ROOT_PROPS are the props it
 // needs on the root, including an inherited appearance, which follows the
