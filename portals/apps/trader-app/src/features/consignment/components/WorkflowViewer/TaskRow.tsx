@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@radix-ui/themes'
-import { StatusBadge } from '@portals/ui'
+import { StatusBadge } from '@opennsw/ui'
 import { ChevronRightIcon, InfoCircledIcon } from '@radix-ui/react-icons'
 import type { WorkflowNode } from '@/features/consignment/types'
 import { WORKFLOW_STATUS_I18N_KEYS, WORKFLOW_STATUS_TONES } from '@/features/consignment/workflowStatus'

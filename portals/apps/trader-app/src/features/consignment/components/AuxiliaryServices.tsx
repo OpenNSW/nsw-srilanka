@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Badge, Button } from '@radix-ui/themes'
 import { ChevronDownIcon, ChevronRightIcon, CubeIcon, ExclamationTriangleIcon, LayersIcon } from '@radix-ui/react-icons'
-import { ConfirmDialog, Surface, useConfirm } from '@portals/ui'
+import { ConfirmDialog, Surface, useConfirm } from '@opennsw/ui'
 import { useTranslation } from 'react-i18next'
 import type { FlowOption } from '@/features/consignment/types.ts'
 

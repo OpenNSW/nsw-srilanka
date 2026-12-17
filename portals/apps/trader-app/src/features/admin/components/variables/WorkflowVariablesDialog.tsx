@@ -1,5 +1,5 @@
 import { Button, Dialog, Text } from '@radix-ui/themes'
-import { CodeBlock } from '@portals/ui'
+import { CodeBlock } from '@opennsw/ui'
 import type { WorkflowVariablesTarget } from '@/features/admin/components/engine/shared'
 
 // Global variables belong to a workflow instance (root or child), not to any one node — opened

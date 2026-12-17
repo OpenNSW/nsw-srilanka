@@ -1,5 +1,5 @@
 import { Button } from '@radix-ui/themes'
-import { StatusBadge, useConfirm, type StatusTone } from '@portals/ui'
+import { StatusBadge, useConfirm, type StatusTone } from '@opennsw/ui'
 import { ChevronRightIcon } from '@radix-ui/react-icons'
 import type { AdminWorkflowKind, EngineEdge, EngineNode, EngineNodeStatus } from '@/features/admin/types'
 import { formatDateTime } from '@/features/consignment/utils'

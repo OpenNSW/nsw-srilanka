@@ -1,4 +1,4 @@
-import type { StatusTone } from '@portals/ui'
+import type { StatusTone } from '@opennsw/ui'
 import type { WorkflowNodeState } from '@/features/consignment/types'
 
 export const WORKFLOW_STATUS_I18N_KEYS: Record<

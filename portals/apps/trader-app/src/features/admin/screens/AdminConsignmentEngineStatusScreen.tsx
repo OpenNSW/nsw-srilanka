@@ -1,7 +1,7 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Button, Text } from '@radix-ui/themes'
 import { ArrowLeftIcon } from '@radix-ui/react-icons'
-import { PageState } from '@portals/ui'
+import { PageState } from '@opennsw/ui'
 import { useAdminConsignment } from '@/features/admin/hooks'
 import { formatDateTime } from '@/features/consignment/utils'
 import { isAgencyMode } from '@/features/case/mode'

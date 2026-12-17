@@ -1,4 +1,4 @@
-import type { StatusTone } from '@portals/ui'
+import type { StatusTone } from '@opennsw/ui'
 import type { ConsignmentState } from './types'
 import i18n from '@/i18n'
 import { humanizeStatus } from '@/utils/formatStatus'

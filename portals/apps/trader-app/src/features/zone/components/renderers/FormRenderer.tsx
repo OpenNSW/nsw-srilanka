@@ -9,7 +9,7 @@ import {
   type SearchValueError,
 } from '@opennsw/jsonforms-renderers'
 import { Button, Text } from '@radix-ui/themes'
-import { Banner, ConfirmDialog, useConfirm } from '@portals/ui'
+import { Banner, ConfirmDialog, useConfirm } from '@opennsw/ui'
 import { CheckIcon } from '@radix-ui/react-icons'
 import { useTranslation } from 'react-i18next'
 import { handleLabel, type Handle, type ZoneAction, type ZoneRendererProps } from '@/features/zone/types'

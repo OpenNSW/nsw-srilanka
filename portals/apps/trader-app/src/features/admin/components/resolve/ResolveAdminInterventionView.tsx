@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Button, Text, TextArea, Tooltip } from '@radix-ui/themes'
-import { CodeBlock, ConfirmDialog, StatusBadge, useConfirm, type StatusTone } from '@portals/ui'
+import { CodeBlock, ConfirmDialog, StatusBadge, useConfirm, type StatusTone } from '@opennsw/ui'
 import { ArrowLeftIcon, InfoCircledIcon } from '@radix-ui/react-icons'
 import { useResolveAdminIntervention } from '@/features/admin/hooks'
 import type { AdminResolutionAction, ParkCategory } from '@/features/admin/types'

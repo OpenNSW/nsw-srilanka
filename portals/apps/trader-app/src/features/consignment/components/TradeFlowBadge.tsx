@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { StatusBadge } from '@portals/ui'
+import { StatusBadge } from '@opennsw/ui'
 import type { TradeFlow } from '@/features/consignment/types'
 
 // Whether a consignment is an import or an export.

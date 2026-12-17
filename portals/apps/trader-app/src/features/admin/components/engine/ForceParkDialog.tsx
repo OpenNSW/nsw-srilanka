@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Text, TextArea } from '@radix-ui/themes'
-import { ConfirmDialog } from '@portals/ui'
+import { ConfirmDialog } from '@opennsw/ui'
 import { useForcePark } from '@/features/admin/hooks'
 import type { AdminWorkflowKind } from '@/features/admin/types'
 import { IdentityField } from '@/features/admin/components/IdentityField'

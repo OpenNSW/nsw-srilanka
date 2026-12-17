@@ -11,7 +11,7 @@ import { ConsignmentName } from '@/features/consignment/components/ConsignmentNa
 import { ConsignmentCard } from '@/features/consignment/components/ConsignmentCard'
 import { CreateConsignmentButton } from '@/features/consignment/components/CreateConsignmentButton'
 import { ROUTES } from '@/constants'
-import { LinkRow, LoadingOverlay, PageHeader, PageState, PaginationControl, RowLink, Surface, Table } from '@portals/ui'
+import { LinkRow, LoadingOverlay, PageHeader, PageState, PaginationControl, RowLink, Surface, Table } from '@opennsw/ui'
 import { ConsignmentStateBadge } from '@/features/consignment/components/ConsignmentStateBadge'
 import { TradeFlowBadge } from '@/features/consignment/components/TradeFlowBadge'
 

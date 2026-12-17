@@ -1,4 +1,4 @@
-import { StatusBadge } from '@portals/ui'
+import { StatusBadge } from '@opennsw/ui'
 import type { ConsignmentState } from '@/features/consignment/types'
 import { formatState, getStateTone } from '@/features/consignment/utils'
 

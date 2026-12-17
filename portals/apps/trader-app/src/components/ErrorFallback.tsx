@@ -1,6 +1,6 @@
 import { Button } from '@radix-ui/themes'
 import { Translation } from 'react-i18next'
-import { Surface, PageState } from '@portals/ui'
+import { Surface, PageState } from '@opennsw/ui'
 
 // The whole-page fallback for the root ErrorBoundary. It renders outside every
 // provider, so it reads translations through <Translation>, not a hook, and

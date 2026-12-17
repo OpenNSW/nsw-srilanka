@@ -1,4 +1,4 @@
-import { CopyButton } from '@portals/ui'
+import { CopyButton } from '@opennsw/ui'
 
 // A value a template marks copyable, as an inline code pill with a copy button
 // inside it. A long value breaks across lines rather than overflow a narrow

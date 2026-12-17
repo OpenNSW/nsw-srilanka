@@ -9,7 +9,7 @@ import { zoneWidthClass } from '@/features/zone/width'
 import { humanizeStatus } from '@/utils/formatStatus'
 import { isAgencyMode } from '@/features/case/mode'
 import { ROUTES } from '@/constants'
-import { Banner, Breadcrumb, type BreadcrumbItem, PageState, RefreshButton, Surface } from '@portals/ui'
+import { Banner, Breadcrumb, type BreadcrumbItem, PageState, RefreshButton, Surface } from '@opennsw/ui'
 import { useCan } from '@/hooks/useCan'
 
 export function TaskDetailScreen() {

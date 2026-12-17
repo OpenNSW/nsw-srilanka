@@ -7,7 +7,7 @@ import { workflowStatusI18nKey, workflowStatusTone } from '@/features/consignmen
 import { humanizeStatus } from '@/utils/formatStatus'
 import { Zone } from './Zone'
 import { zoneWidthClass } from '@/features/zone/width'
-import { Banner, CopyableId, StatusBadge, Surface } from '@portals/ui'
+import { Banner, CopyableId, StatusBadge, Surface } from '@opennsw/ui'
 import { taskSearchServices } from '@/services/searchService'
 
 type Props = {

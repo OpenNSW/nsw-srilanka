@@ -11,7 +11,7 @@
  */
 @import '@opennsw/jsonforms-renderers/styles.css' layer(vendor-jsonforms);
 @import 'tailwindcss';
-@import '@portals/ui/theme.css';
+@import '@opennsw/ui/theme.css';
 @import '@fontsource-variable/inter';
 
 /* How far content starts below the top of the window, clear of the TopBar:

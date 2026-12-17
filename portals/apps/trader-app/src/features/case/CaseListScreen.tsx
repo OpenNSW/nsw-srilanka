@@ -8,7 +8,7 @@ import { ConsignmentName } from '@/features/consignment/components/ConsignmentNa
 import { ConsignmentCard } from '@/features/consignment/components/ConsignmentCard'
 import { ROUTES } from '@/constants'
 import { useQuery } from '@/hooks/useQuery'
-import { LinkRow, LoadingOverlay, PageHeader, PageState, PaginationControl, RowLink, Surface, Table } from '@portals/ui'
+import { LinkRow, LoadingOverlay, PageHeader, PageState, PaginationControl, RowLink, Surface, Table } from '@opennsw/ui'
 import { ConsignmentStateBadge } from '@/features/consignment/components/ConsignmentStateBadge'
 
 // The officer's list of cases. A trimmed ConsignmentScreen: no create button, no

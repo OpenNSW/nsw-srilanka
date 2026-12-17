@@ -1,8 +1,8 @@
 import { useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { UiLabelsProvider, type UiLabels } from '@portals/ui'
+import { UiLabelsProvider, type UiLabels } from '@opennsw/ui'
 
-// Gives @portals/ui's components their words in the current language.
+// Gives @opennsw/ui's components their words in the current language.
 export function TranslatedUiLabels({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
   const labels = useMemo<UiLabels>(
