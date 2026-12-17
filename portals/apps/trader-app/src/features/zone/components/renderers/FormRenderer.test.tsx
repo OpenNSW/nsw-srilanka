@@ -322,15 +322,23 @@ describe('FormRenderer on a refetched task', () => {
 })
 
 describe('FormRenderer with an x-search field', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   const searchSchema = {
     type: 'object',
     properties: {
       port: { type: 'string', title: 'Port', 'x-search': { service: 'ports' } },
+      note: { type: 'string', title: 'Note' },
     },
   } as FormPayload['schema']
   const searchUiSchema = {
     type: 'VerticalLayout',
-    elements: [{ type: 'Control', scope: '#/properties/port' }],
+    elements: [
+      { type: 'Control', scope: '#/properties/port' },
+      { type: 'Control', scope: '#/properties/note' },
+    ],
   } as FormPayload['uiSchema']
 
   const ports = new Map([['CMB', { id: 'CMB', name: 'Colombo' }]])
@@ -427,6 +435,64 @@ describe('FormRenderer with an x-search field', () => {
     expect(await screen.findByText('Choose one of the options in the list.')).toBeTruthy()
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(formButton('Submit').hasAttribute('disabled')).toBe(false)
+  })
+
+  it('drops a waiting click when the form changes before the check answers', async () => {
+    const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
+    const { service, answerAll } = deferredPorts()
+    const skip: Handle = { ...submit, pre_confirm: { skip: true } }
+    renderSearchForm({ port: 'CMB' }, onAction, service, [draft, skip])
+
+    await act(() => Promise.resolve())
+    fireEvent.click(formButton('Submit'))
+    expect(formButton('Checking…')).toBeTruthy()
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'changed' } })
+    await waitFor(() => expect(formButton('Submit').hasAttribute('disabled')).toBe(false))
+    await act(() => {
+      answerAll()
+      return Promise.resolve()
+    })
+    await act(() => new Promise((done) => setTimeout(done, 50)))
+
+    expect(onAction).not.toHaveBeenCalled()
+  })
+
+  it('goes on with a waiting click only once an autosave in flight has ended', async () => {
+    vi.useFakeTimers()
+    let endDraft = () => {}
+    const onAction = vi.fn<ZoneAction>((_command, _data, options) =>
+      options?.draft ? new Promise<void>((done) => (endDraft = done)) : Promise.resolve(),
+    )
+    const { service, answerAll } = deferredPorts()
+    renderSearchForm({ port: 'CMB' }, onAction, service)
+    // Lets JsonForms report the data, and the effects and timers that follow run.
+    const settle = () => act(async () => vi.advanceTimersByTimeAsync(100))
+
+    await settle()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'unsaved' } })
+    await settle()
+
+    // Submit waits for the check; the autosave starts a draft save meanwhile.
+    fireEvent.click(formButton('Submit'))
+    await act(async () => vi.advanceTimersByTimeAsync(30_000))
+    expect(onAction).toHaveBeenCalledWith('save', { port: 'CMB', note: 'unsaved' }, { draft: true })
+
+    await act(() => {
+      answerAll()
+      return Promise.resolve()
+    })
+    await settle()
+    await settle()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+
+    await act(() => {
+      endDraft()
+      return Promise.resolve()
+    })
+    await settle()
+    await settle()
+    expect(screen.getByRole('alertdialog', { name: 'Submit?' })).toBeTruthy()
   })
 
   it('saves a draft with an unknown value, without waiting', async () => {

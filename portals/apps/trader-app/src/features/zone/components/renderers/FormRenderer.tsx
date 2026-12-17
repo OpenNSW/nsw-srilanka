@@ -124,9 +124,10 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   const [submitting, setSubmitting] = useState(false)
   // The command of the handle in flight, so only its button says so.
   const [pendingCommand, setPendingCommand] = useState<string | null>(null)
-  // A handle clicked while x-search values were still being checked. It goes
-  // on, or is refused, once the checks have answered.
-  const [waitingFor, setWaitingFor] = useState<Handle | null>(null)
+  // A handle clicked while x-search values were still being checked, and the
+  // form's content key at that click. It goes on, or is refused, once the
+  // checks have answered, for the form the trader clicked on.
+  const [waitingFor, setWaitingFor] = useState<{ handle: Handle; key: string } | null>(null)
   // When the last draft save succeeded; null hides the "Draft saved" note.
   const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null)
   // The handle the confirmation dialog asks about.
@@ -139,6 +140,9 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   // is what counts as "nothing typed yet". null until then.
   const [savedKey, setSavedKey] = useState<string | null>(null)
   const dataKey = useMemo(() => formDataKey(data), [data])
+  // An edit after the click drops it: the click was for the form as it was
+  // then, so it doesn't send what was entered since.
+  if (waitingFor && waitingFor.key !== dataKey) setWaitingFor(null)
 
   const formI18n = useMemo(
     () => ({
@@ -320,7 +324,7 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
     if (!onAction) return
     setWaitingFor(null)
     if (!acceptsPartialForm(h) && isValid && search.pending) {
-      setWaitingFor(h)
+      setWaitingFor({ handle: h, key: dataKey })
       return
     }
     if (!acceptsPartialForm(h) && !isValid) {
@@ -343,14 +347,17 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   }
 
   // A handle clicked while values were being checked goes on once they have
-  // all answered, with the form as it is then. It goes from a timer callback,
-  // as the autosave does, not from the effect itself.
+  // all answered, and once no action is in flight: a draft save that started
+  // in the meantime, such as the autosave, would otherwise run alongside it
+  // and close its confirmation dialog when it ends. It goes from a timer
+  // callback, as the autosave does, not from the effect itself.
   const resumeWaiting = useEffectEvent((h: Handle) => handleAction(h))
+  const waitingHandle = waitingFor?.handle
   useEffect(() => {
-    if (!waitingFor || search.pending) return
-    const timer = setTimeout(() => resumeWaiting(waitingFor), 0)
+    if (!waitingHandle || search.pending || submitting) return
+    const timer = setTimeout(() => resumeWaiting(waitingHandle), 0)
     return () => clearTimeout(timer)
-  }, [waitingFor, search.pending])
+  }, [waitingHandle, search.pending, submitting])
 
   // Autosave: a form that can save a draft does so once its input has stayed
   // unsaved for AUTOSAVE_DRAFT_MS. A save (manual or not) clears the timer, as
@@ -381,7 +388,7 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
       onAutoFill={showAutoFill ? handleAutoFill : undefined}
       submitting={submitting}
       pendingCommand={pendingCommand}
-      checkingCommand={waitingFor?.command ?? null}
+      checkingCommand={waitingHandle?.command ?? null}
       draftSaved={draftSavedAt !== null}
       inBar={!stepper}
     />
