@@ -1,8 +1,8 @@
 import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
-import { ListCard } from '@/components/List/ListCard'
-import type { Column } from '@/components/List/types'
+import { ListCard } from '@/features/case/list/ListCard'
+import type { Column } from '@/features/case/list/types'
 
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react-i18next')>()),

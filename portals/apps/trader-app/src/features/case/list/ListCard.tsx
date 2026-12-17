@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import type { Column } from '@/components/List/types'
+import type { Column } from '@/features/case/list/types'
 
 interface ListCardProps<T> {
   row: T

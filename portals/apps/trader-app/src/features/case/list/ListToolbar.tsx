@@ -2,7 +2,7 @@ import type { ChangeEvent } from 'react'
 import { Select, Spinner, TextField } from '@radix-ui/themes'
 import { MagnifyingGlassIcon } from '@radix-ui/react-icons'
 import { useTranslation } from 'react-i18next'
-import type { ListState, MessageKey } from '@/components/List/types'
+import type { ListState, MessageKey } from '@/features/case/list/types'
 
 // The dropdown item that shows every state. Radix gives no item an empty
 // value, so it needs one of its own, which no state may use.

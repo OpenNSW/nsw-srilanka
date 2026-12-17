@@ -2,7 +2,7 @@ import { Theme } from '@radix-ui/themes'
 import { fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { ListToolbar } from '@/components/List/ListToolbar'
+import { ListToolbar } from '@/features/case/list/ListToolbar'
 
 // The keys are the text: what each test checks is which message shows, not its wording.
 vi.mock('react-i18next', async (importOriginal) => ({

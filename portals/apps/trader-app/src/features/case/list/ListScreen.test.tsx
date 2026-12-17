@@ -2,8 +2,8 @@ import { Theme } from '@radix-ui/themes'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ListScreen } from '@/components/List/ListScreen'
-import type { ListConfig } from '@/components/List/types'
+import { ListScreen } from '@/features/case/list/ListScreen'
+import type { ListConfig } from '@/features/case/list/types'
 import type { PaginatedResponse } from '@/services/types/common'
 
 // The keys are the text: what each test checks is which message shows, not its wording.

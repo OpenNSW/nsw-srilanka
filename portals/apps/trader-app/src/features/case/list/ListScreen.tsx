@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useQuery } from '@/hooks/useQuery'
 import { LinkRow, LoadingOverlay, PageHeader, PageState, PaginationControl, RowLink, Surface, Table } from '@opennsw/ui'
-import { ListCard } from '@/components/List/ListCard'
-import { ListToolbar } from '@/components/List/ListToolbar'
-import type { ListConfig, ListState } from '@/components/List/types'
+import { ListCard } from '@/features/case/list/ListCard'
+import { ListToolbar } from '@/features/case/list/ListToolbar'
+import type { ListConfig, ListState } from '@/features/case/list/types'
 
 const PAGE_SIZE = 50
 // How long the search text must rest before it is sent, so a request doesn't go out per keystroke.
