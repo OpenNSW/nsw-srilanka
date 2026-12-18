@@ -82,12 +82,6 @@ const en = {
           createFailed: 'Could not create the consignment. Please try again.',
         },
         searchPlaceholder: 'Search by Name, ID, or HS Code...',
-        filter: {
-          statePlaceholder: 'State',
-          allStates: 'All States',
-          inProgress: 'In Progress',
-          finished: 'Finished',
-        },
         empty: {
           none: 'No consignments yet.',
           filtered: 'No consignments match your filters.',
