@@ -1,0 +1,14 @@
+# Lint rules for the OpenAPI specs: npx --yes @redocly/cli@2 lint api/*.openapi.yaml
+extends:
+  - recommended
+rules:
+  # Every deployment serves the same specs from its own host, so a spec names no server.
+  no-empty-servers: off
+  # The repository has no licence for a spec to name.
+  info-license: off
+apis:
+  health:
+    root: api/health.openapi.yaml
+    rules:
+      # GET /health answers 200 or 503, never a 4xx.
+      operation-4xx-response: off

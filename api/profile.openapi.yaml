@@ -9,8 +9,11 @@ info:
     `OpenNSW/core/platform/profile` and `OpenNSW/core/platform/profile/company`.
 
     All routes require a JWT bearer token (see `securitySchemes.BearerAuth`)
-    carrying the scope named on each operation. Every error response uses the
+    carrying the scope named on each operation. A handler's error response uses the
     shared `ErrorResponse` envelope (`{"error": "...", "correlationId": "..."}`).
+    The token and scope checks run before the handler and answer 401 and 403
+    with `AuthErrorResponse` (`{"error": "unauthorized", "message": "..."}`, or
+    `"forbidden"`). A 401 or 403 that the handler sends too lists both shapes.
   version: 1.0.0
 
 security:
@@ -39,13 +42,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `profile:read`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '404':
           description: No persisted user profile exists for the caller.
           content:
@@ -112,13 +117,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `company:read`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '500':
           description: Internal error.
           content:
@@ -134,6 +139,24 @@ components:
       bearerFormat: JWT
 
   schemas:
+    AuthErrorResponse:
+      type: object
+      description: >-
+        The answer of the token and scope checks, which run before the handler:
+        `unauthorized` for a missing or invalid bearer token, `forbidden` for a
+        token without the route's scope.
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          enum: [unauthorized, forbidden]
+          example: "forbidden"
+        message:
+          type: string
+          example: "insufficient scope"
+
     ErrorResponse:
       type: object
       required:

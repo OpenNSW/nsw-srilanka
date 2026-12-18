@@ -1,0 +1,66 @@
+openapi: 3.0.3
+info:
+  title: NSW Sri Lanka / Health API
+  description: |
+    OpenAPI 3.0 specification for the health check that TNSW and every agency
+    instance serve, the same route in either mode. It takes no bearer token.
+    It checks the database and the authentication subsystem, and names a
+    component that fails without its error.
+  version: 1.0.0
+
+paths:
+  /health:
+    get:
+      summary: Check that the server can serve requests
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: The database and the authentication subsystem are healthy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: ok
+                service: tnsw-api
+                version: v1.3.0
+        '503':
+          description: A component is unhealthy, and `unhealthy_components` names it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: error
+                service: tnsw-api
+                version: v1.3.0
+                unhealthy_components:
+                  - database
+
+components:
+  schemas:
+    Health:
+      type: object
+      required:
+        - status
+        - service
+        - version
+      properties:
+        status:
+          type: string
+          enum: [ok, error]
+        service:
+          type: string
+          description: The server's name, `tnsw-api` in either mode.
+          example: tnsw-api
+        version:
+          type: string
+          description: The server's build version.
+          example: v1.3.0
+        unhealthy_components:
+          type: array
+          description: The components that failed their check. Present only when `status` is `error`.
+          items:
+            type: string
+            enum: [database, authn]
