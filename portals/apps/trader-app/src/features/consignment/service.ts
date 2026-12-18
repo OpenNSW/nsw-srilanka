@@ -4,65 +4,9 @@ import type {
   ConsignmentState,
   CreateConsignmentResponse,
   TradeFlow,
-  Workflow,
-  WorkflowQueryParams,
-  WorkflowResponse,
-  WorkflowTemplate,
 } from './types'
 import { http, HttpError } from '@/services/http'
 import { API_BASE_URL } from '@/constants'
-
-// Workflow functions
-export async function getWorkflowsByHSCode(
-  params: WorkflowQueryParams,
-  signal?: AbortSignal,
-): Promise<WorkflowResponse> {
-  const [importWorkflow, exportWorkflow] = await Promise.all([
-    fetchWorkflowByType(params.hs_code, 'IMPORT', signal),
-    fetchWorkflowByType(params.hs_code, 'EXPORT', signal),
-  ])
-
-  return {
-    import: importWorkflow ? [importWorkflow] : [],
-    export: exportWorkflow ? [exportWorkflow] : [],
-  }
-}
-
-async function fetchWorkflowByType(
-  hsCode: string,
-  tradeFlow: 'IMPORT' | 'EXPORT',
-  signal?: AbortSignal,
-): Promise<Workflow | null> {
-  try {
-    const { data } = await http.request<WorkflowTemplate>({
-      url: `${API_BASE_URL}/api/v1/workflows/templates`,
-      params: { hsCode, tradeFlow },
-      attachToken: true,
-      signal,
-    })
-
-    return {
-      id: data.id,
-      name: data.version,
-      type: tradeFlow.toLowerCase() as 'import' | 'export',
-      steps: data.steps,
-    }
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 404) {
-      return null
-    }
-    throw error
-  }
-}
-
-export async function getWorkflowById(id: string, signal?: AbortSignal): Promise<Workflow | undefined> {
-  const { data } = await http.request<Workflow>({
-    url: `${API_BASE_URL}/api/v1/workflows/${id}`,
-    attachToken: true,
-    signal,
-  })
-  return data
-}
 
 // Consignment functions
 export async function createConsignment(signal?: AbortSignal): Promise<CreateConsignmentResponse> {
