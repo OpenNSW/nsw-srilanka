@@ -515,28 +515,37 @@ pnpm install
 STUDIO_WORKSPACE=/path/to/one-trade-artifacts pnpm dev
 ```
 
-`pnpm dev` prints a local link. Open it and pick the workspace, the root of the artifacts clone, which `STUDIO_WORKSPACE` fills in. The page reads and writes files through the studio's own file API. That API answers only the same machine, and stays off when the server is started with `--host` or over HTTPS.
+`pnpm dev` prints a local link with the `STUDIO_WORKSPACE` path filled in, which must be absolute; open the link and press **Open workspace**. The page reads and writes files through the studio's own file API. That API answers only the same machine, and stays off when the server is started with `--host` or over HTTPS.
 
-- **Saving writes files and never commits.** Review the diff in the clone, run the [checks](#validation-in-ci-and-before-a-pull-request), and open a pull request as for any other change ([Changing a flow safely](#changing-a-flow-safely)).
 - **Everything opens read-only.** Press **Edit** to change anything.
-- **Commit the `.layout` files.** Node positions are saved in `<dir>/.layout/<name>.layout` beside each workflow, so everyone sees the same layout. The repository holds none yet.
 - **Large workflows open as an overview** of collapsed blocks: parts of the graph with one way in and one way out. Expand every block before moving or adding nodes.
-- **Ids are links.** A `task_template_id`, `workflow_id`, `render_config_id` or form id opens the artifact it names, and **Preview form** shows a form as a trader sees it.
-- **TNSW's own task types are not checked yet.** The studio checks a step's `plugin_properties` against a descriptor of its task type. It has descriptors for core's task types, but none for TNSW's ([TNSW task types](#tnsw-task-types-sri-lankan-integrations)), so it shows their properties as raw JSON. A descriptor at `plugins/<TASK_TYPE>.json` in this repository makes it check them ([`docs/plugins.md`](https://github.com/OpenNSW/workflow-studio/blob/a8edb95d38ead5dddd7de702cdb8c3b340085225/docs/plugins.md)).
+- **Focus mode** fades everything more than two steps from the selected node: press **F**, and **Escape** to leave it. **?** lists the keyboard shortcuts.
+- **TNSW's own task types are not checked yet.** The studio checks a step's `plugin_properties` against a descriptor of its task type. It has descriptors for core's task types, but none for TNSW's ([TNSW task types](#tnsw-task-types-sri-lankan-integrations)), so it shows their properties as raw JSON. A descriptor at `plugins/<TASK_TYPE>.json` in this repository makes it check them ([`docs/plugins.md`](https://github.com/OpenNSW/workflow-studio/blob/a8edb95d38ead5dddd7de702cdb8c3b340085225/docs/plugins.md)); the repository holds none yet.
+
+### Using it on one-trade-artifacts
+
+1. **Clone this repository beside nsw-srilanka**, as `../one-trade-artifacts`, where the local stack reads it ([Testing in the local stack](#testing-in-the-local-stack)), and branch from `main`.
+2. **Open the clone, or one bundle in it.** The workspace is the clone's root, and the studio lists each [bundle](#manifests-and-bundles): `tnsw` and the five agency bundles. A path into a bundle, such as `/path/to/one-trade-artifacts/tnsw`, opens with that bundle shown. A clone inside a hidden directory is refused.
+3. **Find the flow.** A bundle lists its top-level workflows first, grouped by folder. The TNSW half of a process is in `tnsw`: its domain's top-level workflow, then one workflow per task. The agency half is in the agency's bundle: an `EXTERNAL_REVIEW` step's `service_workflow_id` opens the workflow it starts, in the bundle its `service_id` names. Every id is a link: a `task_template_id`, `workflow_id`, `render_config_id` or form id opens the artifact it names.
+4. **Change or add.** On a top-level workflow, a `TASK` node without a template offers a new task: `task_template.json`, `workflow.json` and `render.json`, by default in a folder beside the workflow. On a task's workflow it offers a new step template, started with the values its task type's descriptor gives. The studio adds a manifest row for every file it creates, and refuses a second artifact with the same id and kind.
+5. **Save.** The studio checks each file it writes against the rules TNSW applies when it loads and runs a flow, and saves nothing while one has an error. Fields it does not show are kept as they are.
+6. **Fill in what the studio leaves to you.** A new task template starts with an empty `read.roles`, which `check_agency_authz.py` refuses: add the roles under **Who can read it**. A step's `authz` and `payload_schema` are raw JSON under **Other members**, and the studio checks neither. Static data is added by hand, as a new file at the next version with its row.
+7. **Check and test.** Review `git diff`, run the [checks](#validation-in-ci-and-before-a-pull-request), and try the change in the local stack on the `local` loader. An edit to a listed file is read on the next request, a new file needs the server restarted to read its manifest row ([Caching and edits](#caching-and-edits)), and a changed workflow shows in a new consignment. **Preview form** draws a form with the studio's own copy of the form renderers, `@opennsw/jsonforms-renderers` 0.20.0, older than the trader portal's 0.22.0, so check a changed form in the portal too.
+8. **Commit and open a pull request** with the JSON files, `manifest.json` and the `.layout` files. A `.layout` file, `<dir>/.layout/<name>.layout` beside each workflow, holds node positions, so everyone sees the same layout. No check reads one, and a release copies only the files a manifest lists, so none reaches a server. Release and deploy as for any change ([Changing a flow safely](#changing-a-flow-safely)).
 
 ```mermaid
 flowchart LR
   accTitle: Designing a flow in Workflow Studio
-  accDescr: Workflow Studio edits a local clone of one-trade-artifacts and saves workflow JSON and layout files there. The change then goes through the checks, the local stack, a pull request and the release workflows, like a change made by hand.
-  clone["Local clone<br/>of the<br/>artifacts"]
+  accDescr: Workflow Studio edits a clone of one-trade-artifacts beside nsw-srilanka and saves the JSON files, the manifest rows for new files, and layout files there. The change then goes through the checks, the local stack, a pull request and the release workflows, like a change made by hand.
+  clone["Clone beside<br/>nsw-srilanka"]
   studio["Workflow<br/>Studio:<br/>edit, save"]
-  files["JSON and<br/>.layout<br/>files"]
+  files["JSON,<br/>manifest,<br/>.layout"]
   checks["Checks and<br/>local stack"]
   pr["Pull request,<br/>release and<br/>deploy"]
   clone --> studio --> files --> checks --> pr
 ```
 
-_The studio only writes files in a clone. Review, checks, the pull request and the release work as they do for a change made by hand._
+_The studio only writes files in a clone, with the manifest rows for the files it creates. Review, checks, the pull request and the release work as they do for a change made by hand._
 
 ## Validation in CI and before a pull request
 
