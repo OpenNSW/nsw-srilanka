@@ -6,12 +6,16 @@ info:
     TNSW) or case (in an agency) — full detail, its flows, and each flow's raw
     workflow-engine state, with no ownership check. The workflow routes and
     the generic `GET /api/v1/admin/cases/{id}` are the same in TNSW and the
-    agencies; only `GET /api/v1/admin/consignments/{id}` is TNSW-specific,
-    for the trader/CHA company names a case has no equivalent of.
+    agencies; only `GET /api/v1/admin/consignments/{id}` is TNSW-specific: it
+    answers for a consignment in the consignment's own shape, with its `flow`
+    and the `traderId` of the trader user who created it.
 
     All routes require a JWT bearer token (see `securitySchemes.BearerAuth`)
-    carrying the scope named on each operation. Every error response uses the
+    carrying the scope named on each operation. A handler's error response uses the
     shared `ErrorResponse` envelope (`{"error": "...", "correlationId": "..."}`).
+    The token and scope checks run before the handler and answer 401 and 403
+    with `AuthErrorResponse` (`{"error": "unauthorized", "message": "..."}`, or
+    `"forbidden"`), so a 401 or 403 comes in either shape.
   version: 1.0.0
 
 security:
@@ -51,13 +55,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `consignment:adminread`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No such consignment.
           content:
@@ -83,8 +91,8 @@ paths:
         label. `flows` lists the case's top-level workflows; open one with
         `GET /api/v1/admin/workflows/{id}/engine-status`. Served in both TNSW
         and agency mode, the same route either way — `GET
-        /api/v1/admin/consignments/{id}` above additionally carries TNSW's
-        trader/CHA company names, which a case has no equivalent of.
+        /api/v1/admin/consignments/{id}` above answers for a consignment in
+        the consignment's own shape, with its `flow` and `traderId`.
 
         Requires scope `consignment:adminread`.
       operationId: adminGetCaseByID
@@ -107,13 +115,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `consignment:adminread`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No such case.
           content:
@@ -166,13 +178,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `consignment:adminread`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No workflow execution exists for this ID.
           content:
@@ -224,13 +240,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `consignment:adminread`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No workflow execution exists for this task workflow ID.
           content:
@@ -311,13 +331,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `consignment:adminwrite`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No workflow execution exists for `{id}`.
           content:
@@ -417,13 +441,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `consignment:adminwrite`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No workflow execution exists for `{id}`.
           content:
@@ -519,13 +547,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `consignment:adminwrite`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No workflow execution exists for `{id}`.
           content:
@@ -614,13 +646,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `consignment:adminwrite`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No task workflow execution exists for `{id}`.
           content:
@@ -674,6 +710,24 @@ components:
         type: string
 
   schemas:
+    AuthErrorResponse:
+      type: object
+      description: >-
+        The answer of the token and scope checks, which run before the handler:
+        `unauthorized` for a missing or invalid bearer token, `forbidden` for a
+        token without the route's scope.
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          enum: [unauthorized, forbidden]
+          example: "forbidden"
+        message:
+          type: string
+          example: "insufficient scope"
+
     ErrorResponse:
       type: object
       required:
@@ -862,6 +916,17 @@ components:
           type: string
         name:
           type: string
+        type:
+          type: string
+          description: >-
+            The kind of case, a value the deployment defines: for a
+            consignment, its trade flow (`IMPORT` or `EXPORT`). Omitted when
+            the case has none, as an agency's case has none.
+        createdBy:
+          type: string
+          description: >-
+            The ID of the user who created the case. Omitted when none is
+            recorded.
         state:
           $ref: '#/components/schemas/State'
         createdAt:

@@ -123,13 +123,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `task:read`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No artifact registered for this `(id, manifestVersion)`, or the manifest version is not published.
           content:
@@ -197,6 +201,24 @@ components:
         limit:
           type: integer
           example: 20
+
+    AuthErrorResponse:
+      type: object
+      description: >-
+        The answer of the token and scope checks, which run before the handler:
+        `unauthorized` for a missing or invalid bearer token, `forbidden` for a
+        token without the route's scope.
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          enum: [unauthorized, forbidden]
+          example: "forbidden"
+        message:
+          type: string
+          example: "insufficient scope"
 
     ErrorResponse:
       type: object

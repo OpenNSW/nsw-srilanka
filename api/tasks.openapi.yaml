@@ -12,8 +12,11 @@ info:
     Elsewhere claim and release answer 404.
 
     All routes require a JWT bearer token (see `securitySchemes.BearerAuth`)
-    carrying the scope named on each operation. Every error response uses the
+    carrying the scope named on each operation. A handler's error response uses the
     shared `ErrorResponse` envelope (`{"error": "...", "correlationId": "..."}`).
+    The token and scope checks run before the handler and answer 401 and 403
+    with `AuthErrorResponse` (`{"error": "unauthorized", "message": "..."}`, or
+    `"forbidden"`), so a 401 or 403 comes in either shape.
   version: 1.0.0
 
 security:
@@ -63,13 +66,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `task:read`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: |
             No such task, or the caller may not read it (indistinguishable
@@ -133,9 +140,11 @@ paths:
           description: |
             Missing task or step ID, malformed JSON, unexpected trailing data,
             a missing/empty `command`, a `payload` that sets the reserved
-            `__command` key, or a declared file field that does not have the
+            `__command` key, a declared file field that does not have the
             declared shape (such as a list where one file is declared) or
-            holds a value that is not a file reference.
+            holds a value that is not a file reference, or a `payload` the
+            step's `payload_schema` refuses (`submission does not match the
+            form`).
           content:
             application/json:
               schema:
@@ -145,7 +154,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: |
             The caller may not perform this action on this task, or a
@@ -154,7 +165,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No such task.
           content:
@@ -234,8 +247,9 @@ paths:
             Missing task or step ID, malformed JSON, unexpected trailing data,
             a `command` in the body, a `payload` that sets the reserved
             `__command` key, a declared file field that does not have the
-            declared shape or holds a value that is not a file reference, or
-            a step that does not accept drafts.
+            declared shape or holds a value that is not a file reference, a
+            step that does not accept drafts, or a `payload` the step's
+            `payload_schema` refuses (`submission does not match the form`).
           content:
             application/json:
               schema:
@@ -245,7 +259,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: |
             The caller may not save a draft of this step, or a declared file
@@ -254,7 +270,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No such task.
           content:
@@ -336,8 +354,10 @@ paths:
           description: |
             A malformed token, malformed JSON, unexpected trailing data, a
             missing/empty `command`, a `payload` that sets the reserved
-            `__command` key, or a declared file field that does not have the
-            declared shape or holds a value that is not a file reference.
+            `__command` key, a declared file field that does not have the
+            declared shape or holds a value that is not a file reference, or
+            a `payload` the step's `payload_schema` refuses (`submission does
+            not match the form`).
           content:
             application/json:
               schema:
@@ -347,7 +367,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: |
             The caller may not perform this action on this task, or a
@@ -356,7 +378,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: No such task.
           content:
@@ -428,7 +452,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: |
             The bearer token lacks scope `task:write`, or the caller is a
@@ -436,7 +462,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: |
             No such task, the caller may not read it (indistinguishable from
@@ -490,7 +518,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: |
             Another user holds the claim, the bearer token lacks scope
@@ -498,7 +528,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: |
             No such task, the caller may not read it (indistinguishable from
@@ -538,6 +570,24 @@ components:
         type: string
 
   schemas:
+    AuthErrorResponse:
+      type: object
+      description: >-
+        The answer of the token and scope checks, which run before the handler:
+        `unauthorized` for a missing or invalid bearer token, `forbidden` for a
+        token without the route's scope.
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          enum: [unauthorized, forbidden]
+          example: "forbidden"
+        message:
+          type: string
+          example: "insufficient scope"
+
     ErrorResponse:
       type: object
       required:
@@ -599,6 +649,24 @@ components:
           type: string
         element:
           type: string
+        pre_confirm:
+          $ref: '#/components/schemas/HandlePreConfirm'
+
+    HandlePreConfirm:
+      type: object
+      description: >-
+        The dialog that asks the user to confirm the handle before it is sent.
+        Omitted when the render config sets none.
+      properties:
+        skip:
+          type: boolean
+          description: Sends the handle without asking. Omitted when false.
+        title:
+          type: string
+          description: The dialog's title. Omitted when empty, which leaves the renderer's own.
+        description:
+          type: string
+          description: The dialog's text. Omitted when empty, which leaves the renderer's own.
 
     EnrichedComponent:
       type: object

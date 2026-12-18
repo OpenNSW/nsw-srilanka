@@ -12,7 +12,9 @@ paths:
     post:
       summary: Central SLCE Webhook Callback Handler
       description: |
-        Receives inbound ASYCUDA World callback events (CusDec integration results, payment notifications, warranting notifications, export release, CDN integration results, CDN acknowledgments, CDN amendments, and CDN cancellations).
+        Receives inbound ASYCUDA World callback events (CusDec integration results, payment notifications, warranting notifications, export release, CusDec amendments, CusDec cancellations, CDN integration results, CDN acknowledgments, CDN amendments, and CDN cancellations).
+
+        Requires scope `slce-webhooks:write`.
       operationId: processSLCEWebhook
       security:
         - BearerAuth: []
@@ -26,6 +28,8 @@ paths:
                 - $ref: '#/components/schemas/CusdecPaymentNotificationRequest'
                 - $ref: '#/components/schemas/CusdecWarrantingNotificationRequest'
                 - $ref: '#/components/schemas/CusdecExportReleaseRequest'
+                - $ref: '#/components/schemas/CusdecAmendedRequest'
+                - $ref: '#/components/schemas/CusdecCancelledRequest'
                 - $ref: '#/components/schemas/CDNIntegrationResultRequest'
                 - $ref: '#/components/schemas/CDNAcknowledgmentRequest'
                 - $ref: '#/components/schemas/CDNAmendedRequest'
@@ -37,6 +41,8 @@ paths:
                   PAYMENT_CONFIRMED: '#/components/schemas/CusdecPaymentNotificationRequest'
                   WARRANTING_COMPLETED: '#/components/schemas/CusdecWarrantingNotificationRequest'
                   EXPORT_RELEASED: '#/components/schemas/CusdecExportReleaseRequest'
+                  CUSDEC_AMENDED: '#/components/schemas/CusdecAmendedRequest'
+                  CUSDEC_CANCELLED: '#/components/schemas/CusdecCancelledRequest'
                   CDN_INTEGRATED: '#/components/schemas/CDNIntegrationResultRequest'
                   CDN_ACKNOWLEDGED: '#/components/schemas/CDNAcknowledgmentRequest'
                   CDN_AMENDED: '#/components/schemas/CDNAmendedRequest'
@@ -198,9 +204,11 @@ paths:
             (for the (6.5) CusdecEventRequest / CDNAcknowledgmentRequest event
             types only) it repeats an event already applied to the declaration
             or dispatch note — acknowledged as a no-op rather than re-run. A
-            repeated CDN_AMENDED names the flow its first delivery opened, which
-            is not opened again. A repeated CDN_CANCELLED, or a CDN_ACKNOWLEDGED
-            for a cancelled dispatch note, is acknowledged without action.
+            repeated CUSDEC_AMENDED, CUSDEC_CANCELLED or CDN_AMENDED names the
+            flow its first delivery opened, which is not opened again; a later
+            amendment of the same declaration opens a flow of its own. A
+            repeated CDN_CANCELLED, or a CDN_ACKNOWLEDGED for a cancelled
+            dispatch note, is acknowledged without action.
         '202':
           description: |
             Accepted. Either of:
@@ -245,16 +253,37 @@ paths:
                 type: object
                 required:
                   - error
+                  - message
                 properties:
                   error:
                     type: string
-                    example: "unauthorized"
+                    enum: [unauthorized]
+                  message:
+                    type: string
+                    example: "invalid authentication token"
+        '403':
+          description: Forbidden. The bearer token lacks scope `slce-webhooks:write`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - error
+                  - message
+                properties:
+                  error:
+                    type: string
+                    enum: [forbidden]
+                  message:
+                    type: string
+                    example: "insufficient scope"
         '404':
           description: |
             Not Found. The declaration or dispatch note the callback's `edgeId`
             names has no workflow recorded (CUSDEC_INTEGRATED, CDN_INTEGRATED),
-            or the dispatch note an amendment names (CDN_AMENDED) has no case
-            recorded. Permanent — SLC Edge should not retry.
+            or the declaration or dispatch note an amendment or cancellation
+            names has no case recorded (CUSDEC_AMENDED, CUSDEC_CANCELLED,
+            CDN_AMENDED). Permanent — SLC Edge should not retry.
           content:
             application/json:
               schema:
@@ -600,6 +629,70 @@ components:
             portOfLoading:
               type: string
               example: "LKCMB"
+
+    CusdecAmendedRequest:
+      type: object
+      description: |
+        §6.5.4 Declaration Amended. Customs amended a registered declaration in
+        ASYCUDA World. Opens a flow on the declaration's consignment showing
+        the declaration as amended and its reassessed duties, whatever the
+        declaration's own workflow is doing.
+      required:
+        - eventType
+        - payload
+      properties:
+        eventType:
+          type: string
+          enum: [CUSDEC_AMENDED]
+        processedAt:
+          type: string
+          format: date-time
+          example: "2026-04-27T14:30:10Z"
+        payload:
+          type: object
+          required:
+            - cusDecRef
+            - cusDec
+            - operationTime
+          properties:
+            cusDecRef:
+              $ref: '#/components/schemas/DocumentReference'
+            cusDec:
+              type: object
+              description: The full declaration after the amendment, as Annex A.
+              additionalProperties: true
+            duties:
+              $ref: '#/components/schemas/DutyAssessment'
+            operationTime:
+              type: string
+              description: When the amendment was made in ASYCUDA World.
+              example: "2026-10-14T05:07:38Z"
+
+    CusdecCancelledRequest:
+      type: object
+      description: |
+        §6.5.5 Declaration Cancelled. Customs cancelled a registered declaration
+        in ASYCUDA World. Opens a notice flow on the declaration's consignment
+        saying the declaration was cancelled.
+      required:
+        - eventType
+        - processedAt
+        - payload
+      properties:
+        eventType:
+          type: string
+          enum: [CUSDEC_CANCELLED]
+        processedAt:
+          type: string
+          format: date-time
+          example: "2026-04-27T14:30:10Z"
+        payload:
+          type: object
+          required:
+            - cusdecRef
+          properties:
+            cusdecRef:
+              $ref: '#/components/schemas/DocumentReference'
 
     CDNIntegrationResultRequest:
       type: object
