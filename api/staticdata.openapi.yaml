@@ -123,17 +123,13 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/AuthErrorResponse'
-                  - $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `task:read`.
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/AuthErrorResponse'
-                  - $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '404':
           description: No artifact registered for this `(id, manifestVersion)`, or the manifest version is not published.
           content:

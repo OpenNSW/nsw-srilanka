@@ -13,7 +13,7 @@ info:
     shared `ErrorResponse` envelope (`{"error": "...", "correlationId": "..."}`).
     The token and scope checks run before the handler and answer 401 and 403
     with `AuthErrorResponse` (`{"error": "unauthorized", "message": "..."}`, or
-    `"forbidden"`), so a 401 or 403 comes in either shape.
+    `"forbidden"`). A 401 or 403 that the handler sends too lists both shapes.
   version: 1.0.0
 
 security:
@@ -50,9 +50,7 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/AuthErrorResponse'
-                  - $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '404':
           description: No persisted user profile exists for the caller.
           content:
@@ -119,17 +117,13 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/AuthErrorResponse'
-                  - $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `company:read`.
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/AuthErrorResponse'
-                  - $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '500':
           description: Internal error.
           content:

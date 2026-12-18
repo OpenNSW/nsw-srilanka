@@ -34,7 +34,8 @@ info:
     With `storage.type: local`, the deployment also serves the files
     themselves, standing in for S3: `PUT` and `GET` on
     `/api/v1/storage/{key}/content`, the routes its upload and download URLs
-    point at. They take no bearer token: like an S3 presigned URL, each
+    point at. The path is fixed: `storage.local.routePrefix`, when set, must be
+    `/api/v1/storage`. They take no bearer token: like an S3 presigned URL, each
     request carries the token the server signed for that key and operation.
     Their errors are `ContentErrorResponse` (`{"error": "..."}`).
 
@@ -43,7 +44,7 @@ info:
     shared `ErrorResponse` envelope (`{"error": "...", "correlationId": "..."}`).
     The token and scope checks run before the handler and answer 401 and 403
     with `AuthErrorResponse` (`{"error": "unauthorized", "message": "..."}`, or
-    `"forbidden"`), so a 401 or 403 comes in either shape.
+    `"forbidden"`). A 401 or 403 that the handler sends too lists both shapes.
   version: 1.0.0
 
 security:
@@ -105,9 +106,7 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/AuthErrorResponse'
-                  - $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '415':
           description: The file type is not allowed.
           content:
@@ -183,9 +182,7 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/AuthErrorResponse'
-                  - $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '415':
           description: The file type is not one the calling client may upload.
           content:

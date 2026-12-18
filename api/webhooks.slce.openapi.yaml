@@ -222,8 +222,9 @@ paths:
               to retry. That is, no declaration or dispatch note is recorded yet
               for its `edgeId` (CUSDEC_INTEGRATED, CDN_INTEGRATED); or the
               declaration named by `cusDecRef` (PAYMENT_CONFIRMED,
-              WARRANTING_COMPLETED, EXPORT_RELEASED, CUSDEC_AMENDED,
-              CUSDEC_CANCELLED) or the dispatch note named by `cdnRef`
+              WARRANTING_COMPLETED and EXPORT_RELEASED, which also accept
+              `cusdecRef`; CUSDEC_AMENDED) or by `cusdecRef`
+              (CUSDEC_CANCELLED), or the dispatch note named by `cdnRef`
               (CDN_ACKNOWLEDGED, CDN_AMENDED, CDN_CANCELLED) does not exist yet,
               because the event raced the integration result for the same
               document; or the task the callback answers has not parked yet
