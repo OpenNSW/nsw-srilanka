@@ -280,7 +280,7 @@ cors:
     - http://localhost:5176
     - http://localhost:5178
     - http://localhost:5179
-  allowedMethods: [GET, POST, PUT, DELETE, OPTIONS]
+  allowedMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
   allowedHeaders: [Content-Type, Authorization]
   allowCredentials: true
   maxAge: 3600
