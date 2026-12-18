@@ -98,12 +98,11 @@ backend:
 
   resources: {}
 
-  # No default liveness probe: /health returns 503 while the database or authn
-  # dependency is unhealthy (internal/bootstrap/app.go), which is a readiness
-  # concern, not a liveness one — restarting an otherwise healthy server won't
-  # fix an external DB/authn outage. Set one explicitly (e.g. a tcpSocket
-  # check on `http`) if you want liveness restarts for hung/deadlocked
-  # processes.
+  # No default liveness probe: /health returns 503 while the database doesn't
+  # answer a ping (internal/bootstrap/app.go), which is a readiness concern,
+  # not a liveness one — restarting an otherwise healthy server won't fix a
+  # database outage. Set one explicitly (e.g. a tcpSocket check on `http`) if
+  # you want liveness restarts for hung/deadlocked processes.
   livenessProbe: {}
   readinessProbe:
     httpGet:

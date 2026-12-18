@@ -15,7 +15,7 @@ It depends on the open-source core engine published at [github.com/OpenNSW/core]
 nsw-srilanka/
 ├── cmd/
 │   ├── server/                            # Main API entry point: loads config, builds the app, runs the HTTP server
-│   └── otc/                               # CLI for applying one-trade-artifacts config against a running instance
+│   └── otc/                               # CLI for the company records in the database: add, list, view, edit, apply from a file
 ├── internal/                              # Application code — bootstrap wiring, consignment/profile domains,
 │                                           # task plugins & authz, replay engine, audit, catalog, static data
 ├── external-integration/                  # Sri Lanka–specific integrations

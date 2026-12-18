@@ -106,31 +106,6 @@ catalog:
   clients:
     tnsw: NSW_TO_CDA
 
-# The workflows TNSW may start on a case here, one per officer task
-# (POST /api/v1/internal/cases/{caseId}/flows). Starting one creates the case
-# if it is new and records this agency's OU (ouHandle) as its owner in each
-# role the flow's task names in read.roles, so officers in those roles see it.
-flows:
-  clients:
-    enabled: true
-    ouHandle: cda
-    # The case name officers see in the case list: the trader company TNSW sends
-    # in the case's attributes.
-    caseColumns: { name: /traderCompany/name }
-    workflows:
-      - { id: cda_officer_verification, clients: [tnsw] }
-      - { id: cda_lot_adjustment_review, clients: [tnsw] }
-      - { id: cda_review_result, clients: [tnsw] }
-      - { id: cda_asycuda_green_check, clients: [tnsw] }
-      - { id: cda_kcfn_inspection_review, clients: [tnsw] }
-      - { id: cda_kcfn_issue_letter, clients: [tnsw] }
-      - { id: cda_kcfn_asycuda_verification, clients: [tnsw] }
-      - { id: cda_kernel_asycuda_review, clients: [tnsw] }
-      - { id: cda_payment_review_receipt, clients: [tnsw] }
-      - { id: cda_payment_confirm, clients: [tnsw] }
-      - { id: cda_kcfn_payment_review_receipt, clients: [tnsw] }
-      - { id: cda_kcfn_payment_confirm, clients: [tnsw] }
-
 # The cda folder of a one-trade-artifacts clone next to this repo, relative
 # to where the server runs (the repo root). Point root at another clone's
 # cda dir to use that one.
@@ -271,3 +246,28 @@ refid:
 #       userName: replace-with-actual-username
 #       password: "{{env:NOTIFICATION_SMS_PASSWORD}}"
 #       sidCode: sidCode
+
+# The workflows TNSW may start on a case here, one per officer task
+# (POST /api/v1/internal/cases/{caseId}/flows). Starting one creates the case
+# if it is new and records this agency's OU (ouHandle) as its owner in each
+# role the flow's task names in read.roles, so officers in those roles see it.
+flows:
+  clients:
+    enabled: true
+    ouHandle: cda
+    # The case name officers see in the case list: the trader company TNSW sends
+    # in the case's attributes.
+    caseColumns: { name: /traderCompany/name }
+    workflows:
+      - { id: cda_officer_verification, clients: [tnsw] }
+      - { id: cda_lot_adjustment_review, clients: [tnsw] }
+      - { id: cda_review_result, clients: [tnsw] }
+      - { id: cda_asycuda_green_check, clients: [tnsw] }
+      - { id: cda_kcfn_inspection_review, clients: [tnsw] }
+      - { id: cda_kcfn_issue_letter, clients: [tnsw] }
+      - { id: cda_kcfn_asycuda_verification, clients: [tnsw] }
+      - { id: cda_kernel_asycuda_review, clients: [tnsw] }
+      - { id: cda_payment_review_receipt, clients: [tnsw] }
+      - { id: cda_payment_confirm, clients: [tnsw] }
+      - { id: cda_kcfn_payment_review_receipt, clients: [tnsw] }
+      - { id: cda_kcfn_payment_confirm, clients: [tnsw] }

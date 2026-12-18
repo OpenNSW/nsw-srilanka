@@ -320,7 +320,9 @@ agency change. Cases created before this have none, and keep showing their id.
 
 An agency's case list and detail (`GET /api/v1/cases`, `/cases/{id}`) come from
 [`core/platform/cases`](https://github.com/OpenNSW/core/tree/main/platform/cases); the contract is
-[`api/cases.openapi.yaml`](../api/cases.openapi.yaml).
+[`api/cases.openapi.yaml`](../api/cases.openapi.yaml). TNSW's consignment list and detail
+(`GET /api/v1/consignments`, `/consignments/{id}`) read the case through the same package,
+for the caller's OU in the `trader` and `cha` roles their token holds.
 
 Both modes start and complete flows through [`core/platform/caseflow`](https://github.com/OpenNSW/core/tree/main/platform/caseflow) (`case_flows`): its
 completion callback marks the flow `COMPLETED`, and its case finished if it was the
@@ -329,7 +331,8 @@ both leave it `IN_PROGRESS`. In TNSW a consignment is a case with the same id,
 created through caseflow with its flow as the case's `type` and its trader user as
 `created_by`, in the same transaction as its `trader` party; its trader and CHA are the
 case's parties. The `consignments` table repeats the flow, the trader and the two
-companies, and TNSW's consignment list and detail still read it; #1412 retires it.
+companies. TNSW writes it, so that a deployment rolled back to an earlier release finds
+its consignments there, and reads nothing from it; #1427 drops it.
 
 The workflow variable `consignmentId` keeps its name because the artifacts speak trade.
 It holds the case id.

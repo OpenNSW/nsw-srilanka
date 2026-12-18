@@ -213,7 +213,7 @@ func createConsignment(ctx context.Context, tx *gorm.DB, c newConsignment) error
 	}); err != nil {
 		return fmt.Errorf("failed to record the consignment's trader: %w", err)
 	}
-	// TODO(#1412): remove with the consignments table. A deployment rolled back to a
+	// TODO(#1427): remove with the consignments table. A deployment rolled back to a
 	// release that lists consignments from this table still lists this one.
 	if _, err := conn.ExecContext(ctx, insertLegacyConsignment, c.ID, c.Flow, c.TraderID, c.TraderCompanyID); err != nil {
 		return fmt.Errorf("failed to create consignment: %w", err)

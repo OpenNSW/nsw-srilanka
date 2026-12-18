@@ -97,30 +97,6 @@ catalog:
   clients:
     tnsw: NSW_TO_SLTB
 
-# The workflows TNSW may start on a case here, one per officer task
-# (POST /api/v1/internal/cases/{caseId}/flows). Starting one creates the case
-# if it is new and records this agency's OU (ouHandle) as its owner in each
-# role the flow's task names in read.roles, so officers in those roles see it.
-flows:
-  clients:
-    enabled: true
-    ouHandle: sltb
-    # The case name officers see in the case list: the trader company TNSW sends
-    # in the case's attributes.
-    caseColumns: { name: /traderCompany/name }
-    workflows:
-      - { id: sltb_officer_review, clients: [tnsw] }
-      - { id: sltb_final_decision, clients: [tnsw] }
-      - { id: sltb_levy_payment_review_receipt, clients: [tnsw] }
-      - { id: sltb_levy_payment_confirm_office, clients: [tnsw] }
-      - { id: sltb_sample_ack_dropoff, clients: [tnsw] }
-      - { id: sltb_sample_draw, clients: [tnsw] }
-      - { id: sltb_lab_decision, clients: [tnsw] }
-      - { id: sltb_tasting_result, clients: [tnsw] }
-      - { id: sltb_lab_testing, clients: [tnsw] }
-      - { id: sltb_payment_review_receipt, clients: [tnsw] }
-      - { id: sltb_payment_confirm, clients: [tnsw] }
-
 # The sltb folder of a one-trade-artifacts clone, which compose bind-mounts
 # at /app/artifacts: ../one-trade-artifacts/sltb by default, or set
 # SLTB_ARTIFACT_LOCAL_ROOT in .env to another clone's sltb dir.
@@ -218,3 +194,27 @@ refid:
 #       userName: replace-with-actual-username
 #       password: "{{env:NOTIFICATION_SMS_PASSWORD}}"
 #       sidCode: sidCode
+
+# The workflows TNSW may start on a case here, one per officer task
+# (POST /api/v1/internal/cases/{caseId}/flows). Starting one creates the case
+# if it is new and records this agency's OU (ouHandle) as its owner in each
+# role the flow's task names in read.roles, so officers in those roles see it.
+flows:
+  clients:
+    enabled: true
+    ouHandle: sltb
+    # The case name officers see in the case list: the trader company TNSW sends
+    # in the case's attributes.
+    caseColumns: { name: /traderCompany/name }
+    workflows:
+      - { id: sltb_officer_review, clients: [tnsw] }
+      - { id: sltb_final_decision, clients: [tnsw] }
+      - { id: sltb_levy_payment_review_receipt, clients: [tnsw] }
+      - { id: sltb_levy_payment_confirm_office, clients: [tnsw] }
+      - { id: sltb_sample_ack_dropoff, clients: [tnsw] }
+      - { id: sltb_sample_draw, clients: [tnsw] }
+      - { id: sltb_lab_decision, clients: [tnsw] }
+      - { id: sltb_tasting_result, clients: [tnsw] }
+      - { id: sltb_lab_testing, clients: [tnsw] }
+      - { id: sltb_payment_review_receipt, clients: [tnsw] }
+      - { id: sltb_payment_confirm, clients: [tnsw] }

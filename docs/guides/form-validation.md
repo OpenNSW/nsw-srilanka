@@ -146,12 +146,21 @@ A field with `x-search` offers the values of a search service, and stores the on
 }
 ```
 
-The server accepts only a value the service offers, so a list needs no `oneOf` copy in the schema:
+A value can also reach the field without a pick, such as from an XML import or a saved draft. Only a value the service offers is accepted, so a list needs no `oneOf` copy in the schema:
 
-- **`static-data`**: the `const` of a row of the static data `params.id` names, as the manifest version the task started on lists it.
-- **`cha`**: the id of a company with the CHA role.
+- **`static-data`**: the `const` of a row of the static data `params.id` names, as the manifest version the task started on lists it. The browser and the server both check it.
+- **`cha`**: the id of a company with the CHA role. Only the server checks it: the portal's CHA service can't look up a single value.
 
-A field of type `object` stores `{"value": …, "label": …}`; the server checks its `value`, which must be there, not its label. It doesn't check drafts, read-only values, or `dependsOn`: a value any row of the list has is accepted, whatever the sibling field holds. A form whose `x-search` names any other service makes every submission on its step fail with a `500`.
+A field of type `object` stores `{"value": …, "label": …}`.
+
+In the browser, a button that needs the whole form (`primary_action` or `danger_action`, see [Drafts and other buttons](#drafts-and-other-buttons)) first looks each value up with its service:
+
+- A value the service doesn't offer, or one whose lookup fails, holds the button back and shows an error on its field. The refused click looks a failed value up again, so a later click can go through.
+- With `dependsOn`, the lookup uses the current value of the field it names, so a value outside that field's scope is refused.
+- In a field of type `object`, a `label` that isn't the option's name, as `displayTemplate` shows it, is refused too.
+- A search field reached through a `$ref` isn't checked.
+
+The server checks only an `object` field's `value`, which must be there, and not its label. It doesn't check drafts, read-only values, or `dependsOn`: a value any row of the list has is accepted, whatever the field `dependsOn` names holds. A form whose `x-search` names any other service makes every submission on its step fail with a `500`.
 
 ### Dates and times
 
