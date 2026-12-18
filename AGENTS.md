@@ -33,7 +33,13 @@ Write comments about the code as it is now, not about how it got there. Don't me
 
 ## API Contracts
 
-The OpenAPI specs in `api/*.openapi.yaml` are the HTTP API's contract; nothing generates them, so they drift unless edited by hand. Change the spec in the same PR as any change to a path, parameter, request or response field, or status code. A field can appear in several schemas and specs (e.g. a summary and a detail DTO, or the consignment and admin APIs), so grep `api/` for its name and update every one. Note a removed or renamed field in the PR's Deployment Notes and mark it breaking with `!`.
+The OpenAPI specs in `api/*.openapi.yaml` are the HTTP API's contract; nothing generates or checks them, so they drift unless kept to what the handlers do:
+
+- Change the spec in the same PR as any change to a route, parameter, request or response field, status code or error body. A field can appear in several schemas and specs (e.g. a summary and a detail DTO, or the consignment and admin APIs), so grep `api/` for its name and update every one.
+- Many of the handlers TNSW mounts come from `OpenNSW/core`: the task, case, flow, admin and storage handlers (`core/platform`, `core/storage`), the token and scope checks (`core/authn`, `core/authz`), the payment callbacks (`core/payment`), the error envelope (`core/httputil`) and the task view (`core/taskflow`). A PR that bumps one of these modules reads its changes to them and updates the spec in the same PR.
+- Every route `internal/bootstrap` mounts has an operation in a spec, public ones included. A spec documents only what the handler reads and returns, never a parameter, body or field it ignores.
+- Check a spec change with `npx --yes @redocly/cli@2 lint api/*.openapi.yaml`: it adds no finding to those `main` already has.
+- Note a removed or renamed field that a handler reads in the PR's Deployment Notes and mark it breaking with `!`. Removing from a spec what no handler reads is not breaking.
 
 OAuth scopes are part of the contract too. `internal/scopes/scopes.go` names the scope each route requires, and the trader portal shows each screen and button by the same names in `portals/apps/trader-app/src/constants/scopes.ts`. Nothing checks that the two match, and a mismatch hides the portal's screens without an error, so add, rename or remove a scope in both in the same PR. Grep for the scope and update every other place that names it: the specs' "Requires scope" text, the IdP bootstrap and `idp/README.md`, each `IDP_SCOPES` (`config.example.js`, `configs/agency/*/portal-config.js`, the Helm values), and the replay fixtures. Note a removed or renamed scope in the PR's Deployment Notes and mark it breaking with `!`.
 
