@@ -499,7 +499,7 @@ ThunderID and the Temporal server are the operator's: the chart deploys neither 
 
 ### ThunderID: run 1.1.2 everywhere, and track its advisories
 
-The last known ThunderID release is 1.1.2, from 16 December 2026. Run it in every environment: 1.1.1 and 1.1.2 fix security problems in 1.1.0 and earlier. ThunderID patches its 1.0 and 1.1 lines side by side, so a new advisory can bring a new patch on either line at any time.
+The last known ThunderID release is 1.1.2, from 16 December 2026. Run it in every environment: 1.1.1 and 1.1.2 fix security problems in 1.1.0 and earlier. A deployment on TNSW v1.3.1, whose `compose.yml` names 1.1.0, moves to 1.1.2 without upgrading TNSW: 1.1.2 changes no database schema, configuration key or import format from 1.1.0. ThunderID patches its 1.0 and 1.1 lines side by side, so a new advisory can bring a new patch on either line at any time.
 
 Tracking ThunderID is necessary. It publishes its fixes as security advisories on its own repository ([advisories](https://github.com/thunder-id/thunderid/security/advisories)), without CVE ids and outside GitHub's advisory database, which is what Dependabot alerts and Trivy read. Neither tool reports them, so someone has to look: watch the repository's releases and advisories, or run the check under [Finding out about a release](#finding-out-about-a-release) on a schedule.
 
