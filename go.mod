@@ -14,7 +14,7 @@ require (
 	github.com/OpenNSW/core/notification v0.3.0
 	github.com/OpenNSW/core/pagination v0.1.0
 	github.com/OpenNSW/core/payment v0.6.0
-	github.com/OpenNSW/core/platform v0.0.0-20261218054043-8fc18decf49c
+	github.com/OpenNSW/core/platform v0.0.0-20261218062509-8fead16fd8ca
 	github.com/OpenNSW/core/refid v0.5.0
 	github.com/OpenNSW/core/remote v0.9.1-0.20261214110025-f8364bdf1042
 	github.com/OpenNSW/core/replay v0.0.0-20261119070135-f8da807a00b9
