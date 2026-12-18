@@ -1,11 +1,13 @@
 import type { PaginatedResponse } from '@/services/types/common'
-import type { ConsignmentState } from '@/features/consignment/types'
+
+// Every case is in progress until its workflow finishes.
+export type CaseState = 'IN_PROGRESS' | 'FINISHED'
 
 // One row of GET /api/v1/cases.
 export interface CaseSummary {
   id: string
   name?: string
-  state: ConsignmentState
+  state: CaseState
   createdAt: string
   updatedAt: string
 }

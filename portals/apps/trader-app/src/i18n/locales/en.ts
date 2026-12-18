@@ -348,6 +348,13 @@ const en = {
       poweredBy: 'Powered by <0>OpenNSW</0> from the <1>Lanka Software Foundation</1>',
       search: 'Search',
       searching: 'Searching…',
+      // The state dropdown above a list of consignments or cases.
+      stateFilter: {
+        placeholder: 'State',
+        all: 'All States',
+        inProgress: 'In Progress',
+        finished: 'Finished',
+      },
       pagination: {
         total: 'Total: {{count}}',
         page: 'Page {{page}} of {{totalPages}}',

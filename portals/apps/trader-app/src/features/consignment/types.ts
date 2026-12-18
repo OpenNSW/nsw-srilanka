@@ -1,4 +1,5 @@
 import type { PaginatedResponse } from '@/services/types/common'
+import type { CaseState } from '@/features/case/types'
 
 export type WorkflowStepType = 'SIMPLE_FORM' | 'WAIT_FOR_EVENT' | 'PAYMENT'
 
@@ -49,7 +50,8 @@ export interface CHA {
 
 export type TradeFlow = 'IMPORT' | 'EXPORT'
 
-export type ConsignmentState = 'IN_PROGRESS' | 'FINISHED'
+// A consignment is a case, so its state is a case's.
+export type ConsignmentState = CaseState
 
 // CANCELLED is a task an admin closed by force-parking its node; it cannot be submitted.
 // ON_HOLD is a task whose workflow parked on one of its steps for admin intervention.
