@@ -1,5 +1,5 @@
 import { Theme } from '@radix-ui/themes'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ListScreen } from '@/features/case/list/ListScreen'
@@ -69,22 +69,46 @@ describe('caseList', () => {
     ).toBe('/consignments/CS-1')
   })
 
-  it('has no search box, state filter or create button', async () => {
+  it('has a search box and a state filter, but no create button', async () => {
     mockGetCases.mockResolvedValue(onePage)
     renderList()
     await screen.findAllByText('Case CS-1')
 
-    expect(screen.queryByRole('textbox')).toBeNull()
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.getByPlaceholderText('cases.list.searchPlaceholder')).toBeTruthy()
+    expect(screen.getByRole('combobox')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /create/i })).toBeNull()
   })
 
-  it('asks the cases API for the page', async () => {
+  it('searches and filters by state from the first page', async () => {
     mockGetCases.mockResolvedValue(onePage)
-    const signal = new AbortController().signal
+    renderList()
+    await screen.findAllByText('Case CS-1')
 
-    await caseList.fetchPage({ offset: 50, limit: 50 }, signal)
+    fireEvent.change(screen.getByPlaceholderText('cases.list.searchPlaceholder'), { target: { value: 'adam' } })
+    await waitFor(() =>
+      expect(mockGetCases).toHaveBeenLastCalledWith(
+        { offset: 0, limit: 50, q: 'adam', state: undefined },
+        expect.any(AbortSignal),
+      ),
+    )
 
-    expect(mockGetCases).toHaveBeenCalledWith(50, 50, signal)
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' })
+    fireEvent.keyDown(await screen.findByRole('option', { name: 'common.stateFilter.finished' }), { key: 'Enter' })
+    await waitFor(() =>
+      expect(mockGetCases).toHaveBeenLastCalledWith(
+        { offset: 0, limit: 50, q: 'adam', state: 'FINISHED' },
+        expect.any(AbortSignal),
+      ),
+    )
+  })
+
+  it('says when no case matches the search', async () => {
+    mockGetCases.mockResolvedValue({ items: [], total: 0, offset: 0, limit: 50 })
+    renderList()
+    expect(await screen.findByText('cases.list.empty')).toBeTruthy()
+
+    fireEvent.change(screen.getByPlaceholderText('cases.list.searchPlaceholder'), { target: { value: 'adam' } })
+
+    expect(await screen.findByText('cases.list.emptyFiltered')).toBeTruthy()
   })
 })
