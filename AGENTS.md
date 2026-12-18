@@ -4,7 +4,7 @@
 
 Sri Lanka’s National Single Window uses `OpenNSW/core`.
 
-- `cmd/server/`: server entry point; `cmd/otc/`: artifact configuration CLI.
+- `cmd/server/`: server entry point; `cmd/otc/`: CLI that manages company records in the database.
 - `internal/`: application wiring, domains, authentication, tasks, and storage.
 - `external-integration/`: GovPay, ASYCUDA, ePhyto, and SLPA integrations.
 - `portals/apps/trader-app/`: React/TypeScript frontend; source in `src/`, static assets in `public/`.
@@ -49,4 +49,4 @@ Name branches `<type>/<issue>-<short-slug>`, e.g. `chore/952-order-config-sectio
 
 ## Configuration & Migrations
 
-Keep credentials out of Git; document placeholders in example files. Keep the server config's top-level sections in this order, most important first: `mode`, `server`, `db`, `temporal`, `storage`, `authn`, `catalog`, `artifactLoader`, `artifacts`, `cors`, `services`, `payment`, `refid`, `notification`, `integrations`, `consignment`, `otel`. It applies to `configs/config.example.yaml`, `configs/config.docker.example.yaml`, `configs/agency/*/config*.yaml` (which leave out the sections they don't use), `backend.config` in `deployments/helm/values-example.yaml`, and the fields of `Config` in `cmd/server/config/config.go`; put a new section in its place in every one. Generate migrations with `make migration name=add_example_table`; use sequential `NNNNNN_name.sql` files with reversible `@UP`/`@DOWN` blocks. Never edit applied migrations. See `CONTRIBUTING.md` for details.
+Keep credentials out of Git; document placeholders in example files. Keep the server config's top-level sections in this order, most important first: `mode`, `server`, `db`, `temporal`, `storage`, `authn`, `catalog`, `artifactLoader`, `artifacts`, `cors`, `services`, `payment`, `refid`, `notification`, `integrations`, `flows`, `otel`. It applies to `configs/config.example.yaml`, `configs/config.docker.example.yaml`, `configs/agency/*/config*.yaml` (which leave out the sections they don't use), `backend.config` in `deployments/helm/values-example.yaml`, and the fields of `Config` in `cmd/server/config/config.go`; put a new section in its place in every one. Generate migrations with `make migration name=add_example_table`; use sequential `NNNNNN_name.sql` files with reversible `@UP`/`@DOWN` blocks. Never edit applied migrations. See `CONTRIBUTING.md` for details.

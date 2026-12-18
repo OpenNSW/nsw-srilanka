@@ -99,31 +99,6 @@ catalog:
   clients:
     tnsw: NSW_TO_FCAU
 
-# The workflows TNSW may start on a case here, one per officer task
-# (POST /api/v1/internal/cases/{caseId}/flows). Starting one creates the case
-# if it is new and records this agency's OU (ouHandle) as its owner in each
-# role the flow's task names in read.roles, so officers in those roles see it.
-flows:
-  clients:
-    enabled: true
-    ouHandle: fcau
-    # The case name officers see in the case list: the trader company TNSW sends
-    # in the case's attributes.
-    caseColumns: { name: /traderCompany/name }
-    workflows:
-      - { id: fcau_application_review, clients: [tnsw] }
-      - { id: fcau_issue_certificate, clients: [tnsw] }
-      - { id: fcau-warehouse-scheduling--review, clients: [tnsw] }
-      - { id: fcau_warehouse_inspection, clients: [tnsw] }
-      - { id: fcau_post_wh_lab_fee_review, clients: [tnsw] }
-      - { id: fcau_post_wh_lab_test, clients: [tnsw] }
-      - { id: fcau_sample_collection, clients: [tnsw] }
-      - { id: fcau_visual_assessment, clients: [tnsw] }
-      - { id: fcau_lab_fee_payment_review, clients: [tnsw] }
-      - { id: fcau_lab_test, clients: [tnsw] }
-      - { id: fcau_payment_review_receipt, clients: [tnsw] }
-      - { id: fcau_payment_confirm, clients: [tnsw] }
-
 # The fcau folder of a one-trade-artifacts clone next to this repo, relative
 # to where the server runs (the repo root). Point root at another clone's
 # fcau dir to use that one.
@@ -201,3 +176,28 @@ refid:
 #       userName: replace-with-actual-username
 #       password: "{{env:NOTIFICATION_SMS_PASSWORD}}"
 #       sidCode: sidCode
+
+# The workflows TNSW may start on a case here, one per officer task
+# (POST /api/v1/internal/cases/{caseId}/flows). Starting one creates the case
+# if it is new and records this agency's OU (ouHandle) as its owner in each
+# role the flow's task names in read.roles, so officers in those roles see it.
+flows:
+  clients:
+    enabled: true
+    ouHandle: fcau
+    # The case name officers see in the case list: the trader company TNSW sends
+    # in the case's attributes.
+    caseColumns: { name: /traderCompany/name }
+    workflows:
+      - { id: fcau_application_review, clients: [tnsw] }
+      - { id: fcau_issue_certificate, clients: [tnsw] }
+      - { id: fcau-warehouse-scheduling--review, clients: [tnsw] }
+      - { id: fcau_warehouse_inspection, clients: [tnsw] }
+      - { id: fcau_post_wh_lab_fee_review, clients: [tnsw] }
+      - { id: fcau_post_wh_lab_test, clients: [tnsw] }
+      - { id: fcau_sample_collection, clients: [tnsw] }
+      - { id: fcau_visual_assessment, clients: [tnsw] }
+      - { id: fcau_lab_fee_payment_review, clients: [tnsw] }
+      - { id: fcau_lab_test, clients: [tnsw] }
+      - { id: fcau_payment_review_receipt, clients: [tnsw] }
+      - { id: fcau_payment_confirm, clients: [tnsw] }

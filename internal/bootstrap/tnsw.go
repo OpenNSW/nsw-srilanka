@@ -1,7 +1,8 @@
 package bootstrap
 
-// TNSW mode routes. Build calls mountTNSW when config.yaml sets mode: tnsw (the
-// default), in place of the agency's routes in agency.go.
+// TNSW mode routes. Build calls mountTNSW when config.yaml sets mode: tnsw, in
+// place of the agency's routes in agency.go. The mode has no default: Validate in
+// cmd/server/config/mode.go refuses a config.yaml without it.
 
 import (
 	"context"
