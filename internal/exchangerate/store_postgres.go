@@ -37,17 +37,16 @@ func (s *postgresStore) List(ctx context.Context) ([]Rate, error) {
 // Swap replaces every rate at once, in one transaction: see store.Swap. It locks the table in
 // EXCLUSIVE mode, which lets others read the current rates until it commits but makes another
 // Swap wait, so the second one decides on the rates the first stored.
-func (s *postgresStore) Swap(ctx context.Context, decide func(current []Rate) ([]Rate, error)) (err error) {
+func (s *postgresStore) Swap(ctx context.Context, decide func(current []Rate) ([]Rate, error)) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("database transaction failed: %w", err)
 	}
 	defer func() {
-		if err != nil {
-			// The error that ended the swap is the one to report; a failed rollback only
-			// means the connection is gone, and the transaction with it.
-			_ = tx.Rollback()
-		}
+		// Rollback ends the transaction on every path that didn't commit, a panic in decide
+		// included. After Commit it returns sql.ErrTxDone, and after a failure the error that
+		// ended the swap is the one to report, so its own error is ignored.
+		_ = tx.Rollback()
 	}()
 
 	if _, err = tx.ExecContext(ctx, `LOCK TABLE customs_exchange_rates IN EXCLUSIVE MODE`); err != nil {
