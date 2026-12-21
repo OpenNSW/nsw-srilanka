@@ -1,4 +1,4 @@
-import { http, HttpError } from '@/services/http'
+import { http, HttpError } from '@portals/platform'
 import { API_BASE_URL } from '@/constants'
 import type { ConsignmentDetail } from '@/features/consignment/types'
 import type { ListParams } from '@/features/case/list/types'

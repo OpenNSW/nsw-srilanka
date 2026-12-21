@@ -1,7 +1,5 @@
 import { useState } from 'react'
-import { useMutation } from '@/hooks/useMutation'
-import { useQuery } from '@/hooks/useQuery'
-import { HttpError } from '@/services/http'
+import { useMutation, useQuery, HttpError } from '@portals/platform'
 import { getConsignment } from '@/features/consignment/service.ts'
 import type { ConsignmentDetail } from '@/features/consignment/types'
 import type { ZoneView } from '@/features/zone/types'

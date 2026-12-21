@@ -4,7 +4,8 @@ import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SearchServiceRegistry } from '@opennsw/jsonforms-renderers'
 import '@/i18n'
-import { http } from '@/services/http'
+import type { UserManager } from 'oidc-client-ts'
+import { configureHttp, http } from '@portals/platform'
 import type { ZoneView } from '@/features/zone/types'
 import { TraderZoneLayout } from './TraderZoneLayout'
 
@@ -12,8 +13,6 @@ import { TraderZoneLayout } from './TraderZoneLayout'
 vi.hoisted(() => {
   window.__APP_CONFIG__ = { API_BASE_URL: 'http://api.test' }
 })
-
-vi.mock('@/services/http', () => ({ http: { request: vi.fn() } }))
 
 // Records the registry each SearchServiceProvider is given, then renders its children as the
 // real one would.
@@ -29,7 +28,7 @@ vi.mock('@opennsw/jsonforms-renderers', async (importOriginal) => {
   }
 })
 
-const mockRequest = vi.mocked(http.request)
+const mockRequest = vi.spyOn(http, 'request')
 
 function task(manifestVersion: number): ZoneView {
   return {
@@ -45,6 +44,7 @@ function task(manifestVersion: number): ZoneView {
 
 beforeEach(() => {
   provided.length = 0
+  configureHttp({ userManager: {} as UserManager, baseUrl: 'http://api.test' })
   mockRequest.mockReset()
   mockRequest.mockResolvedValue({ data: { data: [] } })
 })

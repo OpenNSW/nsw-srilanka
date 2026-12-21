@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useQuery } from '@/hooks/useQuery'
+import { useQuery } from '@portals/platform'
 import { ProfileContext } from './profileContextCore'
 import { getProfile } from './profile'
 import { useCan } from '@/hooks/useCan'

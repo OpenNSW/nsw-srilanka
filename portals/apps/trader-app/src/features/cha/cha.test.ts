@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { http } from '@/services/http'
+import { http } from '@portals/platform'
 import { chaSearchService } from './cha'
 
-vi.mock('@/services/http', () => ({ http: { request: vi.fn() } }))
 vi.mock('@/constants', () => ({ API_BASE_URL: 'https://api.test' }))
 
-const mockRequest = vi.mocked(http.request)
+const mockRequest = vi.spyOn(http, 'request')
 
 function page(items: { id: string; name: string }[], total: number) {
   return { data: { items: items.map((c) => ({ ...c, roles: ['cha'] })), total, offset: 0, limit: 20 } }

@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { useMutation } from '@/hooks/useMutation'
+import { useMutation } from './useMutation'
 
 interface Deferred<T> {
   promise: Promise<T>
@@ -30,12 +30,12 @@ describe('useMutation', () => {
 
     let promise!: Promise<{ id: string }>
     act(() => {
-      promise = result.current.mutate('test-consignment')
+      promise = result.current.mutate('test-item')
     })
 
     expect(result.current.isPending).toBe(true)
     expect(result.current.error).toBeNull()
-    expect(fn).toHaveBeenCalledWith('test-consignment')
+    expect(fn).toHaveBeenCalledWith('test-item')
 
     let resolvedValue: { id: string } | undefined
     await act(async () => {

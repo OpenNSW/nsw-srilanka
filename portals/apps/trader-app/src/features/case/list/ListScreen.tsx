@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useDebounce } from '@/hooks/useDebounce'
-import { useQuery } from '@/hooks/useQuery'
+import { useDebounce, useQuery } from '@portals/platform'
 import { LinkRow, LoadingOverlay, PageHeader, PageState, PaginationControl, RowLink, Surface, Table } from '@opennsw/ui'
 import { ListCard } from '@/features/case/list/ListCard'
 import { ListToolbar } from '@/features/case/list/ListToolbar'

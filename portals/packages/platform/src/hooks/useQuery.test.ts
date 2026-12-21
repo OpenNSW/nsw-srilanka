@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useQuery } from '@/hooks/useQuery'
+import { useQuery } from './useQuery'
 
 interface Deferred<T> {
   promise: Promise<T>
@@ -82,7 +82,7 @@ describe('useQuery', () => {
       return signals.length === 1 ? first.promise : second.promise
     })
 
-    const { result, rerender } = renderHook(({ id }) => useQuery(['consignment', id], fetcher), {
+    const { result, rerender } = renderHook(({ id }) => useQuery(['item', id], fetcher), {
       initialProps: { id: '1' },
     })
 

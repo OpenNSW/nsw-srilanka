@@ -13,8 +13,17 @@
     "type-check": "tsc --noEmit",
     "test": "vitest run"
   },
+  "peerDependencies": {
+    "@opennsw/auth": "^0.1.1",
+    "@opennsw/jsonforms-renderers": "^0.22.0",
+    "oidc-client-ts": "^3.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@opennsw/auth": "^0.1.1",
+    "@opennsw/jsonforms-renderers": "^0.22.0",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.4",
@@ -23,6 +32,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "jsdom": "^31.2.0",
+    "oidc-client-ts": "^3.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "~6.0.3",

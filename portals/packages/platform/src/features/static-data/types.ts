@@ -5,7 +5,7 @@
 export interface StaticDataRow {
   const: string
   title: string
-  // Values of the sibling field this row belongs to (e.g. commodity codes).
+  // Values of the sibling field this row belongs to (e.g. the region a city belongs to).
   // The renderer reads x-search.dependsOn and sends that field's current value
   // as params.parent; search() keeps rows whose parents include it.
   parents?: string[]

@@ -1,6 +1,6 @@
-import { http } from '@/services/http'
+import { http } from '@portals/platform'
+import type { PaginatedResponse } from '@portals/platform'
 import { API_BASE_URL } from '@/constants'
-import type { PaginatedResponse } from '@/services/types/common'
 import type { SearchService } from '@opennsw/jsonforms-renderers'
 
 const LIMIT = 20

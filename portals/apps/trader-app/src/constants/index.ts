@@ -2,7 +2,7 @@
  * Application-wide constants
  */
 
-import { getRequiredEnv } from '@/runtimeConfig'
+import { getRequiredEnv } from '@portals/platform'
 import { isAgencyMode } from '@/features/case/mode'
 
 export const API_BASE_URL = getRequiredEnv('API_BASE_URL')

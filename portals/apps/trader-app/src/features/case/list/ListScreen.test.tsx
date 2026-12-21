@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ListScreen } from '@/features/case/list/ListScreen'
 import type { ListConfig } from '@/features/case/list/types'
-import type { PaginatedResponse } from '@/services/types/common'
+import type { PaginatedResponse } from '@portals/platform'
 
 // The keys are the text: what each test checks is which message shows, not its wording.
 vi.mock('react-i18next', async (importOriginal) => ({

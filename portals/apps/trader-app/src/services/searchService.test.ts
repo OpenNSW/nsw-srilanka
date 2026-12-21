@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { http } from '@/services/http'
+import type { UserManager } from 'oidc-client-ts'
+import { configureHttp, http } from '@portals/platform'
 import { searchServices, taskSearchServices } from './searchService'
 
-vi.mock('@/services/http', () => ({ http: { request: vi.fn() } }))
 vi.mock('@/constants', () => ({ API_BASE_URL: 'https://api.test' }))
 
-const mockRequest = vi.mocked(http.request)
+const mockRequest = vi.spyOn(http, 'request')
 
 beforeEach(() => {
+  configureHttp({ userManager: {} as UserManager, baseUrl: 'https://api.test' })
   mockRequest.mockReset()
   mockRequest.mockResolvedValue({ data: { data: [] } })
 })

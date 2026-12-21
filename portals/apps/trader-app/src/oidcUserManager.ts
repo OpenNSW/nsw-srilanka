@@ -1,5 +1,5 @@
 import { createUserManager, parseExtraQueryParams, parseScopes } from '@opennsw/auth'
-import { getEnv } from './runtimeConfig'
+import { getEnv } from '@portals/platform'
 
 const APP_URL = getEnv('APP_URL', window.location.origin)
 
