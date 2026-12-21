@@ -1,7 +1,7 @@
 import type { StatusTone } from '@opennsw/ui'
 import type { ConsignmentState } from './types'
 import i18n from '@/i18n'
-import { humanizeStatus } from '@/utils/formatStatus'
+import { humanizeStatus } from '@portals/platform'
 
 /**
  * The StatusBadge tone for a consignment state. In progress is info, as an

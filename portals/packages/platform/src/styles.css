@@ -1,0 +1,4 @@
+/* Tailwind only generates the classes it finds in the files it scans, and it
+ * scans the app, not its dependencies. Without this, a class used only by a
+ * component in this package would be missing from the app's CSS. */
+@source './';

@@ -8,6 +8,7 @@ Sri Lanka’s National Single Window uses `OpenNSW/core`.
 - `internal/`: application wiring, domains, authentication, tasks, and storage.
 - `external-integration/`: GovPay, ASYCUDA, ePhyto, and SLPA integrations.
 - `portals/apps/trader-app/`: React/TypeScript frontend; source in `src/`, static assets in `public/`.
+- `portals/packages/platform/`: `@portals/platform`, portal code that any single window can use. It can't import from the app and names no TNSW term (its `README.md` has the rules).
 - `migrations/`: PostgreSQL migrations; `test/e2e/replay/`: replay tests and JSON fixtures.
 - `configs/`, `idp/`, `deployments/helm/`, and `docs/`: runtime configuration, identity setup, deployment charts, and documentation.
 

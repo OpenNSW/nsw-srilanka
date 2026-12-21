@@ -2,7 +2,7 @@ import { Text } from '@radix-ui/themes'
 import { StatusBadge, type StatusTone } from '@opennsw/ui'
 import type { ConsignmentFlow } from '@/features/admin/types'
 import { formatDateTime } from '@/features/consignment/utils'
-import { humanizeStatus } from '@/utils/formatStatus'
+import { humanizeStatus } from '@portals/platform'
 
 const FLOW_STATUS_TONE: Record<ConsignmentFlow['status'], StatusTone> = {
   STARTING: 'neutral',
