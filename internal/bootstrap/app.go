@@ -506,7 +506,7 @@ func Build(ctx context.Context, cfg *config.Config) (app *App, err error) { //no
 			return nil, fmt.Errorf("failed to build the SLPA webhook handler: %w", err)
 		}
 
-		companyHandler = company.NewHandler(companyService)
+		companyHandler = company.NewHandler(companyService, auditor, cfg.Server.MaxRequestBytes)
 		paymentHandler = payment.NewHTTPHandler(paymentService)
 	}
 

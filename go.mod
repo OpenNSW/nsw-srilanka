@@ -110,4 +110,4 @@ require (
 )
 
 // TODO(#1407): drop this replace and require the OpenNSW/core/platform release with OpenNSW/core#486.
-replace github.com/OpenNSW/core/platform => github.com/AkilaDunukaraGovTech/core/platform v0.0.0-20261218095207-3d0bd2b7dd0f
+replace github.com/OpenNSW/core/platform => github.com/AkilaDunukaraGovTech/core/platform v0.0.0-20261221084835-ff55f6fea4fa

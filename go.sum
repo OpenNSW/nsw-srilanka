@@ -1,5 +1,5 @@
-github.com/AkilaDunukaraGovTech/core/platform v0.0.0-20261218095207-3d0bd2b7dd0f h1:NtTBXjXID23eRgrwHamSfi/Cfw3zuHx0CNYlvnE4qkc=
-github.com/AkilaDunukaraGovTech/core/platform v0.0.0-20261218095207-3d0bd2b7dd0f/go.mod h1:eEXdAK6qB0HIwK6Ni+okUkJmqKJcIxWjuvzPCeSs9Fs=
+github.com/AkilaDunukaraGovTech/core/platform v0.0.0-20261221084835-ff55f6fea4fa h1:j/qhHlQl0ffVj0/RnQDa4ZE6nKyfOFfENn8/VO0d8AY=
+github.com/AkilaDunukaraGovTech/core/platform v0.0.0-20261221084835-ff55f6fea4fa/go.mod h1:eEXdAK6qB0HIwK6Ni+okUkJmqKJcIxWjuvzPCeSs9Fs=
 github.com/DATA-DOG/go-sqlmock v1.5.2 h1:OcvFkGmslmlZibjAjaHm3L//6LiuBgolP7OputlJIzU=
 github.com/DATA-DOG/go-sqlmock v1.5.2/go.mod h1:88MAG/4G7SMwSE3CeA0ZKzrT5CiOU3OJ+JlNzwDqpNU=
 github.com/OpenNSW/core v0.0.0-20261214084418-1797681d0498 h1:rB6+CtSd99e/sE3XkH5/vIHVOQiWZhTjKLGgyr9L81s=
