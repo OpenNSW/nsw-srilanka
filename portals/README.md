@@ -32,8 +32,10 @@ portals/
 ├── pnpm-lock.yaml         # Single lock file for entire monorepo
 ├── package.json           # Root workspace configuration
 ├── tsconfig.json          # Shared TypeScript configuration
-└── apps/                  # Applications
-    └── trader-app/        # Trader portal application
+├── apps/                  # Applications
+│   └── trader-app/        # Trader portal application
+└── packages/              # Code the apps share
+    └── platform/          # @portals/platform: generic portal code
 ```
 
 ## Apps
@@ -70,6 +72,11 @@ are made there.
   read. `@opennsw/ui` holds only the token names, so the colors live in the
   deployment's config, not in code. An app calls its `applyTheme()` before its
   first render.
+
+`packages/platform` is `@portals/platform`: portal code that any single window
+can use, not only the trade single window. It lives in this workspace until all
+of that code is in it, and then moves to OpenNSW/ui-packages. Its
+[README](packages/platform/README.md) says what goes in and how an app uses it.
 
 ---
 

@@ -20,6 +20,7 @@
     "@opennsw/jsonforms-renderers": "^0.22.0",
     "@opennsw/theme": "^0.1.0",
     "@opennsw/ui": "^0.2.0",
+    "@portals/platform": "workspace:*",
     "@radix-ui/react-icons": "^1.3.2",
     "@radix-ui/themes": "^3.3.0",
     "i18next": "^27.2.12",
