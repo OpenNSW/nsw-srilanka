@@ -8,8 +8,11 @@ info:
     Admin API.
 
     All routes require a JWT bearer token (see `securitySchemes.BearerAuth`)
-    carrying the scope named on each operation. Every error response uses the
+    carrying the scope named on each operation. A handler's error response uses the
     shared `ErrorResponse` envelope (`{"error": "...", "correlationId": "..."}`).
+    The token and scope checks run before the handler and answer 401 and 403
+    with `AuthErrorResponse` (`{"error": "unauthorized", "message": "..."}`, or
+    `"forbidden"`). A 401 or 403 that the handler sends too lists both shapes.
   version: 1.0.0
 
 security:
@@ -23,24 +26,11 @@ paths:
         Creates an export consignment for the caller's trader company and
         immediately starts its workflow — no CHA company or HS code is
         collected up front; the workflow's own tasks collect those later.
+        The route reads no request body, and the workflow is always
+        `trade-export`.
 
         Requires scope `consignment:write` and the trader role.
       operationId: createConsignment
-      requestBody:
-        required: false
-        description: |
-          Ignored in production: the workflow template is always
-          `trade-export`. Only honored when the deployment runs in dev
-          mode, where `template_id` may name a `test-*` template for testing.
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                template_id:
-                  type: string
-                  description: Dev-mode only. Must equal `trade-export` or start with `test-`.
-                  example: "test-export-v1"
       responses:
         '201':
           description: Created. The new consignment, with its workflow started.
@@ -48,18 +38,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailDTO'
-        '400':
-          description: Invalid request body (dev mode only — e.g. a disallowed `template_id`).
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Unauthorized. Missing or invalid bearer token.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: >-
             The bearer token lacks scope `consignment:write`, or the caller
@@ -67,7 +53,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal error creating or starting the consignment.
           content:
@@ -78,21 +66,16 @@ paths:
     get:
       summary: List the caller's own consignments
       description: |
-        Lists consignments scoped to the caller's company, in the role given
-        by `?role=`. The caller must actually hold the JWT role mapped to the
-        requested logical role ("trader" or "cha") in the deployment's role
-        catalog, or the request is forbidden.
+        Lists the consignments of the caller's company, in the roles the
+        caller's token holds, as the deployment's role catalog maps "trader"
+        and "cha" to JWT roles: the trader role lists the consignments the
+        company is the trader on, the CHA role those it is the CHA on, and a
+        caller holding both gets both in one list. A caller holding neither
+        is forbidden.
 
         Requires scope `consignment:read`.
       operationId: listConsignments
       parameters:
-        - name: role
-          in: query
-          description: Which company-side view to list as. Defaults to `trader`.
-          schema:
-            type: string
-            enum: [trader, cha]
-            default: trader
         - name: state
           in: query
           schema:
@@ -127,7 +110,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ListResult'
         '400':
-          description: Invalid `role`, or invalid pagination parameters.
+          description: Invalid pagination parameters, or an unknown `state` or `flow`.
           content:
             application/json:
               schema:
@@ -137,15 +120,19 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: |
-            The caller does not hold the JWT role mapped to the requested
-            `?role=`.
+            The bearer token lacks scope `consignment:read`, or the caller
+            holds neither the trader nor the CHA role.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal error.
           content:
@@ -184,13 +171,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: The bearer token lacks scope `consignment:read`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '404':
           description: |
             No such consignment, or the caller's company/role does not own
@@ -252,14 +241,16 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: >-
             The bearer token lacks scope `consignment:flow:write`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '404':
           description: |
             No such consignment, or the caller's company/role does not own
@@ -298,6 +289,24 @@ components:
         format: uuid
 
   schemas:
+    AuthErrorResponse:
+      type: object
+      description: >-
+        The answer of the token and scope checks, which run before the handler:
+        `unauthorized` for a missing or invalid bearer token, `forbidden` for a
+        token without the route's scope.
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          enum: [unauthorized, forbidden]
+          example: "forbidden"
+        message:
+          type: string
+          example: "insufficient scope"
+
     ErrorResponse:
       type: object
       required:

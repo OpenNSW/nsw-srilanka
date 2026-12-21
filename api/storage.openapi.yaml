@@ -31,9 +31,20 @@ info:
     documents, on `POST /api/v1/internal/storage` on TNSW, with scope
     `storage:internalwrite`.
 
-    All routes require a JWT bearer token (see `securitySchemes.BearerAuth`)
-    carrying the scope named on each operation. Every error response uses the
+    With `storage.type: local`, the deployment also serves the files
+    themselves, standing in for S3: `PUT` and `GET` on
+    `/api/v1/storage/{key}/content`, the routes its upload and download URLs
+    point at. The path is fixed: `storage.local.routePrefix`, when set, must be
+    `/api/v1/storage`. They take no bearer token: like an S3 presigned URL, each
+    request carries the token the server signed for that key and operation.
+    Their errors are `ContentErrorResponse` (`{"error": "..."}`).
+
+    Every other route requires a JWT bearer token (see `securitySchemes.BearerAuth`)
+    carrying the scope named on each operation. A handler's error response uses the
     shared `ErrorResponse` envelope (`{"error": "...", "correlationId": "..."}`).
+    The token and scope checks run before the handler and answer 401 and 403
+    with `AuthErrorResponse` (`{"error": "unauthorized", "message": "..."}`, or
+    `"forbidden"`). A 401 or 403 that the handler sends too lists both shapes.
   version: 1.0.0
 
 security:
@@ -87,13 +98,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `storage:write`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '415':
           description: The file type is not allowed.
           content:
@@ -161,13 +174,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Forbidden. The bearer token lacks scope `storage:internalwrite`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/AuthErrorResponse'
         '415':
           description: The file type is not one the calling client may upload.
           content:
@@ -223,7 +238,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: |
             The bearer token lacks scope `storage:read`; `{key}` is not
@@ -235,7 +252,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                anyOf:
+                  - $ref: '#/components/schemas/AuthErrorResponse'
+                  - $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: The file does not exist; storage holds none under the reference.
           content:
@@ -265,6 +284,172 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/v1/storage/{key}/content:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        description: The storage key the signed URL names.
+        schema:
+          type: string
+    put:
+      summary: Upload a file's bytes (local storage only)
+      description: |
+        The upload URL that `POST /api/v1/storage` returns when the deployment
+        stores files locally. The query parameters come from that URL, and the
+        token signs all of them.
+      operationId: putLocalContent
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: expiresAt
+          in: query
+          required: true
+          description: Unix time in seconds after which the URL is refused.
+          schema:
+            type: integer
+            format: int64
+        - name: contentType
+          in: query
+          required: true
+          description: >-
+            The media type the request's `Content-Type` header must equal; a
+            request without one counts as `application/octet-stream`.
+          schema:
+            type: string
+        - name: maxSizeBytes
+          in: query
+          required: true
+          description: The largest body accepted, in bytes.
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          '*/*':
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: The file is stored.
+        '400':
+          description: An invalid key, or an `expiresAt` or `maxSizeBytes` that is not a number.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentErrorResponse'
+        '401':
+          description: A missing token or constraint, or a token that does not sign them.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentErrorResponse'
+        '403':
+          description: The upload link has expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentErrorResponse'
+        '413':
+          description: The body is larger than `maxSizeBytes`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentErrorResponse'
+        '415':
+          description: The `Content-Type` header differs from `contentType`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentErrorResponse'
+        '500':
+          description: The file could not be saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentErrorResponse'
+    get:
+      summary: Download a file's bytes (local storage only)
+      description: |
+        The download URL that `GET /api/v1/storage/{key}` returns when the
+        deployment stores files locally. The query parameters come from that
+        URL, and the token signs all of them. The file is served from the
+        API's own origin, so the response stops the browser from sniffing its
+        type and sandboxes anything it renders inline.
+      operationId: getLocalContent
+      security: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: expiresAt
+          in: query
+          required: true
+          description: Unix time in seconds after which the URL is refused.
+          schema:
+            type: integer
+            format: int64
+        - name: disposition
+          in: query
+          required: true
+          description: How the browser shows the file, sent back as `Content-Disposition`.
+          schema:
+            type: string
+            enum: [inline, attachment]
+      responses:
+        '200':
+          description: The file, with the media type it was stored with.
+          headers:
+            Content-Disposition:
+              description: The URL's `disposition`.
+              schema:
+                type: string
+            X-Content-Type-Options:
+              schema:
+                type: string
+                enum: [nosniff]
+            Content-Security-Policy:
+              schema:
+                type: string
+                enum: [sandbox]
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: An invalid key, an `expiresAt` that is not a number, or an unknown `disposition`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentErrorResponse'
+        '401':
+          description: A missing token or constraint, or a token that does not sign them.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentErrorResponse'
+        '403':
+          description: The download link has expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentErrorResponse'
+        '500':
+          description: The file could not be read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentErrorResponse'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -273,6 +458,34 @@ components:
       bearerFormat: JWT
 
   schemas:
+    AuthErrorResponse:
+      type: object
+      description: >-
+        The answer of the token and scope checks, which run before the handler:
+        `unauthorized` for a missing or invalid bearer token, `forbidden` for a
+        token without the route's scope.
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          enum: [unauthorized, forbidden]
+          example: "forbidden"
+        message:
+          type: string
+          example: "insufficient scope"
+
+    ContentErrorResponse:
+      type: object
+      description: The error answer of the local content routes.
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          example: "upload link expired"
+
     ErrorResponse:
       type: object
       required:

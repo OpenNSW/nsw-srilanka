@@ -46,7 +46,7 @@ func (w *CHAWriter) AssignCHA(ctx context.Context, consignmentID, chaCompanyID, 
 		}); err != nil {
 			return err
 		}
-		// TODO(#1412): remove with the consignments table. A deployment rolled back to a
+		// TODO(#1427): remove with the consignments table. A deployment rolled back to a
 		// release that reads the CHA company from this column still finds it.
 		if err := tx.Exec(`UPDATE consignments SET cha_company_id = ?, updated_at = now() WHERE id = ?`, chaCompanyID, consignmentID).Error; err != nil {
 			return fmt.Errorf("update consignment %q: %w", consignmentID, err)

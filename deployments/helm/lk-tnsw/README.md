@@ -295,12 +295,13 @@ the backend uses in your environment. Two or more replicas
 
 ### Health checks
 
-Both components default their `livenessProbe`/`readinessProbe` to `GET
-/health`:
-
-- Backend: see `internal/bootstrap/app.go` — returns 503 while the database
-  or authn dependency is unreachable.
-- Frontend: answered directly by
+- Backend: `readinessProbe` defaults to `GET /health`, and there is no
+  default `livenessProbe` (see the comment in `values.yaml`). `/health`
+  (`internal/bootstrap/app.go`) returns 503 while the database doesn't answer
+  a ping. Its `authn` check only confirms the server built its token extractor
+  at startup; it never calls the IdP, so an unreachable IdP doesn't fail it.
+- Frontend: `livenessProbe` and `readinessProbe` default to `GET /health`,
+  answered directly by
   [`nginx.conf`](../../../portals/apps/trader-app/nginx.conf) with `200 OK` —
   it does not depend on the backend being reachable.
 

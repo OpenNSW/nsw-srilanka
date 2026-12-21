@@ -71,14 +71,24 @@ paths:
                 example: "gateway ID is required in URL"
         '401':
           description: |
-            Missing/invalid bearer token, or the caller's authenticated
-            OAuth2 client does not match the configured GovPay+ webhook
-            client.
+            A missing or invalid bearer token, answered in JSON by the token
+            check before the handler; or the caller's authenticated OAuth2
+            client does not match the configured GovPay+ webhook client,
+            answered in plain text.
           content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthErrorResponse'
             text/plain:
               schema:
                 type: string
                 example: "unauthorized"
+        '403':
+          description: The bearer token lacks scope `payment-webhooks:validate`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthErrorResponse'
         '404':
           description: Unknown reference number, or one registered under a different `subinstId`/`serviceid`.
           content:
@@ -153,14 +163,24 @@ paths:
                 example: "request body too large or unreadable"
         '401':
           description: |
-            Missing/invalid bearer token, or the caller's authenticated
-            OAuth2 client does not match the configured GovPay+ webhook
-            client.
+            A missing or invalid bearer token, answered in JSON by the token
+            check before the handler; or the caller's authenticated OAuth2
+            client does not match the configured GovPay+ webhook client,
+            answered in plain text.
           content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthErrorResponse'
             text/plain:
               schema:
                 type: string
                 example: "unauthorized"
+        '403':
+          description: The bearer token lacks scope `payment-webhooks:process`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthErrorResponse'
         '404':
           description: No transaction matches the reference number. Permanent — GovPay+ should not retry.
           content:
@@ -200,6 +220,24 @@ components:
         enum: [govpay]
 
   schemas:
+    AuthErrorResponse:
+      type: object
+      description: >-
+        The answer of the token and scope checks, which run before the handler:
+        `unauthorized` for a missing or invalid bearer token, `forbidden` for a
+        token without the route's scope.
+      required:
+        - error
+        - message
+      properties:
+        error:
+          type: string
+          enum: [unauthorized, forbidden]
+          example: "forbidden"
+        message:
+          type: string
+          example: "insufficient scope"
+
     GovPayParam:
       type: object
       required:
