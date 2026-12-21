@@ -2,9 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { Theme } from '@radix-ui/themes'
 import { SearchServiceProvider, type SearchService } from '@opennsw/jsonforms-renderers'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import '@/i18n'
 import { FormRenderer } from '@/features/zone/components/renderers/FormRenderer'
-import type { FormPayload, Handle, ZoneAction } from '@/features/zone/types'
+import type { AutoFill, FormPayload, Handle, ZoneAction } from '@/features/zone/types'
 
 const schema = {
   type: 'object',
@@ -20,12 +19,12 @@ const uiSchema = {
 const draft: Handle = { command: 'save', label: 'Save as Draft', element: 'draft_action' }
 const submit: Handle = { command: 'submit', label: 'Submit', element: 'primary_action' }
 const sendBack: Handle = { command: 'send_back', label: 'Send Back for Amendment', element: 'secondary_action' }
-const cancelCdn: Handle = { command: 'cancel_cdn', label: 'Cancel CDN', element: 'danger_action' }
+const withdraw: Handle = { command: 'withdraw', label: 'Withdraw Application', element: 'danger_action' }
 
 function renderForm(
   data: Record<string, unknown>,
   onAction: ZoneAction,
-  handles = [draft, submit, sendBack, cancelCdn],
+  handles = [draft, submit, sendBack, withdraw],
 ) {
   render(
     <Theme>
@@ -118,34 +117,38 @@ describe('FormRenderer', () => {
     const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
     renderForm({ name: 'Tea' }, onAction)
 
-    fireEvent.click(formButton('Cancel CDN'))
+    fireEvent.click(formButton('Withdraw Application'))
 
-    const dialog = screen.getByRole('alertdialog', { name: 'Cancel CDN?' })
-    expect(within(dialog).getByRole('button', { name: 'Cancel CDN' }).getAttribute('data-accent-color')).toBe('red')
+    const dialog = screen.getByRole('alertdialog', { name: 'Withdraw Application?' })
+    expect(within(dialog).getByRole('button', { name: 'Withdraw Application' }).getAttribute('data-accent-color')).toBe(
+      'red',
+    )
   })
 
   it("shows the handle's own title and description in the dialog", () => {
     const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
     const handle: Handle = {
-      ...cancelCdn,
-      pre_confirm: { title: 'Cancel this CDN?', description: 'It will be withdrawn from Customs.' },
+      ...withdraw,
+      pre_confirm: { title: 'Withdraw this application?', description: 'The reviewing office will no longer see it.' },
     }
     renderForm({ name: 'Tea' }, onAction, [handle])
 
-    fireEvent.click(formButton('Cancel CDN'))
+    fireEvent.click(formButton('Withdraw Application'))
 
-    const dialog = screen.getByRole('alertdialog', { name: 'Cancel this CDN?' })
-    expect(within(dialog).getByText('It will be withdrawn from Customs.')).toBeTruthy()
+    const dialog = screen.getByRole('alertdialog', { name: 'Withdraw this application?' })
+    expect(within(dialog).getByText('The reviewing office will no longer see it.')).toBeTruthy()
   })
 
   it('keeps the default for a title or description the handle leaves out', () => {
     const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
-    renderForm({ name: 'Tea' }, onAction, [{ ...submit, pre_confirm: { description: 'Customs receives it.' } }])
+    renderForm({ name: 'Tea' }, onAction, [
+      { ...submit, pre_confirm: { description: 'The reviewing office receives it.' } },
+    ])
 
     fireEvent.click(formButton('Submit'))
 
     const dialog = screen.getByRole('alertdialog', { name: 'Submit?' })
-    expect(within(dialog).getByText('Customs receives it.')).toBeTruthy()
+    expect(within(dialog).getByText('The reviewing office receives it.')).toBeTruthy()
   })
 
   it('sends a handle at once when its pre_confirm says skip', () => {
@@ -329,28 +332,28 @@ describe('FormRenderer with an x-search field', () => {
   const searchSchema = {
     type: 'object',
     properties: {
-      port: { type: 'string', title: 'Port', 'x-search': { service: 'ports' } },
+      item: { type: 'string', title: 'Item', 'x-search': { service: 'items' } },
       note: { type: 'string', title: 'Note' },
     },
   } as FormPayload['schema']
   const searchUiSchema = {
     type: 'VerticalLayout',
     elements: [
-      { type: 'Control', scope: '#/properties/port' },
+      { type: 'Control', scope: '#/properties/item' },
       { type: 'Control', scope: '#/properties/note' },
     ],
   } as FormPayload['uiSchema']
 
-  const ports = new Map([['CMB', { id: 'CMB', name: 'Colombo' }]])
-  const searchPorts: SearchService['search'] = () => Promise.resolve({ options: [...ports.values()] })
-  const resolvePort = (value: string) => Promise.resolve(ports.get(value))
+  const items = new Map([['A1', { id: 'A1', name: 'Apple' }]])
+  const searchItems: SearchService['search'] = () => Promise.resolve({ options: [...items.values()] })
+  const resolveItem = (value: string) => Promise.resolve(items.get(value))
 
-  // A ports service whose lookups answer only when the test says so.
-  function deferredPorts() {
+  // An items service whose lookups answer only when the test says so.
+  function deferredItems() {
     const answers: Array<() => void> = []
     const service: SearchService = {
-      search: searchPorts,
-      resolve: (value) => new Promise((done) => answers.push(() => done(ports.get(value)))),
+      search: searchItems,
+      resolve: (value) => new Promise((done) => answers.push(() => done(items.get(value)))),
     }
     return { service, answerAll: () => answers.splice(0).forEach((answer) => answer()) }
   }
@@ -363,7 +366,7 @@ describe('FormRenderer with an x-search field', () => {
   ) {
     render(
       <Theme>
-        <SearchServiceProvider services={{ ports: service }}>
+        <SearchServiceProvider services={{ items: service }}>
           <FormRenderer
             payload={{ schema: searchSchema, uiSchema: searchUiSchema, data }}
             handles={handles}
@@ -374,11 +377,11 @@ describe('FormRenderer with an x-search field', () => {
     )
   }
 
-  const known: SearchService = { search: searchPorts, resolve: resolvePort }
+  const known: SearchService = { search: searchItems, resolve: resolveItem }
 
   it('refuses a value the service does not know, and shows why on the field', async () => {
     const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
-    renderSearchForm({ port: 'XXX' }, onAction, known)
+    renderSearchForm({ item: 'XXX' }, onAction, known)
 
     expect(screen.queryByText('Choose one of the options in the list.')).toBeNull()
     await waitFor(() => expect(formButton('Submit').hasAttribute('disabled')).toBe(false))
@@ -391,7 +394,7 @@ describe('FormRenderer with an x-search field', () => {
 
   it('submits a value the service knows', async () => {
     const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
-    renderSearchForm({ port: 'CMB' }, onAction, known)
+    renderSearchForm({ item: 'A1' }, onAction, known)
 
     await act(() => Promise.resolve())
     fireEvent.click(formButton('Submit'))
@@ -401,8 +404,8 @@ describe('FormRenderer with an x-search field', () => {
 
   it('waits for a pending check, then asks to confirm', async () => {
     const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
-    const { service, answerAll } = deferredPorts()
-    renderSearchForm({ port: 'CMB' }, onAction, service)
+    const { service, answerAll } = deferredItems()
+    renderSearchForm({ item: 'A1' }, onAction, service)
 
     await act(() => Promise.resolve())
     fireEvent.click(formButton('Submit'))
@@ -422,8 +425,8 @@ describe('FormRenderer with an x-search field', () => {
 
   it('waits for a pending check, then shows the error when it fails', async () => {
     const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
-    const { service, answerAll } = deferredPorts()
-    renderSearchForm({ port: 'XXX' }, onAction, service)
+    const { service, answerAll } = deferredItems()
+    renderSearchForm({ item: 'XXX' }, onAction, service)
 
     await act(() => Promise.resolve())
     fireEvent.click(formButton('Submit'))
@@ -439,9 +442,9 @@ describe('FormRenderer with an x-search field', () => {
 
   it('drops a waiting click when the form changes before the check answers', async () => {
     const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
-    const { service, answerAll } = deferredPorts()
+    const { service, answerAll } = deferredItems()
     const skip: Handle = { ...submit, pre_confirm: { skip: true } }
-    renderSearchForm({ port: 'CMB' }, onAction, service, [draft, skip])
+    renderSearchForm({ item: 'A1' }, onAction, service, [draft, skip])
 
     await act(() => Promise.resolve())
     fireEvent.click(formButton('Submit'))
@@ -464,8 +467,8 @@ describe('FormRenderer with an x-search field', () => {
     const onAction = vi.fn<ZoneAction>((_command, _data, options) =>
       options?.draft ? new Promise<void>((done) => (endDraft = done)) : Promise.resolve(),
     )
-    const { service, answerAll } = deferredPorts()
-    renderSearchForm({ port: 'CMB' }, onAction, service)
+    const { service, answerAll } = deferredItems()
+    renderSearchForm({ item: 'A1' }, onAction, service)
     // Lets JsonForms report the data, and the effects and timers that follow run.
     const settle = () => act(async () => vi.advanceTimersByTimeAsync(100))
 
@@ -476,7 +479,7 @@ describe('FormRenderer with an x-search field', () => {
     // Submit waits for the check; the autosave starts a draft save meanwhile.
     fireEvent.click(formButton('Submit'))
     await act(async () => vi.advanceTimersByTimeAsync(30_000))
-    expect(onAction).toHaveBeenCalledWith('save', { port: 'CMB', note: 'unsaved' }, { draft: true })
+    expect(onAction).toHaveBeenCalledWith('save', { item: 'A1', note: 'unsaved' }, { draft: true })
 
     await act(() => {
       answerAll()
@@ -497,13 +500,13 @@ describe('FormRenderer with an x-search field', () => {
 
   it('saves a draft with an unknown value, without waiting', async () => {
     const onAction = vi.fn<ZoneAction>().mockResolvedValue(undefined)
-    const { service } = deferredPorts()
-    renderSearchForm({ port: 'XXX' }, onAction, service)
+    const { service } = deferredItems()
+    renderSearchForm({ item: 'XXX' }, onAction, service)
 
     await act(() => Promise.resolve())
     fireEvent.click(formButton('Save as Draft'))
 
-    expect(onAction).toHaveBeenCalledWith('save', { port: 'XXX' }, { draft: true })
+    expect(onAction).toHaveBeenCalledWith('save', { item: 'XXX' }, { draft: true })
   })
 
   it('checks a failed lookup again when a submit is refused', async () => {
@@ -511,8 +514,8 @@ describe('FormRenderer with an x-search field', () => {
     const resolve = vi
       .fn<NonNullable<SearchService['resolve']>>()
       .mockRejectedValueOnce(new Error('offline'))
-      .mockImplementation(resolvePort)
-    renderSearchForm({ port: 'CMB' }, onAction, { search: searchPorts, resolve })
+      .mockImplementation(resolveItem)
+    renderSearchForm({ item: 'A1' }, onAction, { search: searchItems, resolve })
 
     await waitFor(() => expect(resolve).toHaveBeenCalledTimes(1))
     await act(() => Promise.resolve())
@@ -530,13 +533,50 @@ describe('FormRenderer with an x-search field', () => {
     const resolve = vi.fn<NonNullable<SearchService['resolve']>>().mockResolvedValue(undefined)
     render(
       <Theme>
-        <SearchServiceProvider services={{ ports: { search: searchPorts, resolve } }}>
-          <FormRenderer payload={{ schema: searchSchema, uiSchema: searchUiSchema, data: { port: 'XXX' } }} />
+        <SearchServiceProvider services={{ items: { search: searchItems, resolve } }}>
+          <FormRenderer payload={{ schema: searchSchema, uiSchema: searchUiSchema, data: { item: 'XXX' } }} />
         </SearchServiceProvider>
       </Theme>,
     )
 
     await act(() => Promise.resolve())
     expect(screen.queryByText('Choose one of the options in the list.')).toBeNull()
+  })
+})
+
+describe('FormRenderer with autoFill', () => {
+  const fillName: AutoFill = (_schema, data) => ({ ...data, name: 'Sample' })
+
+  function renderAutoFillForm({ autoFill, onAction }: { autoFill?: AutoFill; onAction?: ZoneAction }) {
+    render(
+      <Theme>
+        <FormRenderer
+          payload={{ schema, uiSchema, data: {} }}
+          handles={[submit]}
+          onAction={onAction}
+          autoFill={autoFill}
+        />
+      </Theme>,
+    )
+  }
+
+  it('offers no demo button without autoFill', () => {
+    renderAutoFillForm({ onAction: vi.fn(() => Promise.resolve()) })
+    expect(screen.queryByRole('button', { name: 'Demo - Auto Fill' })).toBeNull()
+  })
+
+  it('fills the form with what autoFill returns', async () => {
+    const autoFill = vi.fn(fillName)
+    renderAutoFillForm({ autoFill, onAction: vi.fn(() => Promise.resolve()) })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Demo - Auto Fill' }))
+
+    expect(autoFill).toHaveBeenCalledWith(schema, expect.any(Object))
+    await waitFor(() => expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('Sample'))
+  })
+
+  it('offers no demo button on a read-only form', () => {
+    renderAutoFillForm({ autoFill: vi.fn(fillName) })
+    expect(screen.queryByRole('button', { name: 'Demo - Auto Fill' })).toBeNull()
   })
 })

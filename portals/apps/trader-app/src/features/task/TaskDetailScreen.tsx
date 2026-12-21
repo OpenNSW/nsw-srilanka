@@ -4,7 +4,7 @@ import { ArrowLeftIcon } from '@radix-ui/react-icons'
 import { useTranslation } from 'react-i18next'
 import { ClaimBanner } from './ClaimBanner'
 import { useTask, type ActionErrorKey, type ClaimErrorKey } from './hooks'
-import { TraderZoneLayout } from '@/features/zone/components/TraderZoneLayout'
+import { AppTaskView } from './AppTaskView'
 import { zoneWidthClass } from '@/features/zone/width'
 import { humanizeStatus } from '@portals/platform'
 import { isAgencyMode } from '@/features/case/mode'
@@ -142,7 +142,7 @@ export function TaskDetailScreen() {
           />
         </div>
       )}
-      <TraderZoneLayout
+      <AppTaskView
         task={zoneView}
         title={title}
         formEpoch={formEpoch}

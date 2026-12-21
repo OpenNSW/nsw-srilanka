@@ -1,5 +1,4 @@
 import type { JsonSchema, UISchemaElement } from '@jsonforms/core'
-import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 
 export type FormPayload = {
@@ -22,11 +21,11 @@ export type AlertVariant = 'info' | 'success' | 'warning' | 'error'
 
 export type Alert = string | { message: string; title?: string; variant?: AlertVariant }
 
-// Handle is one operation as the trader-app receives it: command identifies
+// Handle is one operation as the portal receives it: command identifies
 // what to dispatch, label is the user-facing text, element is an identifier
 // owned by this zone's renderer (e.g. 'primary_action', 'secondary_action'
 // for a FORM zone). i18n holds label translations keyed by language
-// code (e.g. 'si', 'ta'); see handleLabel. Dispatch behavior — whether to
+// code (e.g. 'fr', 'es'); see handleLabel in labels.tsx. Dispatch behavior — whether to
 // gather form data, validation gating — is decided by the renderer based on
 // element, not by any field on the handle itself. pre_confirm is the one
 // exception: the task's artifacts can word the confirmation dialog for a
@@ -47,69 +46,9 @@ export type HandlePreConfirm = {
   description?: string
 }
 
-export const HANDLE_LABEL_KEYS = {
-  'Save as Draft': 'tasks.handles.saveAsDraft',
-  Continue: 'tasks.handles.continue',
-  'Continue >': 'tasks.handles.continue',
-  'Save & Continue': 'tasks.handles.saveAndContinue',
-  'Complete Selection': 'tasks.handles.completeSelection',
-  'Proceed to Payment': 'tasks.handles.proceedToPayment',
-  'Submit Application': 'tasks.handles.submitApplication',
-  'Submit application': 'tasks.handles.submitApplication',
-  'Submit Decision': 'tasks.handles.submitDecision',
-  'Submit decision': 'tasks.handles.submitDecision',
-  Done: 'tasks.handles.done',
-  'Upload Documents': 'tasks.handles.uploadDocuments',
-  'Submit Documents': 'tasks.handles.submitDocuments',
-  Submit: 'tasks.handles.submit',
-  'Schedule Inspection': 'tasks.handles.scheduleInspection',
-  'Acknowledge Amendment': 'tasks.handles.acknowledgeAmendment',
-  Consolidate: 'tasks.handles.consolidate',
-  'Look Again': 'tasks.handles.lookAgain',
-  Verify: 'tasks.handles.verify',
-  'Submit Blend Sheet': 'tasks.handles.submitBlendSheet',
-  'Submit Boat Note': 'tasks.handles.submitBoatNote',
-  'Submit CDN Application': 'tasks.handles.submitCDNApplication',
-  'Submit Certificates': 'tasks.handles.submitCertificates',
-  'Submit CusDec Application': 'tasks.handles.submitCusDecApplication',
-  'Submit Inspection Schedule': 'tasks.handles.submitInspectionSchedule',
-  'Submit Payment Slip': 'tasks.handles.submitPaymentSlip',
-  'Submit Receipt': 'tasks.handles.submitReceipt',
-  'Submit Response': 'tasks.handles.submitResponse',
-  'Submit Treatment Request': 'tasks.handles.submitTreatmentRequest',
-  'Submit inspection outcome': 'tasks.handles.submitInspectionOutcome',
-  'Submit to the Export Division': 'tasks.handles.submitToExportDivision',
-  'Fetch Pre-advised Containers': 'tasks.handles.fetchPreAdvisedContainers',
-  'Generate Invoice': 'tasks.handles.generateInvoice',
-  'Raise Service Order': 'tasks.handles.raiseServiceOrder',
-  'Raise Sundry Order': 'tasks.handles.raiseSundryOrder',
-} as const
-
-// handleLabel resolves the localized label for a handle. If an explicit
-// translation is provided in handle.i18n, it is prioritized; otherwise it
-// falls back to the frontend translation dictionary before returning handle.label.
-export function handleLabel(handle: Handle, language?: string, t?: TFunction): string {
-  if (language && handle.i18n?.[language]) {
-    return handle.i18n[language]
-  }
-  if (t) {
-    const trimmed = handle.label.trim()
-    if (trimmed in HANDLE_LABEL_KEYS) {
-      const key = HANDLE_LABEL_KEYS[trimmed as keyof typeof HANDLE_LABEL_KEYS]
-      const translated = t(key)
-      if (translated) {
-        return String(translated)
-      }
-    }
-    if (handle.element === 'draft_action') {
-      const draftText = t('tasks.handles.saveAsDraft')
-      if (draftText) {
-        return String(draftText)
-      }
-    }
-  }
-  return handle.label
-}
+// AutoFill returns a form's data with its fields filled in with sample values,
+// for a demo.
+export type AutoFill = (schema: JsonSchema, data: Record<string, unknown>) => Record<string, unknown>
 
 // ZoneAction dispatches a handle a zone's renderer activated, with the data it
 // gathered. draft is set when the renderer's element saves a draft of the step

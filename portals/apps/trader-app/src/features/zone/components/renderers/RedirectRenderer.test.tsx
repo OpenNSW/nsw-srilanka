@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { Theme } from '@radix-ui/themes'
 import { afterEach, describe, expect, it } from 'vitest'
-import '@/i18n'
 import { RedirectRenderer } from '@/features/zone/components/renderers/RedirectRenderer'
 
 // Not an http(s) URL, so the redirect is recorded but jsdom is never asked to navigate.
