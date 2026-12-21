@@ -13,6 +13,8 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
+    /* Every source file must be inside the package, so an import of an app's code fails the type-check. */
+    "rootDir": ".",
     /* Linting */
     "strict": true,
     "noUnusedLocals": true,

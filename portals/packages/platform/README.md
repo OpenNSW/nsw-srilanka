@@ -7,7 +7,7 @@ When all of that code is here, the package moves to [OpenNSW/ui-packages](https:
 ## What goes in
 
 - Code that any single window needs. Code, tests and docs name no consignment, CHA or other term from one deployment.
-- No imports from an app. The package's type-check has no `@/` alias, so an import of the app's code fails there.
+- No imports from an app. The package's type-check fails on an import of any file outside the package, by the app's `@/` alias or by a relative path.
 - No translation. Text comes in through props, or through a labels provider that the app fills from its translations.
 
 ## Use it in an app
