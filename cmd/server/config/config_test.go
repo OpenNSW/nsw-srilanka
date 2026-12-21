@@ -22,6 +22,7 @@ import (
 
 	"github.com/OpenNSW/core/platform/authn"
 	"github.com/OpenNSW/core/platform/catalog"
+	"github.com/OpenNSW/core/platform/server"
 	nswstorage "github.com/OpenNSW/core/platform/storage"
 	"github.com/OpenNSW/core/temporal"
 	integrations "github.com/OpenNSW/nsw-srilanka/external-integration"
@@ -193,7 +194,7 @@ func validConfig() *Config {
 				},
 			},
 		},
-		Server: ServerConfig{
+		Server: server.HTTPConfig{
 			Port:              8080,
 			ServiceURL:        "http://localhost:8080",
 			MaxRequestBytes:   33554432,
@@ -233,8 +234,8 @@ func validConfig() *Config {
 			Issuer:   "https://example.com",
 			Audience: "myapp",
 		},
-		Notification: NotificationConfig{
-			Providers: NotificationProviders{
+		Notification: server.NotificationConfig{
+			Providers: server.NotificationProviders{
 				Email: &providers.EmailConfig{
 					BaseURL: "https://email.example.com",
 					Auth: remoteauth.Config{
@@ -273,62 +274,27 @@ func validConfig() *Config {
 	}
 }
 
-// --- HTTPURL ---
-
-func TestHTTPURL(t *testing.T) {
-	tests := []struct {
-		name    string
-		value   string
-		wantErr bool
-		errMsg  string
-	}{
-		{"valid http", "http://example.com", false, ""},
-		{"valid https", "https://example.com/path?q=1", false, ""},
-		{"empty string", "", true, "must be a valid absolute URL"},
-		{"no scheme", "example.com/path", true, "must be a valid absolute URL"},
-		{"ftp scheme", "ftp://example.com", true, "must use http or https"},
-		{"scheme only no host", "http://", true, "must be a valid absolute URL"},
-		{"path only", "/foo/bar", true, "must be a valid absolute URL"},
-		{"whitespace url", "   ", true, "must be a valid absolute URL"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			err := HTTPURL("FIELD", tc.value)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got nil")
-				}
-				if tc.errMsg != "" && !containsString(err.Error(), tc.errMsg) {
-					t.Errorf("expected error containing %q, got %q", tc.errMsg, err.Error())
-				}
-			} else if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-		})
-	}
-}
-
-// --- ServerConfig.Validate ---
+// --- server.HTTPConfig.Validate ---
 
 func TestServerConfigValidate_NonPositiveLimits(t *testing.T) {
-	base := func() ServerConfig {
+	base := func() server.HTTPConfig {
 		return validConfig().Server
 	}
 	tests := []struct {
 		name   string
-		mutate func(*ServerConfig)
+		mutate func(*server.HTTPConfig)
 		errMsg string
 	}{
-		{"zero MaxRequestBytes", func(s *ServerConfig) { s.MaxRequestBytes = 0 }, "server.maxRequestBytes must be greater than zero"},
-		{"negative MaxRequestBytes", func(s *ServerConfig) { s.MaxRequestBytes = -1 }, "server.maxRequestBytes must be greater than zero"},
-		{"zero ReadHeaderTimeout", func(s *ServerConfig) { s.ReadHeaderTimeout = 0 }, "server.readHeaderTimeout must be greater than zero"},
-		{"negative ReadHeaderTimeout", func(s *ServerConfig) { s.ReadHeaderTimeout = -1 * time.Second }, "server.readHeaderTimeout must be greater than zero"},
-		{"zero ReadTimeout", func(s *ServerConfig) { s.ReadTimeout = 0 }, "server.readTimeout must be greater than zero"},
-		{"negative ReadTimeout", func(s *ServerConfig) { s.ReadTimeout = -1 * time.Second }, "server.readTimeout must be greater than zero"},
-		{"zero WriteTimeout", func(s *ServerConfig) { s.WriteTimeout = 0 }, "server.writeTimeout must be greater than zero"},
-		{"negative WriteTimeout", func(s *ServerConfig) { s.WriteTimeout = -1 * time.Second }, "server.writeTimeout must be greater than zero"},
-		{"zero IdleTimeout", func(s *ServerConfig) { s.IdleTimeout = 0 }, "server.idleTimeout must be greater than zero"},
-		{"negative IdleTimeout", func(s *ServerConfig) { s.IdleTimeout = -1 * time.Second }, "server.idleTimeout must be greater than zero"},
+		{"zero MaxRequestBytes", func(s *server.HTTPConfig) { s.MaxRequestBytes = 0 }, "server.maxRequestBytes must be greater than zero"},
+		{"negative MaxRequestBytes", func(s *server.HTTPConfig) { s.MaxRequestBytes = -1 }, "server.maxRequestBytes must be greater than zero"},
+		{"zero ReadHeaderTimeout", func(s *server.HTTPConfig) { s.ReadHeaderTimeout = 0 }, "server.readHeaderTimeout must be greater than zero"},
+		{"negative ReadHeaderTimeout", func(s *server.HTTPConfig) { s.ReadHeaderTimeout = -1 * time.Second }, "server.readHeaderTimeout must be greater than zero"},
+		{"zero ReadTimeout", func(s *server.HTTPConfig) { s.ReadTimeout = 0 }, "server.readTimeout must be greater than zero"},
+		{"negative ReadTimeout", func(s *server.HTTPConfig) { s.ReadTimeout = -1 * time.Second }, "server.readTimeout must be greater than zero"},
+		{"zero WriteTimeout", func(s *server.HTTPConfig) { s.WriteTimeout = 0 }, "server.writeTimeout must be greater than zero"},
+		{"negative WriteTimeout", func(s *server.HTTPConfig) { s.WriteTimeout = -1 * time.Second }, "server.writeTimeout must be greater than zero"},
+		{"zero IdleTimeout", func(s *server.HTTPConfig) { s.IdleTimeout = 0 }, "server.idleTimeout must be greater than zero"},
+		{"negative IdleTimeout", func(s *server.HTTPConfig) { s.IdleTimeout = -1 * time.Second }, "server.idleTimeout must be greater than zero"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -350,9 +316,9 @@ func TestServerConfig_RequestLimitAboveRecommended(t *testing.T) {
 		limit int64
 		want  bool
 	}{
-		{"below", RecommendedMaxRequestBytes - 1, false},
-		{"at", RecommendedMaxRequestBytes, false},
-		{"above", RecommendedMaxRequestBytes + 1, true},
+		{"below", server.RecommendedMaxRequestBytes - 1, false},
+		{"at", server.RecommendedMaxRequestBytes, false},
+		{"above", server.RecommendedMaxRequestBytes + 1, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

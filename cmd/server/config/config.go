@@ -7,7 +7,6 @@ import (
 
 	"github.com/OpenNSW/core/configyaml"
 	"github.com/OpenNSW/core/platform/server"
-	"github.com/OpenNSW/core/shared/validation"
 
 	integrations "github.com/OpenNSW/nsw-srilanka/external-integration"
 )
@@ -20,23 +19,6 @@ const defaultConfigPath = "configs/config.yaml"
 // reference format (<issuer>/payment_ref), used when payment.referenceIssuer is
 // omitted.
 const DefaultPaymentReferenceIssuer = "TNSW"
-
-// RecommendedMaxRequestBytes is the largest server.maxRequestBytes the server
-// starts with without a warning.
-const RecommendedMaxRequestBytes = server.RecommendedMaxRequestBytes
-
-// Type aliases preserve the configuration types for callers and tests in this
-// repository while delegating ownership to core/platform/server.
-type (
-	ServerConfig          = server.HTTPConfig
-	ArtifactsConfig       = server.ArtifactsConfig
-	PaymentConfig         = server.PaymentConfig
-	NotificationConfig    = server.NotificationConfig
-	NotificationProviders = server.NotificationProviders
-)
-
-// HTTPURL validates that value is an absolute http or https URL.
-var HTTPURL = validation.HTTPURL
 
 // Config holds all configuration for the application, in the shape of
 // config.yaml: top-level deployment mode, generic platform sections, and
