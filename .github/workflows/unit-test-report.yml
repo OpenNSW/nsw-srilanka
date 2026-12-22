@@ -1,0 +1,113 @@
+name: Unit Test Report
+# Runs the backend (Go) and portal (Vitest) unit tests, builds one HTML report from
+# their results and coverage (test/scripts/build_report.py), and uploads the whole
+# reports/ folder as the `unit-test-report` artifact. The report links to
+# go/coverage.html, so keep the folder together.
+#
+# Runs on every push to main and by hand (workflow_dispatch). The steps are the
+# commands in docs/testing/unit-test-reports.md.
+#
+# A failing test does not stop the report: every suite runs, the report is built
+# and uploaded, and the job fails at the end.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Unit tests and report
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: off
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install gotestsum
+        run: go install gotest.tools/gotestsum@v1.13.0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: portals/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: portals/package.json
+          cache: 'pnpm'
+          cache-dependency-path: './portals/pnpm-lock.yaml'
+
+      - name: Install portal dependencies
+        working-directory: ./portals
+        run: pnpm install --frozen-lockfile
+
+      # The test steps continue on error so one failing suite does not hide the
+      # others; the last step fails the job.
+      - name: Backend tests
+        id: backend
+        continue-on-error: true
+        run: |
+          mkdir -p reports/go
+          status=0
+          gotestsum --junitfile reports/go/junit.xml --format pkgname -- -race -count=1 -covermode=atomic -coverprofile=reports/go/coverage.out ./... || status=$?
+          go tool cover -html=reports/go/coverage.out -o reports/go/coverage.html
+          exit "$status"
+
+      - name: Portal tests (trader-app)
+        id: trader_app
+        continue-on-error: true
+        working-directory: ./portals
+        run: >
+          pnpm --filter trader-app exec vitest run
+          --reporter=default --reporter=junit
+          --outputFile.junit=../../../reports/portals/trader-app/junit.xml
+          --coverage --coverage.reporter=json-summary --coverage.reporter=text-summary
+          --coverage.reportsDirectory=../../../reports/portals/trader-app/coverage
+
+      - name: Portal tests (platform)
+        id: platform
+        continue-on-error: true
+        working-directory: ./portals
+        run: >
+          pnpm --filter @portals/platform exec vitest run
+          --reporter=default --reporter=junit
+          --outputFile.junit=../../../reports/portals/platform/junit.xml
+          --coverage --coverage.reporter=json-summary --coverage.reporter=text-summary
+          --coverage.reportsDirectory=../../../reports/portals/platform/coverage
+
+      - name: Build HTML report
+        if: ${{ !cancelled() }}
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >
+          python3 test/scripts/build_report.py
+          --commit "${GITHUB_SHA::8}"
+          --meta "Ref=${REF_NAME}"
+          --meta "Run=${RUN_URL}"
+
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-report
+          path: reports/
+          if-no-files-found: error
+
+      - name: Fail if any tests failed
+        if: ${{ steps.backend.outcome == 'failure' || steps.trader_app.outcome == 'failure' || steps.platform.outcome == 'failure' }}
+        run: |
+          echo "::error::Unit tests failed. The report lists the failures."
+          exit 1
