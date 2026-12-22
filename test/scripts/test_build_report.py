@@ -112,6 +112,26 @@ class BuildTests(unittest.TestCase):
         self.assertIn("1 error reported outside any test.", page)
         self.assertNotIn("passed.</div>", page)
 
+    def test_a_run_where_every_test_is_skipped_is_not_reported_as_passing(self):
+        page = self.build(
+            '<testsuites><testsuite name="example.com/mod/a" time="1">'
+            '<testcase name="T1" time="0"><skipped message="needs E2E"></skipped></testcase>'
+            '<testcase name="T2" time="0"><skipped message="needs E2E"></skipped></testcase>'
+            "</testsuite></testsuites>"
+        )
+        self.assertIn("No test passed: all 2 were skipped.", page)
+        self.assertIn('class="banner bad"', page)
+        self.assertNotIn("tests passed", page)
+
+    def test_some_skipped_tests_alongside_passing_ones_stay_green(self):
+        page = self.build(
+            '<testsuites><testsuite name="example.com/mod/a" time="1">'
+            '<testcase name="T1" time="0.1"></testcase>'
+            '<testcase name="T2" time="0"><skipped message="needs E2E"></skipped></testcase>'
+            "</testsuite></testsuites>"
+        )
+        self.assertIn("All 1 tests passed, 1 skipped.", page)
+
     def test_a_missing_expected_suite_turns_the_summary_red(self):
         page = self.build(PASSING, "--expect", "go", "--expect", "portals/platform")
         self.assertIn("No results for: portals/platform.", page)

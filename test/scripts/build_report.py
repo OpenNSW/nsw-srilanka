@@ -663,6 +663,9 @@ def render_page(go, portals, args):
         problems.append("%d of %d tests failed." % (total["failed"], total["tests"]))
     if total["tests"] == 0:
         problems.append("No tests ran.")
+    elif total["passed"] == 0 and not total["failed"]:
+        # Everything was skipped: nothing was shown to work.
+        problems.append("No test passed: all %d were skipped." % total["tests"])
     if run_errors:
         problems.append("%s reported outside any test." % plural(run_errors, "error"))
     if args.missing:
