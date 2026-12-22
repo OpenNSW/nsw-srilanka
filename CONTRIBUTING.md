@@ -44,6 +44,8 @@ make setup
 
 For frontend-specific targets, see `portals/Makefile`.
 
+To write unit test results and coverage to files and build an HTML report, see [docs/testing/unit-test-reports.md](docs/testing/unit-test-reports.md).
+
 ## Local quality workflow
 
 The pre-commit hook runs automatically on `git commit`. It checks:

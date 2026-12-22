@@ -17,6 +17,10 @@ coverage.out
 coverage.html
 **/coverage/
 
+# Generated unit test reports (see docs/testing/unit-test-reports.md)
+/reports/
+
+
 ## Environment Variables
 .env*
 !*.example
