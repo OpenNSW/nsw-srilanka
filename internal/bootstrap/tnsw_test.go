@@ -11,6 +11,7 @@ import (
 	corestorage "github.com/OpenNSW/core/storage"
 
 	"github.com/OpenNSW/core/platform/authn"
+	"github.com/OpenNSW/core/platform/profile/company"
 	nswstorage "github.com/OpenNSW/core/platform/storage"
 	"github.com/OpenNSW/core/platform/storage/fileaccess"
 	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
@@ -109,6 +110,32 @@ func TestMountTNSW_StartFlowScope(t *testing.T) {
 	}
 	if got := refusedFor(mux, scopes.ConsignmentWrite); got != scopes.ConsignmentFlowWrite {
 		t.Errorf("with only %s: refused for %q, want %q", scopes.ConsignmentWrite, got, scopes.ConsignmentFlowWrite)
+	}
+}
+
+// Creating and updating a company takes the company write scope, not the read scope the
+// company lookup takes.
+func TestMountTNSW_CompanyWriteScope(t *testing.T) {
+	refusedFor := func(mux *http.ServeMux, method, path, scope string) string {
+		req := httptest.NewRequest(method, path, strings.NewReader(`{`))
+		req.Header.Set("X-Scopes", scope)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec.Header().Get(scopeRefusedHeader)
+	}
+
+	mux := http.NewServeMux()
+	mountTNSW(mux, tnswHandlers{files: nswstorage.NewFileHandler(nil, refsStub{}), company: company.NewHandler(nil)}, stubAuth, stubScope)
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/companies"},
+		{http.MethodPatch, "/api/v1/companies/c1"},
+	} {
+		if got := refusedFor(mux, route.method, route.path, scopes.CompanyWrite); got != "" {
+			t.Errorf("%s %s with %s: refused for %q, want admitted", route.method, route.path, scopes.CompanyWrite, got)
+		}
+		if got := refusedFor(mux, route.method, route.path, scopes.CompanyRead); got != scopes.CompanyWrite {
+			t.Errorf("%s %s with only %s: refused for %q, want %q", route.method, route.path, scopes.CompanyRead, got, scopes.CompanyWrite)
+		}
 	}
 }
 

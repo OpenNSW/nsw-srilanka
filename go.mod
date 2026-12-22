@@ -108,3 +108,6 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
 	google.golang.org/grpc v1.85.0 // indirect
 )
+
+// TODO(#1407): drop this replace and require the OpenNSW/core/platform release with OpenNSW/core#486.
+replace github.com/OpenNSW/core/platform => github.com/AkilaDunukaraGovTech/core/platform v0.0.0-20261222032838-bce9476ad8f6

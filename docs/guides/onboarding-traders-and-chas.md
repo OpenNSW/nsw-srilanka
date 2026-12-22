@@ -291,6 +291,14 @@ It prompts for the ID, name, OU handle (defaulting to the ID) and roles (`cha` f
 kubectl exec -it -n "$NS" "$POD" -- env EDITOR=vi otc company add
 ```
 
+### Option C: the API
+
+An NSW admin, whose token has `company:write`, can also create a company with
+`POST /api/v1/companies` and update one with `PATCH /api/v1/companies/{id}` (see
+[`api/profile.openapi.yaml`](../../api/profile.openapi.yaml)). A `PATCH` changes only the
+fields it gives, but `data`, when given, **replaces the company's data as a whole**, as
+`otc company apply` does. Send the complete `data`, not just the keys you are changing.
+
 ### Check the record
 
 ```sh
@@ -317,13 +325,13 @@ JWT decoder you trust) and check `ouHandle`, `roles` and `aud`
 
 ## Common changes
 
-| Task                                    | Where                                                                                                                    |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Add another user to an existing company | Steps 2 and 3 only, in the company's existing OU                                                                         |
-| Make a trader company a CHA too         | Add `cha` to `roles` and re-apply (Step 4), then add the CHA users to `CHA` (Step 3)                                     |
-| Update BR / VAT / TIN / SLPA key        | Edit the file and re-apply, or `otc company edit <id>` (interactive; needs `-it`)                                        |
-| Remove a user's access                  | Disable or delete the user in ThunderID, or remove them from the groups. Nothing to change in TNSW                       |
-| Rename an OU handle                     | Avoid. If it can't be helped, change it in ThunderID and update `ouHandle` in TNSW together, since `ou_handle` is unique |
+| Task                                    | Where                                                                                                                          |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Add another user to an existing company | Steps 2 and 3 only, in the company's existing OU                                                                               |
+| Make a trader company a CHA too         | Add `cha` to `roles` and re-apply (Step 4), then add the CHA users to `CHA` (Step 3)                                           |
+| Update BR / VAT / TIN / SLPA key        | Edit the file and re-apply, `otc company edit <id>` (interactive; needs `-it`), or `PATCH` with the complete `data` (Option C) |
+| Remove a user's access                  | Disable or delete the user in ThunderID, or remove them from the groups. Nothing to change in TNSW                             |
+| Rename an OU handle                     | Avoid. If it can't be helped, change it in ThunderID and update `ouHandle` in TNSW together, since `ou_handle` is unique       |
 
 A consignment names its trader and CHA companies by OU handle (`case_parties.party_id`),
 so a renamed handle also has to be updated there, or the company loses its consignments.
