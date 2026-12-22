@@ -39,10 +39,9 @@ const (
 	// apart from the officer's task:* scopes.
 	WorkflowInject = "workflow:inject"
 
-	// Company resource. CompanyRead lists companies; CompanyAdminWrite grants an NSW admin
-	// creating and updating them.
-	CompanyRead       = "company:read"
-	CompanyAdminWrite = "company:adminwrite"
+	// Company resource. CompanyRead lists companies; CompanyWrite creates and updates them.
+	CompanyRead  = "company:read"
+	CompanyWrite = "company:write"
 
 	// Profile resource (the caller's own user profile).
 	ProfileRead = "profile:read"

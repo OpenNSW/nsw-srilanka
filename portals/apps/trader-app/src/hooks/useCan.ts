@@ -11,7 +11,7 @@ const ABILITIES = {
   'task.act': SCOPES.TASK_WRITE,
   'admin.view': SCOPES.CONSIGNMENT_ADMIN_READ,
   'admin.intervene': SCOPES.CONSIGNMENT_ADMIN_WRITE,
-  'admin.company': SCOPES.COMPANY_ADMIN_WRITE,
+  'admin.company': SCOPES.COMPANY_WRITE,
   'profile.view': SCOPES.PROFILE_READ,
 } as const
 

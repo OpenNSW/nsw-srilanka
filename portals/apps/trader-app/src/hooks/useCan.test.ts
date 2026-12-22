@@ -30,12 +30,12 @@ describe('useAbilities', () => {
     expect(result.current.can('admin.intervene')).toBe(false)
   })
 
-  it('grants creating and updating companies only with company:adminwrite', () => {
+  it('grants creating and updating companies only with company:write', () => {
     auth.scope = 'openid consignment:adminread consignment:adminwrite'
     const { result, rerender } = renderHook(() => useAbilities())
     expect(result.current.can('admin.company')).toBe(false)
 
-    auth.scope = 'openid company:adminwrite'
+    auth.scope = 'openid company:write'
     rerender()
     expect(result.current.can('admin.company')).toBe(true)
     expect(result.current.can('admin.intervene')).toBe(false)

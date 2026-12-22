@@ -57,8 +57,8 @@ func mountTNSW(
 	mux.Handle("GET /api/v1/admin/consignments/{id}", withAuth(withScope(scopes.ConsignmentAdminRead)(http.HandlerFunc(h.consignment.HandleAdminGetConsignmentByID))))
 
 	// Creating and updating companies, for an NSW admin.
-	mux.Handle("POST /api/v1/admin/companies", withAuth(withScope(scopes.CompanyAdminWrite)(http.HandlerFunc(h.company.HandleCreateCompany))))
-	mux.Handle("PATCH /api/v1/admin/companies/{id}", withAuth(withScope(scopes.CompanyAdminWrite)(http.HandlerFunc(h.company.HandleUpdateCompany))))
+	mux.Handle("POST /api/v1/companies", withAuth(withScope(scopes.CompanyWrite)(http.HandlerFunc(h.company.HandleCreateCompany))))
+	mux.Handle("PATCH /api/v1/companies/{id}", withAuth(withScope(scopes.CompanyWrite)(http.HandlerFunc(h.company.HandleUpdateCompany))))
 
 	// Payment webhook endpoints. Requires valid JWT issued from nsw-srilanka's IDP with the appropriate scope. The gatewayId path param is used to resolve the correct payment gateway configuration for the webhook.
 	// Authenticating the caller as the gateway itself is the gateway's own job:

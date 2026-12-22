@@ -2,10 +2,10 @@ openapi: 3.0.3
 info:
   title: NSW Sri Lanka / Profile API
   description: |
-    OpenAPI 3.0 specification for the identity/profile-adjacent read
-    endpoints: the caller's own user profile and the company directory.
-    These are small, closely related reference-data reads mounted together
-    in `internal/bootstrap/app.go`; the handlers themselves live in
+    OpenAPI 3.0 specification for the identity/profile-adjacent
+    endpoints: the caller's own user profile, and the company directory with
+    its create and update. They are mounted in `internal/bootstrap`; the
+    handlers themselves live in
     `OpenNSW/core/platform/profile` and `OpenNSW/core/platform/profile/company`.
 
     All routes require a JWT bearer token (see `securitySchemes.BearerAuth`)
@@ -130,6 +130,145 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Create a company
+      description: |
+        Creates a company. `id`, `name` and `ouHandle` are trimmed of
+        surrounding spaces. `ouHandle` defaults to the `id`, `roles` to none
+        and `data` to `{}`.
+
+        Requires scope `company:write`.
+      operationId: createCompany
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompanyCreateRequest'
+      responses:
+        '201':
+          description: Created. The company as stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyRecord'
+        '400':
+          description: >-
+            No request body, or an invalid one (malformed JSON, an unknown
+            field, or anything after the JSON value); a missing or blank `id`
+            or `name`; a blank role; or `data` that is not a JSON object.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized. Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthErrorResponse'
+        '403':
+          description: Forbidden. The bearer token lacks scope `company:write`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthErrorResponse'
+        '409':
+          description: Another company already has this `id` or `ouHandle`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: Request body is larger than the server's `server.maxRequestBytes`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal error, such as a value the database can't store.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/v1/companies/{id}:
+    patch:
+      summary: Update a company
+      description: |
+        Changes only the fields the body gives; a field left out keeps its
+        value. The body must give at least one field. `roles`, when given,
+        replace the company's roles as a whole, and `data` replaces its data.
+        `name` and `ouHandle` are trimmed of surrounding spaces.
+
+        Requires scope `company:write`.
+      operationId: updateCompany
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The company's ID.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompanyUpdateRequest'
+      responses:
+        '200':
+          description: OK. The company as stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompanyRecord'
+        '400':
+          description: >-
+            No request body, or an invalid one (malformed JSON, an unknown
+            field such as `id`, or anything after the JSON value); a body that
+            gives no field, such as `{}`; a blank `name` or `ouHandle`; a blank
+            role; or `data` that is not a JSON object.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized. Missing or invalid bearer token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthErrorResponse'
+        '403':
+          description: Forbidden. The bearer token lacks scope `company:write`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthErrorResponse'
+        '404':
+          description: No company has this `{id}`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Another company already has this `ouHandle`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '413':
+          description: Request body is larger than the server's `server.maxRequestBytes`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal error, such as a value the database can't store.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
 components:
   securitySchemes:
@@ -236,3 +375,92 @@ components:
           type: integer
         limit:
           type: integer
+
+    CompanyCreateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          minLength: 1
+          example: acme-pvt-ltd
+        name:
+          type: string
+          minLength: 1
+        ouHandle:
+          type: string
+          description: >-
+            The handle of the company's organisational unit in the IdP. A
+            user's company is the one whose `ouHandle` matches the OU in
+            their token. Defaults to the `id`.
+        roles:
+          type: array
+          description: >-
+            The roles the company holds, such as `cha`. Each is trimmed and
+            duplicates are dropped; a blank role is refused.
+          items:
+            type: string
+        data:
+          type: object
+          additionalProperties: true
+          description: The company's other details. Defaults to `{}`.
+
+    CompanyUpdateRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Every field is optional, but at least one is required; a field left out keeps its value.
+      properties:
+        name:
+          type: string
+          minLength: 1
+        ouHandle:
+          type: string
+          minLength: 1
+          description: The handle of the company's organisational unit in the IdP.
+        roles:
+          type: array
+          description: >-
+            Replaces the company's roles, such as `cha`. Each is trimmed and
+            duplicates are dropped; a blank role is refused. `[]` clears them.
+          items:
+            type: string
+        data:
+          type: object
+          additionalProperties: true
+          description: Replaces the company's other details as a whole.
+
+    CompanyRecord:
+      type: object
+      required:
+        - id
+        - name
+        - ouHandle
+        - roles
+        - data
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        ouHandle:
+          type: string
+        roles:
+          type: array
+          description: The roles the company holds. Empty when it holds none.
+          items:
+            type: string
+        data:
+          type: object
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
