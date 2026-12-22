@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { handleLabel, type Handle, type ZoneAction, type ZoneRendererProps } from '@/features/zone/types'
 import { useReportUnsaved } from '@/features/zone/unsavedChanges'
 import { autoFillForm } from '@/utils/formUtils'
-import { getBooleanEnv } from '@/runtimeConfig'
+import { getBooleanEnv } from '@portals/platform'
 import { createFormErrorTranslator, formAjv } from './formAjv'
 
 const ajv = formAjv

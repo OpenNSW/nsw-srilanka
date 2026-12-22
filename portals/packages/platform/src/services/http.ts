@@ -1,7 +1,14 @@
 import { authHeader } from '@opennsw/auth'
-import { userManager } from '@/oidcUserManager'
+import type { UserManager } from 'oidc-client-ts'
 
-interface RequestConfig {
+export interface HttpSettings {
+  // Holds the signed-in user. A request that sets attachToken carries their bearer token.
+  userManager: UserManager
+  // The API's base URL. Storage and static data requests start with it.
+  baseUrl: string
+}
+
+export interface RequestConfig {
   url: string
   method?: string
   headers?: Record<string, string>
@@ -27,6 +34,21 @@ export class HttpError extends Error {
 
 const inFlightRequests = new Map<string, Promise<{ data: unknown }>>()
 
+let settings: HttpSettings | undefined
+
+// configureHttp gives the client the app's user manager and the API's base URL. The app calls it
+// once at startup, before the first request.
+export function configureHttp(next: HttpSettings): void {
+  settings = next
+}
+
+function currentSettings(): HttpSettings {
+  if (!settings) {
+    throw new Error('configureHttp has not run: the client has no user manager or base URL')
+  }
+  return settings
+}
+
 function isPlainObject(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false
   const proto = Object.getPrototypeOf(value) as unknown
@@ -34,6 +56,10 @@ function isPlainObject(value: unknown): boolean {
 }
 
 export const http = {
+  get baseUrl(): string {
+    return currentSettings().baseUrl
+  },
+
   request: async <T = unknown>(config: RequestConfig): Promise<{ data: T }> => {
     let url = config.url
     if (config.params) {
@@ -58,7 +84,7 @@ export const http = {
     const promise = (async (): Promise<{ data: T }> => {
       const headers: Record<string, string> = {
         ...config.headers,
-        ...(config.attachToken ? await authHeader(userManager) : {}),
+        ...(config.attachToken ? await authHeader(currentSettings().userManager) : {}),
       }
 
       const serializableBody = isPlainObject(config.data)
@@ -107,7 +133,9 @@ export const http = {
 
     if (isCacheable) {
       inFlightRequests.set(url, promise)
-      void promise.finally(() => inFlightRequests.delete(url))
+      // Forgets the request once it settles. The caller handles a failure, so this doesn't rethrow it.
+      const forget = () => inFlightRequests.delete(url)
+      void promise.then(forget, forget)
     }
 
     return promise

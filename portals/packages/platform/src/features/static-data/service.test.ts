@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SearchService } from '@opennsw/jsonforms-renderers'
-import { http } from '@/services/http'
+import { http } from '../../services/http'
 import { staticDataSearchService, withManifestVersion } from './service'
 
-vi.mock('@/services/http', () => ({ http: { request: vi.fn() } }))
-vi.mock('@/constants', () => ({ API_BASE_URL: 'https://api.test' }))
+vi.mock('../../services/http', () => ({ http: { request: vi.fn(), baseUrl: 'https://api.test' } }))
 
 const mockRequest = vi.mocked(http.request)
 
@@ -16,9 +15,9 @@ function freshId() {
 }
 
 const options = [
-  { const: 'CMB', title: 'Colombo', parents: ['LK'] },
-  { const: 'HRI', title: 'Hambantota', parents: ['LK'] },
-  { const: 'SIN', title: 'Singapore', parents: ['SG'] },
+  { const: 'IO', title: 'Io', parents: ['JUP'] },
+  { const: 'EUR', title: 'Europa', parents: ['JUP'] },
+  { const: 'TIT', title: 'Titan', parents: ['SAT'] },
 ]
 
 function signal() {
@@ -32,7 +31,7 @@ beforeEach(() => {
 // Params for a field that names its artifact id and runs on manifest version 1.
 const params = (id: string, extra: Record<string, unknown> = {}) => ({ id: `keys-${id}`, manifestVersion: 1, ...extra })
 
-const sriLanka = { const: 'LK', title: 'Sri Lanka', id: 'LK', name: 'Sri Lanka' }
+const jupiter = { const: 'JUP', title: 'Jupiter', id: 'JUP', name: 'Jupiter' }
 
 // A container type with keys beyond const and title.
 const ventilated = {
@@ -51,15 +50,15 @@ function requestParams(): Record<string, unknown> {
 
 describe('staticDataSearchService row keys', () => {
   it('keeps the row keys next to id and name when listing', async () => {
-    mockRequest.mockResolvedValue({ data: { data: [{ const: 'LK', title: 'Sri Lanka' }] } })
+    mockRequest.mockResolvedValue({ data: { data: [{ const: 'JUP', title: 'Jupiter' }] } })
 
     const { options } = await staticDataSearchService.search({ query: '', signal: signal(), params: params('list') })
 
-    expect(options).toEqual([sriLanka])
+    expect(options).toEqual([jupiter])
   })
 
   it('keeps the row keys next to id and name on a typed-search page', async () => {
-    mockRequest.mockResolvedValue({ data: { items: [{ const: 'LK', title: 'Sri Lanka' }], total: 1 } })
+    mockRequest.mockResolvedValue({ data: { items: [{ const: 'JUP', title: 'Jupiter' }], total: 1 } })
 
     const { options, nextCursor } = await staticDataSearchService.search({
       query: 'sri',
@@ -67,20 +66,20 @@ describe('staticDataSearchService row keys', () => {
       params: params('page'),
     })
 
-    expect(options).toEqual([sriLanka])
+    expect(options).toEqual([jupiter])
     expect(nextCursor).toBeUndefined()
   })
 
   it('keeps the row keys next to id and name when resolving a stored value', async () => {
-    mockRequest.mockResolvedValue({ data: { data: [{ const: 'LK', title: 'Sri Lanka' }] } })
+    mockRequest.mockResolvedValue({ data: { data: [{ const: 'JUP', title: 'Jupiter' }] } })
 
-    const option = await staticDataSearchService.resolve?.('LK', params('resolve'))
+    const option = await staticDataSearchService.resolve?.('JUP', params('resolve'))
 
-    expect(option).toEqual(sriLanka)
+    expect(option).toEqual(jupiter)
   })
 
   it('keeps id and name meaning the value and title when a row has keys of those names', async () => {
-    mockRequest.mockResolvedValue({ data: { data: [{ const: 'LK', title: 'Sri Lanka', id: 'x', name: 'y' }] } })
+    mockRequest.mockResolvedValue({ data: { data: [{ const: 'JUP', title: 'Jupiter', id: 'x', name: 'y' }] } })
 
     const { options } = await staticDataSearchService.search({
       query: '',
@@ -88,7 +87,7 @@ describe('staticDataSearchService row keys', () => {
       params: params('reserved'),
     })
 
-    expect(options[0]).toMatchObject({ id: 'LK', name: 'Sri Lanka' })
+    expect(options[0]).toMatchObject({ id: 'JUP', name: 'Jupiter' })
   })
 
   it('keeps extra row keys when listing', async () => {
@@ -127,12 +126,12 @@ describe('staticDataSearchService row keys', () => {
     mockRequest.mockResolvedValue({
       data: {
         data: [
-          { const: 'LK', title: 'Sri Lanka' },
+          { const: 'JUP', title: 'Jupiter' },
           { const: 'GB' },
           { title: 'No const' },
           { const: '', title: 'Unnamed' },
           { const: 'A', title: '' },
-          'LK',
+          'JUP',
           null,
         ],
       },
@@ -144,7 +143,7 @@ describe('staticDataSearchService row keys', () => {
       params: params('malformed'),
     })
 
-    expect(options).toEqual([sriLanka])
+    expect(options).toEqual([jupiter])
   })
 
   it('sends the field searchKeys on a typed search', async () => {
@@ -197,7 +196,7 @@ describe('staticDataSearchService', () => {
       params: { manifestVersion: 3 },
       attachToken: true,
     })
-    expect(result.options.map((o) => o.id)).toEqual(['CMB', 'HRI', 'SIN'])
+    expect(result.options.map((o) => o.id)).toEqual(['IO', 'EUR', 'TIT'])
   })
 
   it("ignores a form's own x-search.params.version", async () => {
@@ -221,7 +220,7 @@ describe('staticDataSearchService', () => {
         params: { id: freshId(), manifestVersion, version: '1' },
       }),
     ).rejects.toThrow(/manifest version/)
-    await expect(staticDataSearchService.resolve?.('CMB', { id: freshId(), manifestVersion })).rejects.toThrow(
+    await expect(staticDataSearchService.resolve?.('IO', { id: freshId(), manifestVersion })).rejects.toThrow(
       /manifest version/,
     )
     expect(mockRequest).not.toHaveBeenCalled()
@@ -268,10 +267,10 @@ describe('staticDataSearchService', () => {
     const result = await staticDataSearchService.search({
       query: '',
       signal: signal(),
-      params: { id, manifestVersion: 1, parent: 'SG' },
+      params: { id, manifestVersion: 1, parent: 'SAT' },
     })
 
-    expect(result.options).toEqual([{ ...options[2], id: 'SIN', name: 'Singapore' }])
+    expect(result.options).toEqual([{ ...options[2], id: 'TIT', name: 'Titan' }])
   })
 
   it('sends a typed query to the server at the manifest version', async () => {
@@ -280,18 +279,18 @@ describe('staticDataSearchService', () => {
     mockRequest.mockResolvedValue({ data: { items: [options[0]], total: 25 } })
 
     const result = await staticDataSearchService.search({
-      query: ' col ',
+      query: ' io ',
       signal: s,
-      params: { id, manifestVersion: 4, parent: 'LK' },
+      params: { id, manifestVersion: 4, parent: 'JUP' },
     })
 
     expect(mockRequest).toHaveBeenCalledWith({
       url: `https://api.test/api/v1/static-data/${id}`,
-      params: { manifestVersion: 4, q: 'col', offset: 0, limit: 20, parent: 'LK' },
+      params: { manifestVersion: 4, q: 'io', offset: 0, limit: 20, parent: 'JUP' },
       attachToken: true,
       signal: s,
     })
-    expect(result).toEqual({ options: [{ ...options[0], id: 'CMB', name: 'Colombo' }], nextCursor: 1 })
+    expect(result).toEqual({ options: [{ ...options[0], id: 'IO', name: 'Io' }], nextCursor: 1 })
   })
 
   it('pages a server query from the cursor', async () => {
@@ -317,10 +316,10 @@ describe('staticDataSearchService', () => {
     const id = freshId()
     mockRequest.mockResolvedValue({ data: { data: options } })
 
-    await expect(staticDataSearchService.resolve?.('HRI', { id, manifestVersion: 5 })).resolves.toEqual({
+    await expect(staticDataSearchService.resolve?.('EUR', { id, manifestVersion: 5 })).resolves.toEqual({
       ...options[1],
-      id: 'HRI',
-      name: 'Hambantota',
+      id: 'EUR',
+      name: 'Europa',
     })
     await expect(staticDataSearchService.resolve?.('XXX', { id, manifestVersion: 5 })).resolves.toBeUndefined()
     expect(mockRequest).toHaveBeenCalledTimes(1)
@@ -331,15 +330,15 @@ describe('staticDataSearchService', () => {
     const id = freshId()
     mockRequest.mockResolvedValue({ data: { data: options } })
 
-    await expect(staticDataSearchService.resolve?.('SIN', { id, manifestVersion: 1, parent: 'SG' })).resolves.toEqual(
-      expect.objectContaining({ id: 'SIN', name: 'Singapore' }),
+    await expect(staticDataSearchService.resolve?.('TIT', { id, manifestVersion: 1, parent: 'SAT' })).resolves.toEqual(
+      expect.objectContaining({ id: 'TIT', name: 'Titan' }),
     )
     await expect(
-      staticDataSearchService.resolve?.('SIN', { id, manifestVersion: 1, parent: 'LK' }),
+      staticDataSearchService.resolve?.('TIT', { id, manifestVersion: 1, parent: 'JUP' }),
     ).resolves.toBeUndefined()
     // An empty parent is no constraint.
-    await expect(staticDataSearchService.resolve?.('SIN', { id, manifestVersion: 1, parent: '' })).resolves.toEqual(
-      expect.objectContaining({ id: 'SIN' }),
+    await expect(staticDataSearchService.resolve?.('TIT', { id, manifestVersion: 1, parent: '' })).resolves.toEqual(
+      expect.objectContaining({ id: 'TIT' }),
     )
   })
 
@@ -372,14 +371,14 @@ describe('withManifestVersion', () => {
       query: 'q',
       cursor: 3,
       signal: s,
-      params: { id: 'ports', version: '1' },
+      params: { id: 'moons', version: '1' },
     })
 
     expect(search).toHaveBeenCalledWith({
       query: 'q',
       cursor: 3,
       signal: s,
-      params: { id: 'ports', version: '1', manifestVersion: 7 },
+      params: { id: 'moons', version: '1', manifestVersion: 7 },
     })
   })
 
@@ -394,9 +393,9 @@ describe('withManifestVersion', () => {
   it('adds the manifest version to resolve params', async () => {
     const { service, resolve } = fakeService()
 
-    await withManifestVersion(service, 7).resolve?.('CMB', { id: 'ports' })
+    await withManifestVersion(service, 7).resolve?.('IO', { id: 'moons' })
 
-    expect(resolve).toHaveBeenCalledWith('CMB', { id: 'ports', manifestVersion: 7 })
+    expect(resolve).toHaveBeenCalledWith('IO', { id: 'moons', manifestVersion: 7 })
   })
 
   it('has no resolve when the service has none', () => {

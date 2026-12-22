@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ParseKeysWithoutVariables } from 'i18next'
 import type { CaseState } from '@/features/case/types'
-import type { PaginatedResponse } from '@/services/types/common'
+import type { PaginatedResponse } from '@portals/platform'
 
 // A translation key. Typing the keys a list names checks them against the
 // locale files at compile time, as the navigation's labelKey does.

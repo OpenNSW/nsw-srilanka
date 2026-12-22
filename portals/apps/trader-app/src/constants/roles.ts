@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { getEnv } from '@/runtimeConfig'
+import { getEnv } from '@portals/platform'
 
 export interface RoleLabel {
   title: string

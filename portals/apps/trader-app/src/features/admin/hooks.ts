@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LookupStatus } from '@opennsw/ui'
-import { useMutation } from '@/hooks/useMutation'
-import { useQuery, type UseQueryResult } from '@/hooks/useQuery'
+import { useMutation, useQuery, type UseQueryResult } from '@portals/platform'
 import { isAgencyMode } from '@/features/case/mode'
 import type { FetchError } from '@/features/admin/components/engine/shared'
 import {

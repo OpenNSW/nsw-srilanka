@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { ConfirmDialog, useConfirm } from '@opennsw/ui'
 import { Can } from '@/components/Can'
 import { ROUTES } from '@/constants'
-import { useMutation } from '@/hooks/useMutation'
+import { useMutation } from '@portals/platform'
 import { createConsignment } from '@/features/consignment/service'
 
 // The consignment list's "New Consignment" action: a button that, after a

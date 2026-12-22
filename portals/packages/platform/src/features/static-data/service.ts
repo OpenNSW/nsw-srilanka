@@ -1,6 +1,5 @@
-import { http } from '@/services/http'
-import { API_BASE_URL } from '@/constants'
-import type { PaginatedResponse } from '@/services/types/common'
+import { http } from '../../services/http'
+import type { PaginatedResponse } from '../../services/types/common'
 import type { SearchOption, SearchService } from '@opennsw/jsonforms-renderers'
 import type { StaticDataResponse, StaticDataRow } from './types'
 
@@ -77,7 +76,7 @@ function fetchRows(id: string, manifestVersion: number): Promise<StaticDataRow[]
 
   const promise = http
     .request<StaticDataResponse>({
-      url: `${API_BASE_URL}/api/v1/static-data/${encodeURIComponent(id)}`,
+      url: `${http.baseUrl}/api/v1/static-data/${encodeURIComponent(id)}`,
       params: { manifestVersion },
       attachToken: true,
     })
@@ -129,7 +128,7 @@ export const staticDataSearchService: SearchService = {
     }
 
     const { data } = await http.request<PaginatedResponse<StaticDataRow>>({
-      url: `${API_BASE_URL}/api/v1/static-data/${encodeURIComponent(id)}`,
+      url: `${http.baseUrl}/api/v1/static-data/${encodeURIComponent(id)}`,
       params: {
         manifestVersion,
         q: q || undefined,

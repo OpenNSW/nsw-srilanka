@@ -11,11 +11,15 @@ import { TranslatedUiLabels } from './components/TranslatedUiLabels'
 import { logger } from './utils/logger'
 import { AuthProvider } from 'react-oidc-context'
 import { userManager } from './oidcUserManager'
+import { configureHttp } from '@portals/platform'
+import { API_BASE_URL } from './constants'
 import { appConfig, initAppConfig } from './config'
 import { applyTheme } from '@opennsw/theme'
 import { appTheme } from './theme'
 import { ThemedShell } from './components/ThemedShell'
 import { AppearanceProvider } from './services/AppearanceContext'
+
+configureHttp({ userManager, baseUrl: API_BASE_URL })
 
 initAppConfig()
   .then(() => {

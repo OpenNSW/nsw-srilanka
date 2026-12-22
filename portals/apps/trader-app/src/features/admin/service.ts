@@ -1,4 +1,4 @@
-import { http, HttpError } from '@/services/http'
+import { http, HttpError } from '@portals/platform'
 import { API_BASE_URL } from '@/constants'
 import type { AdminConsignmentDetail, AdminResolutionRequest, AdminWorkflowKind, EngineStatus } from './types'
 

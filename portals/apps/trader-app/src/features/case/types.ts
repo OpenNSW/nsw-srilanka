@@ -1,4 +1,4 @@
-import type { PaginatedResponse } from '@/services/types/common'
+import type { PaginatedResponse } from '@portals/platform'
 
 // Every case is in progress until its workflow finishes.
 export type CaseState = 'IN_PROGRESS' | 'FINISHED'

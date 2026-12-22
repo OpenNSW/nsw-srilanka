@@ -1,5 +1,4 @@
 import { http } from './http'
-import { API_BASE_URL } from '@/constants'
 
 interface UploadMetadataRequest {
   filename: string
@@ -28,7 +27,7 @@ export interface UploadResponse {
 
 export async function uploadFile(file: File, signal?: AbortSignal): Promise<UploadResponse> {
   const { data: metadata } = await http.request<UploadMetadataResponse>({
-    url: `${API_BASE_URL}/api/v1/storage`,
+    url: `${http.baseUrl}/api/v1/storage`,
     method: 'POST',
     data: {
       filename: file.name,
@@ -69,13 +68,13 @@ export interface DownloadUrlResponse {
 
 export async function getDownloadUrl(key: string, signal?: AbortSignal): Promise<DownloadUrlResponse> {
   const { data } = await http.request<DownloadMetadataResponse>({
-    url: `${API_BASE_URL}/api/v1/storage/${key}`,
+    url: `${http.baseUrl}/api/v1/storage/${key}`,
     attachToken: true,
     signal,
   })
 
   const url = data.download_url.startsWith('/')
-    ? new URL(data.download_url, API_BASE_URL).toString()
+    ? new URL(data.download_url, http.baseUrl).toString()
     : data.download_url
 
   return {

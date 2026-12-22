@@ -1,4 +1,4 @@
-import type { PaginatedResponse } from '@/services/types/common'
+import type { PaginatedResponse } from '@portals/platform'
 import type { CaseState } from '@/features/case/types'
 
 export interface CHA {

@@ -11,6 +11,8 @@ export default defineConfig({
     alias: {
       '@': resolve(import.meta.dirname, 'src'),
     },
+    // One copy of React, shared with the workspace packages this app compiles.
+    dedupe: ['react', 'react-dom'],
   },
   // Tests sit beside the code they cover as *.test.ts(x) and import from
   // 'vitest' explicitly, so no globals are configured.

@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react'
-import { useMutation } from '@/hooks/useMutation'
-import { useQuery } from '@/hooks/useQuery'
+import { useMutation, useQuery } from '@portals/platform'
 import type { ConsignmentDetail } from '@/features/consignment/types.ts'
 import { getConsignment, startConsignmentFlow } from '@/features/consignment/service.ts'
 

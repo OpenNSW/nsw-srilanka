@@ -5,7 +5,7 @@ import { claimTask, getZoneView, releaseTask, saveTaskStepDraft, submitTaskStep 
 import { getConsignment } from '@/features/consignment/service'
 import type { ConsignmentDetail } from '@/features/consignment/types'
 import type { ZoneView } from '@/features/zone/types'
-import { HttpError } from '@/services/http'
+import { HttpError } from '@portals/platform'
 
 vi.mock('@/features/task/service', () => ({
   claimTask: vi.fn(),

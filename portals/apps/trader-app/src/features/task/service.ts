@@ -1,4 +1,4 @@
-import { http } from '@/services/http'
+import { http } from '@portals/platform'
 import { API_BASE_URL } from '@/constants'
 import type { ZoneView } from '@/features/zone/types'
 

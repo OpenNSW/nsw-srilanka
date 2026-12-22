@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getCases } from '@/features/case/service'
-import { http } from '@/services/http'
+import { http } from '@portals/platform'
 
-vi.mock('@/services/http', () => ({ http: { request: vi.fn() }, HttpError: class extends Error {} }))
 vi.mock('@/constants', () => ({ API_BASE_URL: 'https://api.test' }))
 
-const mockRequest = vi.mocked(http.request)
+const mockRequest = vi.spyOn(http, 'request')
 
 beforeEach(() => {
   mockRequest.mockReset()

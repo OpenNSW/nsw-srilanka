@@ -1,6 +1,6 @@
 import type { SearchServiceRegistry } from '@opennsw/jsonforms-renderers'
 import { chaSearchService } from '@/features/cha/cha'
-import { staticDataSearchService, withManifestVersion } from '@/features/static-data/service'
+import { staticDataSearchService, withManifestVersion } from '@portals/platform'
 
 export const searchServices: SearchServiceRegistry = {
   cha: chaSearchService,
