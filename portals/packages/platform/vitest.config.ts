@@ -11,6 +11,8 @@ export default defineConfig({
     // Count every source file, not just the ones a test imports, so an untested
     // file shows as 0% instead of being left out.
     coverage: {
+      // Vitest skips the report when a test fails; keep it so a failing run still has coverage.
+      reportOnFailure: true,
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
     },

@@ -15,6 +15,8 @@ JUNIT = """<?xml version="1.0"?>
   <testcase classname="example.com/mod/pkg/a" name="TestSkipped" time="0"><skipped message="=== RUN   TestSkipped&#xA;    x_test.go:9: needs a database&#xA;--- SKIP: TestSkipped (0.00s)&#xA;"></skipped></testcase>
 </testsuite></testsuites>"""
 
+PASSING = '<testsuites><testsuite name="example.com/mod/a" time="1"><testcase name="T" time="0.1"></testcase></testsuite></testsuites>'
+
 COVER = """mode: atomic
 example.com/mod/pkg/a/a.go:1.1,2.2 2 1
 example.com/mod/pkg/a/a.go:3.1,4.2 3 0
@@ -68,6 +70,17 @@ class ParsingTests(unittest.TestCase):
     def test_counter_with_nothing_to_cover_has_no_percentage(self):
         self.assertIsNone(b.Counter().pct)
 
+    def test_module_comes_from_go_mod(self):
+        with tempfile.TemporaryDirectory() as d:
+            gomod = write(d, "go.mod", "// header\nmodule example.com/mod // trailing\n\ngo 1.27\n")
+            self.assertEqual(b.module_from_go_mod(gomod), "example.com/mod")
+            self.assertEqual(b.module_from_go_mod(os.path.join(d, "missing")), "")
+
+    def test_root_errors_are_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = write(d, "junit.xml", '<testsuites tests="0" errors="2"></testsuites>')
+            self.assertEqual(b.junit_root_errors(path), 2)
+
 
 class BuildTests(unittest.TestCase):
     def test_report_shows_failures_and_escapes_html(self):
@@ -84,6 +97,37 @@ class BuildTests(unittest.TestCase):
         self.assertNotIn("<script>boom", page)
         self.assertIn("abc123", page)
         self.assertIn("pkg/a", page)  # module prefix stripped
+
+    def build(self, junit_xml, *extra):
+        with tempfile.TemporaryDirectory() as d:
+            write(d, "in/go/junit.xml", junit_xml)
+            out = os.path.join(d, "out.html")
+            b.main(["--reports", os.path.join(d, "in"), "-o", out, "--module", "example.com/mod"] + list(extra))
+            with open(out, encoding="utf-8") as fh:
+                return fh.read()
+
+    def test_a_run_with_no_tests_is_not_reported_as_passing(self):
+        page = self.build('<testsuites tests="0" failures="0" errors="1"></testsuites>')
+        self.assertIn("No tests ran.", page)
+        self.assertIn("1 error reported outside any test.", page)
+        self.assertNotIn("passed.</div>", page)
+
+    def test_a_missing_expected_suite_turns_the_summary_red(self):
+        page = self.build(PASSING, "--expect", "go", "--expect", "portals/platform")
+        self.assertIn("No results for: portals/platform.", page)
+        self.assertIn('class="banner bad"', page)
+
+    def test_all_expected_suites_present_keeps_the_summary_green(self):
+        page = self.build(PASSING, "--expect", "go")
+        self.assertIn('class="banner ok"', page)
+        self.assertIn("All 1 tests passed.", page)
+
+    def test_a_report_is_still_written_when_every_expected_suite_is_missing(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "out.html")
+            b.main(["--reports", d, "-o", out, "--expect", "go"])
+            with open(out, encoding="utf-8") as fh:
+                self.assertIn("No results for: go.", fh.read())
 
     def test_output_defaults_to_the_reports_folder(self):
         with tempfile.TemporaryDirectory() as d:

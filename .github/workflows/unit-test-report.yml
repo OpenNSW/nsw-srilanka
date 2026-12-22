@@ -97,6 +97,7 @@ jobs:
           --commit "${GITHUB_SHA::8}"
           --meta "Ref=${REF_NAME}"
           --meta "Run=${RUN_URL}"
+          --expect go --expect portals/trader-app --expect portals/platform
 
       - name: Upload report
         if: ${{ !cancelled() }}

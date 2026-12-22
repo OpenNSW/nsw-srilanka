@@ -107,6 +107,14 @@ def junit_wall_seconds(path):
     return _float(root.get("time")) if root.get("time") is not None else None
 
 
+def junit_root_errors(path):
+    """Errors on the root element: failures outside any test, such as `go test` failing before it starts a package."""
+    try:
+        return int(ET.parse(path).getroot().get("errors", "0") or 0)
+    except ValueError:
+        return 0
+
+
 class Counter(object):
     """Statements (Go) or any metric: total and covered."""
 
@@ -175,6 +183,19 @@ def parse_vitest_coverage(path):
     return files, total
 
 
+def module_from_go_mod(path="go.mod"):
+    """The module path from a go.mod file, or "" when there is none to read."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0] == "module":
+                    return parts[1].strip('"')
+    except OSError:
+        pass
+    return ""
+
+
 def common_dir_prefix(names):
     """The longest leading run of path elements shared by all `names` (the Go module path)."""
     parts = [n.split("/") for n in names if n]
@@ -200,6 +221,7 @@ class GoReport(object):
         self.go_version = ""
         self.coverage_html = None
         self.wall_seconds = None
+        self.errors = 0
 
 
 class PortalReport(object):
@@ -209,7 +231,7 @@ class PortalReport(object):
         self.coverage_files = {}
         self.coverage_total = {}
         self.timestamp = ""
-        self.wall_seconds = None
+        self.errors = 0
 
 
 def load_go(reports_dir, module_override):
@@ -219,6 +241,7 @@ def load_go(reports_dir, module_override):
     report = GoReport()
     suites = parse_junit(junit)
     report.wall_seconds = junit_wall_seconds(junit)
+    report.errors = junit_root_errors(junit)
     report.module = module_override or common_dir_prefix([s.name for s in suites])
     prefix = report.module + "/" if report.module else ""
 
@@ -259,7 +282,7 @@ def load_portals(reports_dir):
         first = root.find("testsuite")
         rep.timestamp = first.get("timestamp", "") if first is not None else ""
         rep.suites = parse_junit(junit)
-        rep.wall_seconds = junit_wall_seconds(junit)
+        rep.errors = junit_root_errors(junit)
         summary = os.path.join(base, name, "coverage", "coverage-summary.json")
         if os.path.exists(summary):
             rep.coverage_files, rep.coverage_total = parse_vitest_coverage(summary)
@@ -429,7 +452,7 @@ def render_portal(rep):
         % (
             sum(len(s.cases) for s in suites), sum(s.count(PASSED) for s in suites),
             sum(s.count(FAILED) for s in suites), sum(s.count(SKIPPED) for s in suites),
-            fmt_secs(rep.wall_seconds if rep.wall_seconds is not None else sum(s.seconds for s in suites)),
+            fmt_secs(sum(s.seconds for s in suites)),
         )
     )
     tests = (
@@ -634,8 +657,18 @@ def render_page(go, portals, args):
     all_suites = [s for _, suites in groups for s in suites]
     total = summarize(all_suites)
 
+    run_errors = (go.errors if go else 0) + sum(p.errors for p in portals)
+    problems = []
     if total["failed"]:
-        banner = '<div class="banner bad">%d of %d tests failed.</div>' % (total["failed"], total["tests"])
+        problems.append("%d of %d tests failed." % (total["failed"], total["tests"]))
+    if total["tests"] == 0:
+        problems.append("No tests ran.")
+    if run_errors:
+        problems.append("%s reported outside any test." % plural(run_errors, "error"))
+    if args.missing:
+        problems.append("No results for: %s." % ", ".join(args.missing))
+    if problems:
+        banner = '<div class="banner bad">%s</div>' % esc(" ".join(problems))
     else:
         banner = '<div class="banner ok">All %d tests passed%s.</div>' % (
             total["passed"], (", %d skipped" % total["skipped"]) if total["skipped"] else "")
@@ -649,8 +682,7 @@ def render_page(go, portals, args):
         cards.append(card("Backend coverage", fmt_pct(cov.pct), "statements, %d of %d" % (cov.covered, cov.total)))
     for p in portals:
         s = summarize(p.suites)
-        wall = p.wall_seconds if p.wall_seconds is not None else s["seconds"]
-        cards.append(card("%s tests" % p.name, str(s["tests"]), "%d skipped, %s" % (s["skipped"], fmt_secs(wall))))
+        cards.append(card("%s tests" % p.name, str(s["tests"]), "%d skipped, %s" % (s["skipped"], fmt_secs(s["seconds"]))))
         if p.coverage_total:
             ln = p.coverage_total["lines"]
             cards.append(card("%s coverage" % p.name, fmt_pct(ln.pct), "lines, %d of %d" % (ln.covered, ln.total)))
@@ -687,7 +719,7 @@ def render_page(go, portals, args):
         "<li>Go lists each subtest and its parent test as separate entries, so the backend test count is higher than the number of <code>Test</code> functions.</li>"
         "<li>Backend coverage counts statements only. Portal coverage also counts lines, functions and branches. Compare portal lines with backend statements only roughly.</li>"
         "<li>Portal coverage includes every file under <code>src/</code>, so a file no test imports shows as 0%%.</li>"
-        "<li>Each row's time is that package's or file's own run time. Several run in parallel, so a Total time is the whole run's clock time, not the sum of the rows.</li>"
+        "<li>Each row's time is that package's or test file's own run time. Backend packages run in parallel, so the backend Total is the whole run's clock time, not the sum of the rows. A portal's Total is the sum of its test files' times.</li>"
         "<li>Coverage colours: green at %d%% or more, amber from %d%%, red below. These are for reading only; the project sets no coverage threshold.</li>"
         "<li>Sources: <code>go/junit.xml</code> and <code>go/coverage.out</code> (Go), and each portal's <code>junit.xml</code> and "
         "<code>coverage-summary.json</code> (Vitest), written by the commands in <code>docs/testing/unit-test-reports.md</code>.</li>"
@@ -716,16 +748,20 @@ def main(argv=None):
     ap.add_argument("--subtitle", default="Backend (Go) and portal (Vitest) unit tests with code coverage")
     ap.add_argument("--commit", default="", help="commit the tests ran against, shown in the header")
     ap.add_argument("--branch", default="", help="branch name, shown in the header")
-    ap.add_argument("--module", default="", help="Go module path to strip from package names (default: detected)")
+    ap.add_argument("--module", default="", help="Go module path to strip from package names (default: from ./go.mod, else guessed)")
+    ap.add_argument("--expect", action="append", default=[], metavar="SUITE",
+                    help="a suite that must have results: go or portals/<package>; repeatable. A missing one turns the summary red")
     ap.add_argument("--meta", action="append", default=[], metavar="KEY=VALUE", help="extra header item; repeatable")
     args = ap.parse_args(argv)
     args.generated = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     if args.output is None:
         args.output = os.path.join(args.reports, "unit-test-report.html")
 
-    go = load_go(args.reports, args.module)
+    go = load_go(args.reports, args.module or module_from_go_mod())
     portals = load_portals(args.reports)
-    if go is None and not portals:
+    present = set(["go"] if go else []) | set("portals/" + p.name for p in portals)
+    args.missing = [e for e in args.expect if e not in present]
+    if go is None and not portals and not args.expect:
         sys.exit("No reports found under %s (expected go/junit.xml or portals/<package>/junit.xml)" % args.reports)
 
     out_dir = os.path.dirname(os.path.abspath(args.output))

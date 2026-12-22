@@ -48,14 +48,15 @@ python3 test/scripts/build_report.py --commit "$(git rev-parse --short HEAD)"
 
 It reads `reports/` and writes `reports/unit-test-report.html`: one standalone file with inline CSS and JS, so it opens offline and prints to PDF. It shows a summary, a table per Go package, the portal test files, coverage by folder and by file, and every failed and skipped test with its reason. Click a table header to sort it, and use the filter boxes to narrow it.
 
-| Option                  | Meaning                                                             |
-| ----------------------- | ------------------------------------------------------------------- |
-| `--reports DIR`         | Folder holding `go/` and `portals/` (default `reports`)             |
-| `-o`, `--output FILE`   | HTML file to write (default `unit-test-report.html` in `--reports`) |
-| `--commit`, `--branch`  | Shown in the header, so the report says which code it covers        |
-| `--meta KEY=VALUE`      | Extra header item, repeatable                                       |
-| `--title`, `--subtitle` | Page title and the line under it                                    |
-| `--module PATH`         | Go module path to cut from package names. It is detected by default |
+| Option                  | Meaning                                                                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--reports DIR`         | Folder holding `go/` and `portals/` (default `reports`)                                                                                              |
+| `-o`, `--output FILE`   | HTML file to write (default `unit-test-report.html` in `--reports`)                                                                                  |
+| `--commit`, `--branch`  | Shown in the header, so the report says which code it covers                                                                                         |
+| `--meta KEY=VALUE`      | Extra header item, repeatable                                                                                                                        |
+| `--title`, `--subtitle` | Page title and the line under it                                                                                                                     |
+| `--module PATH`         | Go module path to cut from package names. Default: the `module` line of `./go.mod`, else a guess from the package names                              |
+| `--expect SUITE`        | A suite that must have results (`go` or `portals/<package>`), repeatable. If one is missing, the summary turns red and names it. CI passes all three |
 
 A part with no files is left out, so the script also works with only the backend or only the portals. To check the script itself, run `python3 -m unittest -v` in `test/scripts/`.
 
