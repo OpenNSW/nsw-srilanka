@@ -39,11 +39,11 @@ describe('CopyableCode', () => {
   it('shows only the value when the clipboard is unavailable', () => {
     render(
       <Theme>
-        <CopyableCode value="TNSWU21F5FM6" />
+        <CopyableCode value="APP21F5FM6" />
       </Theme>,
     )
 
-    expect(screen.getByText('TNSWU21F5FM6')).toBeTruthy()
+    expect(screen.getByText('APP21F5FM6')).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
   })
 })

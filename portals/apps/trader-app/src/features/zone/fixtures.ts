@@ -1,12 +1,14 @@
 import type { ZoneView } from './types'
 
+// A task with one zone of each kind, an alert and some activity, to preview the
+// renderer with.
 export const SAMPLE_TASK: ZoneView = {
-  task_id: 'fcau_1_apply:9c2c6862-ccb5-4921-a324-15c49a11aba7',
+  task_id: 'apply:9c2c6862-ccb5-4921-a324-15c49a11aba7',
   task_type: 'APPLICATION',
   state: 'PENDING_USER',
   manifest_version: 1,
-  created_at: '2026-05-24T11:05:52.212844+05:30',
-  updated_at: '2026-05-24T11:05:52.228813+05:30',
+  created_at: '2026-05-24T11:05:52.212844Z',
+  updated_at: '2026-05-24T11:05:52.228813Z',
   alert: {
     title: 'Changes Requested',
     message: 'The reviewing officer has requested clarifications. Please update the highlighted fields and resubmit.',
@@ -15,19 +17,18 @@ export const SAMPLE_TASK: ZoneView = {
   audit: [
     {
       timestamp: new Date(Date.now() - 5 * 60_000).toISOString(),
-      actor: 'FCAU Officer Perera',
+      actor: 'Reviewing Officer',
       event: 'Requested clarifications',
-      from_state: 'OGA_REVIEWING',
+      from_state: 'AWAITING_REVIEW',
       to_state: 'PENDING_USER',
-      details:
-        'Please attach the latest microbiological analysis certificate (within 90 days) and confirm the storage temperature log range.',
+      details: 'Please attach a proof of address issued within the last 90 days and confirm the start date.',
     },
     {
       timestamp: new Date(Date.now() - 90 * 60_000).toISOString(),
-      actor: 'FCAU Officer Perera',
+      actor: 'Reviewing Officer',
       event: 'Started review',
       from_state: 'SUBMITTED',
-      to_state: 'OGA_REVIEWING',
+      to_state: 'AWAITING_REVIEW',
     },
     {
       timestamp: new Date(Date.now() - 6 * 60 * 60_000).toISOString(),
@@ -56,17 +57,16 @@ export const SAMPLE_TASK: ZoneView = {
         content: [
           '## How to complete this application',
           '',
-          'Please fill in **all required fields** below. The reviewing officer will use this information to assess your consignment for the Free Sale and Consumption Certificate.',
+          'Please fill in **all required fields** below. The reviewing officer uses this information to assess your application.',
           '',
           '### Required attachments',
           '',
-          '- Latest microbiological analysis certificate (within `90 days`)',
-          '- Storage temperature log range',
-          '- HACCP CCP verification logs',
+          '- A proof of address issued within the last `90 days`',
+          '- A signed declaration',
           '',
-          '> If anything is unclear, contact your FCAU officer before submission.',
+          '> If anything is unclear, contact the reviewing office before you submit.',
           '',
-          'For full guidance see the [FCAU applicant handbook](https://example.gov/fcau-handbook).',
+          'For full guidance see the [applicant handbook](https://example.org/handbook).',
         ].join('\n'),
       },
     },
@@ -80,17 +80,17 @@ export const SAMPLE_TASK: ZoneView = {
           properties: {
             reference_number: {
               type: 'string',
-              title: 'FCAU Application Reference Number',
-              examples: ['REF-FCAU-2026-00481'],
+              title: 'Application Reference Number',
+              examples: ['REF-2026-00481'],
             },
-            rejection_reason: {
+            review_comments: {
               type: 'string',
-              title: 'Comments / Feedback / Deficiencies (if Reject/Needs Info)',
+              title: 'Comments (if Reject or Needs More Information)',
             },
             review_outcome: {
               type: 'string',
               default: 'approve',
-              title: 'Application Assessment Outcome',
+              title: 'Assessment Outcome',
               oneOf: [
                 { const: 'approve', title: 'Approve' },
                 { const: 'reject', title: 'Reject' },
@@ -112,42 +112,14 @@ export const SAMPLE_TASK: ZoneView = {
       payload: {
         schema: {
           type: 'object',
-          required: [
-            'exporter_name',
-            'exporter_address',
-            'consignee_name',
-            'consignee_address',
-            'description_of_food',
-            'intended_export_date',
-            'lc_number',
-            'container_numbers',
-            'vessel_name',
-            'consignment_storage_address',
-            'package_batch_weight_details',
-            'ingredients_details',
-            'in_house_quality_monitoring',
-            'analysis_certificates',
-          ],
+          required: ['applicant_name', 'applicant_address', 'purpose', 'start_date', 'proof_of_address'],
           properties: {
-            exporter_name: { type: 'string', title: 'Name of Applicant' },
-            exporter_address: { type: 'string', title: 'Address of Applicant' },
-            consignee_name: { type: 'string', title: 'Name of Consignee' },
-            consignee_address: { type: 'string', title: 'Address of Consignee' },
-            description_of_food: { type: 'string', title: 'Description of consignment and quantity' },
-            intended_export_date: { type: 'string', format: 'date', title: 'Date of intended export' },
-            lc_number: { type: 'string', title: 'L/C No' },
-            container_numbers: { type: 'string', title: 'Container Numbers (attach list if necessary)' },
-            vessel_name: { type: 'string', title: 'Name of Vessel/ Number' },
-            consignment_storage_address: { type: 'string', title: 'Address where consignment is stored' },
-            package_batch_weight_details: { type: 'string', title: 'Type of Package, Batch Codes and Total weight' },
-            ingredients_details: { type: 'string', title: 'Details of ingredients used in product' },
-            in_house_quality_monitoring: { type: 'string', title: 'Details of in-house quality monitoring' },
-            analysis_certificates: {
-              type: 'string',
-              format: 'file',
-              title: 'Raw Materials & Product Analysis Certificates',
-            },
-            other_declarations: { type: 'string', title: 'Any other Declarations' },
+            applicant_name: { type: 'string', title: 'Name of Applicant' },
+            applicant_address: { type: 'string', title: 'Address of Applicant' },
+            purpose: { type: 'string', title: 'Purpose of the Application' },
+            start_date: { type: 'string', format: 'date', title: 'Requested Start Date' },
+            proof_of_address: { type: 'string', format: 'file', title: 'Proof of Address' },
+            other_details: { type: 'string', title: 'Any Other Details' },
           },
         },
       },

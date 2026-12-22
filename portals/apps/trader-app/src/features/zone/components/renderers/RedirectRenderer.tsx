@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
 import { Button } from '@radix-ui/themes'
-import { useTranslation } from 'react-i18next'
 import type { ZoneRendererProps } from '@/features/zone/types'
+import { useTaskRendererLabels } from '@/features/zone/labels'
+import { Markdown } from './Markdown'
 
 // RedirectRenderer sends the browser to the payment session's checkout when its
 // zone is interactive, and otherwise only shows the content.
 export function RedirectRenderer({ payload, interactive }: ZoneRendererProps<'REDIRECT'> & { interactive: boolean }) {
-  const { t } = useTranslation()
+  const { labels } = useTaskRendererLabels()
   const { checkout_url, content } = payload
   const sessionKey = `nsw:redirected:${checkout_url}`
 
@@ -70,27 +70,19 @@ export function RedirectRenderer({ payload, interactive }: ZoneRendererProps<'RE
             </svg>
           </div>
           <div>
-            <h4 className="font-semibold text-primary-strong text-base">{t('tasks.redirect.redirectedTitle')}</h4>
-            <p className="text-xs text-foreground-muted">{t('tasks.redirect.redirectedDescription')}</p>
+            <h4 className="font-semibold text-primary-strong text-base">{labels.redirect.redirectedTitle}</h4>
+            <p className="text-xs text-foreground-muted">{labels.redirect.redirectedDescription}</p>
           </div>
         </div>
 
         <div className="text-foreground-muted mb-6 bg-app-surface/70 p-4 rounded-xl">
-          <ReactMarkdown
+          <Markdown
+            content={content}
             components={{
-              a: ({ children, href }) => (
-                <a href={href} target="_blank" rel="noreferrer" className="text-primary-strong hover:underline">
-                  {children}
-                </a>
-              ),
               p: ({ children }) => <p className="text-foreground-muted leading-relaxed mb-2 last:mb-0">{children}</p>,
-              strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
-              em: ({ children }) => <em className="italic text-foreground">{children}</em>,
               h3: ({ children }) => <h3 className="text-base font-semibold text-foreground mt-2 mb-1">{children}</h3>,
             }}
-          >
-            {content}
-          </ReactMarkdown>
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -100,7 +92,7 @@ export function RedirectRenderer({ payload, interactive }: ZoneRendererProps<'RE
             onClick={handleGoToSession}
             className="cursor-pointer font-medium shadow-sm flex items-center gap-2"
           >
-            {t('tasks.redirect.returnToPayment')}
+            {labels.redirect.returnToPayment}
             <svg
               xmlns="http://www.w3.org/2000/svg"
               className="w-4 h-4"
@@ -121,7 +113,7 @@ export function RedirectRenderer({ payload, interactive }: ZoneRendererProps<'RE
             onClick={handleReset}
             className="cursor-pointer text-foreground-muted hover:text-foreground transition-colors"
           >
-            {t('tasks.redirect.resetRedirection')}
+            {labels.redirect.resetRedirection}
           </Button>
         </div>
       </div>
@@ -130,22 +122,13 @@ export function RedirectRenderer({ payload, interactive }: ZoneRendererProps<'RE
 
   return (
     <div className="rounded-2xl bg-primary-subtle/40 p-6 text-sm text-foreground-muted">
-      {interactive && <p className="mb-3 font-medium text-primary-strong">{t('tasks.redirect.redirecting')}</p>}
-      <ReactMarkdown
+      {interactive && <p className="mb-3 font-medium text-primary-strong">{labels.redirect.redirecting}</p>}
+      <Markdown
+        content={content}
         components={{
-          a: ({ children, href }) => (
-            <a href={href} target="_blank" rel="noreferrer" className="text-primary-strong hover:underline">
-              {children}
-            </a>
-          ),
-          p: ({ children }) => <p className="text-foreground-muted">{children}</p>,
-          strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
-          em: ({ children }) => <em className="italic text-foreground">{children}</em>,
           h3: ({ children }) => <h3 className="text-base font-semibold text-foreground mt-2 mb-1">{children}</h3>,
         }}
-      >
-        {content}
-      </ReactMarkdown>
+      />
     </div>
   )
 }

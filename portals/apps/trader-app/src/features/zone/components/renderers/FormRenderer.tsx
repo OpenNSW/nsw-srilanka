@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { JsonForms } from '@jsonforms/react'
-import type { JsonSchema, Translator } from '@jsonforms/core'
+import type { JsonSchema } from '@jsonforms/core'
 import {
   FormStepsProvider,
   isStepperUiSchema,
@@ -11,11 +11,9 @@ import {
 import { Button, Text } from '@radix-ui/themes'
 import { Banner, ConfirmDialog, useConfirm } from '@opennsw/ui'
 import { CheckIcon } from '@radix-ui/react-icons'
-import { useTranslation } from 'react-i18next'
-import { handleLabel, type Handle, type ZoneAction, type ZoneRendererProps } from '@/features/zone/types'
+import type { AutoFill, Handle, ZoneAction, ZoneRendererProps } from '@/features/zone/types'
+import { handleLabel, useTaskRendererLabels } from '@/features/zone/labels'
 import { useReportUnsaved } from '@/features/zone/unsavedChanges'
-import { autoFillForm } from '@/utils/formUtils'
-import { getBooleanEnv } from '@portals/platform'
 import { createFormErrorTranslator, formAjv } from './formAjv'
 
 const ajv = formAjv
@@ -84,6 +82,9 @@ type Props = ZoneRendererProps<'FORM'> & {
   // editable iff both handles and onAction are provided; otherwise it
   // renders read-only.
   onAction?: ZoneAction
+  // autoFill, when given, adds a demo button that fills the editable form's
+  // fields with sample values.
+  autoFill?: AutoFill
 }
 
 // FORM_ELEMENT_CATALOG is this renderer's published list of interactive
@@ -99,10 +100,11 @@ const FORM_ELEMENT_CATALOG: Record<string, { variant: 'solid' | 'outline'; color
   danger_action: { variant: 'solid', color: 'red' },
 }
 
-export function FormRenderer({ payload, handles, onAction }: Props) {
-  const { t, i18n } = useTranslation()
+export function FormRenderer({ payload, handles, onAction, autoFill }: Props) {
+  const i18n = useTaskRendererLabels()
+  const { labels } = i18n
   // The form owns its data state from mount until submit. payload.data is
-  // consumed only as the initial seed: TraderZoneLayout keys Zone by task
+  // consumed only as the initial seed: TaskView keys Zone by task
   // state, so a state transition unmounts this component and the next mount
   // re-seeds from the fresh payload. Same-state background polls intentionally
   // do *not* clobber in-flight edits — re-syncing payload.data would silently
@@ -126,7 +128,7 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   const [pendingCommand, setPendingCommand] = useState<string | null>(null)
   // A handle clicked while x-search values were still being checked, and the
   // form's content key at that click. It goes on, or is refused, once the
-  // checks have answered, for the form the trader clicked on.
+  // checks have answered, for the form the user clicked on.
   const [waitingFor, setWaitingFor] = useState<{ handle: Handle; key: string } | null>(null)
   // When the last draft save succeeded; null hides the "Draft saved" note.
   const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null)
@@ -146,20 +148,11 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
 
   const formI18n = useMemo(
     () => ({
-      locale: i18n.resolvedLanguage ?? i18n.language,
-      translate: ((id: string, defaultMessage?: string, values?: Record<string, unknown>) => {
-        const formKey = `form.${id}`
-        if (i18n.exists(formKey)) {
-          return String(t(formKey as never, values ?? {}))
-        }
-        if (i18n.exists(id)) {
-          return String(t(id as never, values ?? {}))
-        }
-        return defaultMessage
-      }) as Translator,
+      locale: i18n.locale,
+      translate: i18n.translate,
       translateError: createFormErrorTranslator(payload.schema),
     }),
-    [payload.schema, i18n, t],
+    [payload.schema, i18n.locale, i18n.translate],
   )
 
   // A form that can be submitted checks its x-search values with their search
@@ -225,9 +218,9 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   // Residual risk, deliberately accepted: at the exact render this fires,
   // `data` can still be up to @jsonforms/react's own ~10ms onChange debounce
   // behind JsonForms's true internal state — an irreducible floor from
-  // outside this codebase, not fixable here. Verified live against the SLTB
-  // blend sheet form (XML import -> SpreadsheetControl -> ComputedControl
-  // cascade): clicking Submit at realistic human timing (>=100ms after
+  // outside this codebase, not fixable here. Verified live against a form
+  // whose XML import feeds a SpreadsheetControl and then a ComputedControl:
+  // clicking Submit at realistic human timing (>=100ms after
   // starting the upload) never corrupted the final computed totals across
   // repeated runs; only an unrealistic zero-delay, script-driven click
   // (impossible for an actual person, who needs time to see the file dialog
@@ -271,7 +264,7 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   // collapses interactivity, readonly, and button visibility into a single
   // derived fact — the same rule the backend uses to derive Role.
   const isValid = errors.length === 0 && requiredErrors.length === 0 && search.errors.length === 0
-  const showAutoFill = interactive && getBooleanEnv('SHOW_AUTOFILL_BUTTON', false)
+  const showAutoFill = interactive && autoFill !== undefined
   // A stepper form (a Categorization with options.variant "stepper") offers
   // the handles that need a complete form only on its last step, the review
   // step; the renderer reports the step through FormStepsProvider. Any other
@@ -285,7 +278,8 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
   useReportUnsaved(unsaved)
 
   const handleAutoFill = () => {
-    const next = autoFillForm(payload.schema, data) as Record<string, unknown>
+    if (!autoFill) return
+    const next = autoFill(payload.schema, data)
     // A deliberate seed change: apply it to both, the same as a settled
     // onChange round trip would.
     setDataSeed(next)
@@ -396,7 +390,7 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
 
   // The dialog names the action by its button's label, and colours its own
   // button the same way.
-  const confirmingLabel = confirming ? handleLabel(confirming, i18n.resolvedLanguage ?? i18n.language, t) : ''
+  const confirmingLabel = confirming ? handleLabel(confirming, i18n) : ''
   const confirmingStyle = confirming?.element ? FORM_ELEMENT_CATALOG[confirming.element] : undefined
 
   return (
@@ -405,7 +399,7 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
           note would stay on screen on steps that are already complete. */}
       {interactive && showErrors && requiredErrors.length > 0 && onLastStep && (
         <div className="px-4 pt-4 sm:px-6 sm:pt-6">
-          <Banner variant="error">{t('tasks.validation.requiredFields')}</Banner>
+          <Banner variant="error">{labels.form.requiredFields}</Banner>
         </div>
       )}
       {/* A stepper draws its own cards, and shows these actions in its footer
@@ -452,10 +446,10 @@ export function FormRenderer({ payload, handles, onAction }: Props) {
       {confirming && (
         <ConfirmDialog
           {...confirm.dialogProps}
-          title={confirming.pre_confirm?.title ?? t('tasks.confirm.title', { action: confirmingLabel })}
-          description={confirming.pre_confirm?.description ?? t('tasks.confirm.description')}
+          title={confirming.pre_confirm?.title ?? labels.form.confirmTitle(confirmingLabel)}
+          description={confirming.pre_confirm?.description ?? labels.form.confirmDescription}
           confirmLabel={confirmingLabel}
-          cancelLabel={t('tasks.confirm.cancel')}
+          cancelLabel={labels.form.confirmCancel}
           onConfirm={() => dispatch(confirming)}
           busy={submitting}
           color={confirmingStyle?.color}
@@ -488,7 +482,7 @@ function FormActions({
   draftSaved: boolean
   inBar: boolean
 }) {
-  const { t } = useTranslation()
+  const { labels } = useTaskRendererLabels()
   return (
     <>
       {onAutoFill && (
@@ -501,14 +495,14 @@ function FormActions({
           disabled={submitting}
           className={inBar ? 'w-full sm:w-auto' : undefined}
         >
-          Demo - Auto Fill
+          {labels.form.autoFill}
         </Button>
       )}
       {inBar && <div className="hidden flex-1 sm:block" />}
       {draftSaved && (
         <Text size="2" color="green" role="status" className="inline-flex items-center justify-center gap-1">
           <CheckIcon />
-          {t('tasks.draftSaved')}
+          {labels.form.draftSaved}
         </Text>
       )}
       {handles.map((h) => (
@@ -547,12 +541,12 @@ function HandleButton({
   // In the form's own action bar, where the buttons stack on a phone.
   fullWidthOnPhone: boolean
 }) {
-  const { t, i18n } = useTranslation()
+  const i18n = useTaskRendererLabels()
   const style = (handle.element && FORM_ELEMENT_CATALOG[handle.element]) || { variant: 'solid' as const }
   const disabled = submitting || checking
-  let label = handleLabel(handle, i18n.resolvedLanguage ?? i18n.language, t)
-  if (checking) label = t('tasks.checking')
-  if (pending) label = handle.element === 'draft_action' ? t('tasks.savingDraft') : t('tasks.submitting')
+  let label = handleLabel(handle, i18n)
+  if (checking) label = i18n.labels.form.checking
+  if (pending) label = handle.element === 'draft_action' ? i18n.labels.form.savingDraft : i18n.labels.form.submitting
   return (
     <Button
       onClick={() => onClick(handle)}

@@ -1,14 +1,11 @@
-import type { Alert, AlertVariant, AuditEntry, ZoneAction, ZoneView } from '@/features/zone/types'
-import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
-import { useMemo } from 'react'
-import { SearchServiceProvider } from '@opennsw/jsonforms-renderers'
-import { workflowStatusI18nKey, workflowStatusTone } from '@/features/consignment/workflowStatus'
-import { humanizeStatus } from '@portals/platform'
+import type { Alert, AlertVariant, AuditEntry, AutoFill, ZoneAction, ZoneView } from '@/features/zone/types'
+import type { ReactNode } from 'react'
+import { SearchServiceProvider, type SearchServiceRegistry } from '@opennsw/jsonforms-renderers'
 import { Zone } from './Zone'
+import type { ZoneRenderers } from './renderers'
 import { zoneWidthClass } from '@/features/zone/width'
-import { Banner, CopyableId, StatusBadge, Surface } from '@opennsw/ui'
-import { taskSearchServices } from '@/services/searchService'
+import { useTaskRendererLabels, type TaskRendererLabels } from '@/features/zone/labels'
+import { Banner, CopyableId, Surface } from '@opennsw/ui'
 
 type Props = {
   task: ZoneView
@@ -19,30 +16,50 @@ type Props = {
   // holds the step, so a refetch that finds the task on another step mounts
   // that step's form afresh instead of keeping the last step's input in it.
   formEpoch?: number
-  // The task's name, as the deployment configured it (its render config's
-  // title). Without one the title falls back to the task type.
+  // The task's name. Without one the title is the task view's own title, or
+  // else its task type.
   title?: string
+  // The search services the task's forms use for their x-search fields.
+  searchServices?: SearchServiceRegistry
+  // Draws the task's state beside its title. Without it no state shows.
+  renderStatus?: (state: string) => ReactNode
+  // The renderer for each zone type. Without it the defaults draw FORM,
+  // MARKDOWN and REDIRECT zones.
+  renderers?: ZoneRenderers
+  // Adds a demo auto-fill button to the task's editable forms.
+  autoFill?: AutoFill
 }
 
-export function TraderZoneLayout({ task, onSubmitForm, formEpoch = 0, title }: Props) {
-  const { t } = useTranslation()
+// TaskView draws a task as OpenNSW/core's task view describes it: a header,
+// the task's alert, its zones and its activity. It calls no API: the task
+// comes in, and the user's actions go out through onSubmitForm.
+export function TaskView({
+  task,
+  onSubmitForm,
+  formEpoch = 0,
+  title,
+  searchServices,
+  renderStatus,
+  renderers,
+  autoFill,
+}: Props) {
+  const { labels } = useTaskRendererLabels()
   const alert: Alert | undefined =
-    task.alert ?? (task.state === 'ON_HOLD' ? { variant: 'warning', message: t('tasks.onHoldBanner') } : undefined)
-  // The task's forms load static data as the task's own manifest lists it.
-  const searchServices = useMemo(() => taskSearchServices(task.manifest_version), [task.manifest_version])
+    task.alert ?? (task.state === 'ON_HOLD' ? { variant: 'warning', message: labels.onHold } : undefined)
+  const zones = task.view.map((component) => (
+    <Zone
+      key={`${component.id}:${task.task_id}:${task.step_id}:${task.state}:${formEpoch}`}
+      component={component}
+      onAction={onSubmitForm}
+      autoFill={autoFill}
+      renderers={renderers}
+    />
+  ))
   return (
     <div className={`${zoneWidthClass(task)} mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8`}>
-      <Header task={task} title={title} />
+      <Header task={task} title={title} renderStatus={renderStatus} />
       {alert !== undefined && <AlertBanner alert={alert} />}
-      <SearchServiceProvider services={searchServices}>
-        {task.view.map((component) => (
-          <Zone
-            key={`${component.id}:${task.task_id}:${task.step_id}:${task.state}:${formEpoch}`}
-            component={component}
-            onAction={onSubmitForm}
-          />
-        ))}
-      </SearchServiceProvider>
+      {searchServices ? <SearchServiceProvider services={searchServices}>{zones}</SearchServiceProvider> : zones}
       {task.audit && task.audit.length > 0 && <AuditLog entries={task.audit} />}
     </div>
   )
@@ -63,7 +80,7 @@ function normaliseAlert(alert: Alert): { message: string; title?: string; varian
 }
 
 function AuditLog({ entries }: { entries: AuditEntry[] }) {
-  const { t } = useTranslation()
+  const { labels } = useTaskRendererLabels()
   const sorted = [...entries].sort((a, b) => b.timestamp.localeCompare(a.timestamp))
   return (
     <Surface as="details" elevation="sm" className="group overflow-hidden">
@@ -80,8 +97,8 @@ function AuditLog({ entries }: { entries: AuditEntry[] }) {
               clipRule="evenodd"
             />
           </svg>
-          <span className="text-sm font-semibold text-foreground-muted">{t('audit.title')}</span>
-          <span className="text-xs text-foreground-muted">{t('audit.entries', { count: entries.length })}</span>
+          <span className="text-sm font-semibold text-foreground-muted">{labels.audit.title}</span>
+          <span className="text-xs text-foreground-muted">{labels.audit.entries(entries.length)}</span>
         </span>
       </summary>
       <div className="relative border-t border-border/60 px-4 py-4">
@@ -97,7 +114,7 @@ function AuditLog({ entries }: { entries: AuditEntry[] }) {
 }
 
 function AuditEntryRow({ entry }: { entry: AuditEntry }) {
-  const { t } = useTranslation()
+  const { labels } = useTaskRendererLabels()
   const color = auditDotColor(entry)
   return (
     <li className="relative flex items-start gap-3">
@@ -117,7 +134,7 @@ function AuditEntryRow({ entry }: { entry: AuditEntry }) {
             )}
           </p>
           <time className="text-xs text-foreground-muted shrink-0" dateTime={entry.timestamp}>
-            {formatRelative(entry.timestamp, t)}
+            {formatRelative(entry.timestamp, labels.audit)}
           </time>
         </div>
         {entry.details && <p className="mt-1 text-sm text-foreground-muted whitespace-pre-wrap">{entry.details}</p>}
@@ -135,39 +152,41 @@ function auditDotColor(entry: AuditEntry): string {
   return 'bg-foreground-muted'
 }
 
-function formatRelative(iso: string, t: TFunction): string {
+function formatRelative(iso: string, audit: TaskRendererLabels['audit']): string {
   const ts = new Date(iso).getTime()
   if (Number.isNaN(ts)) return iso
   const diff = Date.now() - ts
   const mins = Math.floor(diff / 60000)
-  if (mins < 1) return t('audit.time.justNow')
-  if (mins < 60) return t('audit.time.minutesAgo', { mins })
+  if (mins < 1) return audit.justNow
+  if (mins < 60) return audit.minutesAgo(mins)
   const hours = Math.floor(mins / 60)
-  if (hours < 24) return t('audit.time.hoursAgo', { hours })
+  if (hours < 24) return audit.hoursAgo(hours)
   const days = Math.floor(mins / 60 / 24)
-  if (days < 7) return t('audit.time.daysAgo', { days })
+  if (days < 7) return audit.daysAgo(days)
   return new Date(iso).toLocaleDateString()
 }
 
-function Header({ task, title }: { task: ZoneView; title?: string }) {
-  const { t } = useTranslation()
-  const statusKey = workflowStatusI18nKey(task.state)
-  const statusLabel = statusKey ? t(statusKey) : humanizeStatus(task.state)
+function Header({
+  task,
+  title,
+  renderStatus,
+}: {
+  task: ZoneView
+  title?: string
+  renderStatus?: (state: string) => ReactNode
+}) {
+  const { labels } = useTaskRendererLabels()
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
       <div className="min-w-0">
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
-          {title || humanizeStatus(task.task_type)}
+          {title || task.title || task.task_type}
         </h1>
         <p className="mt-1">
-          <CopyableId label={t('tasks.taskId')} id={task.task_id} />
+          <CopyableId label={labels.taskId} id={task.task_id} />
         </p>
       </div>
-      <span className="shrink-0">
-        <StatusBadge tone={workflowStatusTone(task.state)} size="2">
-          {statusLabel}
-        </StatusBadge>
-      </span>
+      {renderStatus && <span className="shrink-0">{renderStatus(task.state)}</span>}
     </div>
   )
 }

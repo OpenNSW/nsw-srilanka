@@ -24,7 +24,7 @@ describe('MarkdownRenderer', () => {
   })
 
   it('shows a copy: link as code with a button that copies it', () => {
-    renderMarkdown('- **FCAU Reference Number**: [`034/25236`](copy:)')
+    renderMarkdown('- **Application Reference Number**: [`034/25236`](copy:)')
 
     expect(screen.getByText('034/25236').tagName).toBe('CODE')
     expect(screen.queryByRole('link')).toBeNull()
@@ -40,33 +40,33 @@ describe('MarkdownRenderer', () => {
   })
 
   it('copies the text of a copy: link written without code', () => {
-    renderMarkdown('[**TNSWU21F5FM6**](copy:)')
+    renderMarkdown('[**APP21F5FM6**](copy:)')
 
-    expect(screen.getByText('TNSWU21F5FM6').tagName).toBe('CODE')
-    fireEvent.click(screen.getByRole('button', { name: 'Copy TNSWU21F5FM6' }))
-    expect(writeText).toHaveBeenCalledWith('TNSWU21F5FM6')
+    expect(screen.getByText('APP21F5FM6').tagName).toBe('CODE')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy APP21F5FM6' }))
+    expect(writeText).toHaveBeenCalledWith('APP21F5FM6')
   })
 
   it('shows code outside a copy: link with no button', () => {
-    renderMarkdown('* **Amount Paid**: `LKR 5000.00`')
+    renderMarkdown('* **Amount Paid**: `5000.00`')
 
-    expect(screen.getByText('LKR 5000.00').tagName).toBe('CODE')
+    expect(screen.getByText('5000.00').tagName).toBe('CODE')
     expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('gives each copy: link a button that copies its own value', () => {
-    renderMarkdown('* **CusDec Number**: [`CUSDEC-1`](copy:)\n* **CDN Number**: [`CDN-2`](copy:)')
+    renderMarkdown('* **Application Number**: [`APP-1`](copy:)\n* **Permit Number**: [`PERMIT-2`](copy:)')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy CDN-2' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Copy CUSDEC-1' }))
-    expect(writeText.mock.calls).toEqual([['CDN-2'], ['CUSDEC-1']])
+    fireEvent.click(screen.getByRole('button', { name: 'Copy PERMIT-2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy APP-1' }))
+    expect(writeText.mock.calls).toEqual([['PERMIT-2'], ['APP-1']])
   })
 
   it('copies a copy: link’s value without the spaces around it', () => {
-    renderMarkdown('[ TNSWU21F5FM6 ](copy:)')
+    renderMarkdown('[ APP21F5FM6 ](copy:)')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy TNSWU21F5FM6' }))
-    expect(writeText).toHaveBeenCalledWith('TNSWU21F5FM6')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy APP21F5FM6' }))
+    expect(writeText).toHaveBeenCalledWith('APP21F5FM6')
   })
 
   it.each([
@@ -90,8 +90,16 @@ describe('MarkdownRenderer', () => {
   it('keeps a files: link a download link next to a copy: link', () => {
     renderMarkdown('* **Reference**: [`REF-9`](copy:) — [Download](files:svc:tok123)')
 
-    expect(screen.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/storage/svc:tok123')
+    expect(screen.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('files:svc:tok123')
     expect(screen.getByRole('button', { name: 'Copy REF-9' })).toBeTruthy()
+  })
+
+  it('treats a link to a bare storage key as any other link, not as a file', () => {
+    renderMarkdown('[Download](2f8c1a4e-1b2c-4d3e-8f9a-0b1c2d3e4f5a.pdf)')
+
+    const link = screen.getByRole('link', { name: 'Download' })
+    expect(link.getAttribute('href')).toBe('2f8c1a4e-1b2c-4d3e-8f9a-0b1c2d3e4f5a.pdf')
+    expect(link.getAttribute('target')).toBe('_blank')
   })
 
   it('shows a files: link with no file as its label', () => {
@@ -102,10 +110,10 @@ describe('MarkdownRenderer', () => {
   })
 
   it('opens other links in a new tab', () => {
-    renderMarkdown('[GovPay](https://govpay.lk)')
+    renderMarkdown('[Payment portal](https://example.org/pay)')
 
-    const link = screen.getByRole('link', { name: 'GovPay' })
-    expect(link.getAttribute('href')).toBe('https://govpay.lk')
+    const link = screen.getByRole('link', { name: 'Payment portal' })
+    expect(link.getAttribute('href')).toBe('https://example.org/pay')
     expect(link.getAttribute('target')).toBe('_blank')
   })
 })

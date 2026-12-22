@@ -14,6 +14,10 @@ function parentObjectSchema(root: JsonSchema, instancePath: string): JsonSchema 
   return current
 }
 
+// The id a form's translate gets for a date later than the sibling date it
+// must not pass, with field and other as its values.
+const NOT_LATER_THAN_ERROR = 'error.notLaterThan'
+
 function siblingTitleFromDataRef(
   rootSchema: JsonSchema | undefined,
   instancePath: string,
@@ -41,7 +45,10 @@ export function createFormErrorTranslator(rootSchema: JsonSchema | undefined): E
       const dataRef = (error.parentSchema as { formatMaximum?: { $data?: unknown } }).formatMaximum?.$data
       const otherTitle = siblingTitleFromDataRef(rootSchema, error.instancePath, dataRef)
       if (otherTitle) {
-        return `${selfTitle} cannot be later than ${otherTitle}`
+        return translate(NOT_LATER_THAN_ERROR, `${selfTitle} cannot be later than ${otherTitle}`, {
+          field: selfTitle,
+          other: otherTitle,
+        })
       }
     }
     return defaultErrorTranslator(error, translate, uischema)
