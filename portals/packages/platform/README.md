@@ -60,6 +60,7 @@ Vite compiles the package's TypeScript source, so it has no build step.
 - `uploadFile` uploads a file through `/api/v1/storage`. `getDownloadUrl` gets a URL to download a saved file.
 - `staticDataSearchService` is the search service for form fields whose `x-search.service` is `static-data`. `withManifestVersion` makes it load static data as a task's manifest version lists it.
 - `PaginatedResponse` is the shape of a page of results.
+- The functions' settings, options and results have exported types, such as `HttpSettings`, `RequestConfig`, `UseQueryOptions` and `DownloadUrlResponse`.
 - `humanizeStatus(status)` turns a status code such as `PENDING_USER` into `Pending User`. Use it for a status that has no translation.
 
 ## Checks

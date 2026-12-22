@@ -8,7 +8,7 @@ export interface HttpSettings {
   baseUrl: string
 }
 
-interface RequestConfig {
+export interface RequestConfig {
   url: string
   method?: string
   headers?: Record<string, string>

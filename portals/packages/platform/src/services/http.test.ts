@@ -1,6 +1,6 @@
 import { authHeader } from '@opennsw/auth'
 import type { UserManager } from 'oidc-client-ts'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { configureHttp, http, HttpError } from './http'
 
 vi.mock('@opennsw/auth', () => ({ authHeader: vi.fn() }))
@@ -8,6 +8,14 @@ vi.mock('@opennsw/auth', () => ({ authHeader: vi.fn() }))
 const userManager = {} as UserManager
 const mockAuthHeader = vi.mocked(authHeader)
 const mockFetch = vi.fn<typeof fetch>()
+
+// The Node process the tests run in. It emits unhandledRejection for a rejected promise that
+// nothing handles.
+interface RejectionEvents {
+  on(event: 'unhandledRejection', listener: (reason: unknown) => void): void
+  off(event: 'unhandledRejection', listener: (reason: unknown) => void): void
+}
+const nodeProcess = (globalThis as unknown as { process: RejectionEvents }).process
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), { ...init, headers: { 'Content-Type': 'application/json' } })
@@ -188,6 +196,33 @@ describe('http', () => {
     await http.request({ url: 'https://api.test/a' })
     await http.request({ url: 'https://api.test/a' })
 
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('fails every caller of a shared GET, then fetches again, with no unhandled rejection', async () => {
+    const unhandled = vi.fn()
+    nodeProcess.on('unhandledRejection', unhandled)
+    onTestFinished(() => nodeProcess.off('unhandledRejection', unhandled))
+    mockFetch.mockImplementation(() =>
+      Promise.resolve(jsonResponse({ error: 'down' }, { status: 503, statusText: 'Service Unavailable' })),
+    )
+
+    const first = http.request({ url: 'https://api.test/a' })
+    const second = http.request({ url: 'https://api.test/a' })
+
+    await Promise.all([
+      expect(first).rejects.toBeInstanceOf(HttpError),
+      expect(second).rejects.toBeInstanceOf(HttpError),
+    ])
+    // Node reports an unhandled rejection once the pending promise callbacks have run.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+    expect(unhandled).not.toHaveBeenCalled()
+
+    mockFetch.mockImplementation(() => Promise.resolve(jsonResponse({ ok: true })))
+
+    await expect(http.request({ url: 'https://api.test/a' })).resolves.toEqual({ data: { ok: true } })
     expect(mockFetch).toHaveBeenCalledTimes(2)
   })
 
