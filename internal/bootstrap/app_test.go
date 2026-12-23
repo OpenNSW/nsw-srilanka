@@ -1,59 +1,65 @@
 package bootstrap
 
 import (
-	"net/http"
-	"strings"
+	"context"
 	"testing"
-	"time"
 
-	"github.com/OpenNSW/nsw-srilanka/cmd/server/config"
+	"github.com/OpenNSW/core/platform/payloadschema"
+	"github.com/OpenNSW/core/platform/profile/company"
+	"github.com/OpenNSW/core/platform/server"
+
+	"github.com/OpenNSW/nsw-srilanka/internal/scopes"
 )
 
-func TestNewHTTPServerUsesConfiguredTimeouts(t *testing.T) {
-	server := newHTTPServer(config.ServerConfig{
-		Port:              9090,
-		ReadHeaderTimeout: 2 * time.Second,
-		ReadTimeout:       7 * time.Second,
-		WriteTimeout:      9 * time.Second,
-		IdleTimeout:       11 * time.Second,
-	}, http.NewServeMux())
+type stubCHACompanyService struct {
+	company.Service
+}
 
-	if got, want := server.Addr, ":9090"; got != want {
-		t.Fatalf("Addr = %q, want %q", got, want)
+func (stubCHACompanyService) GetCompanyByID(_ context.Context, id string) (*company.Record, error) {
+	if id != "adam-pvt-ltd" {
+		return nil, company.ErrCompanyNotFound
 	}
-	if got, want := server.ReadHeaderTimeout, 2*time.Second; got != want {
-		t.Fatalf("ReadHeaderTimeout = %v, want %v", got, want)
+	return &company.Record{ID: id, Roles: company.Roles{"cha"}}, nil
+}
+
+func TestSriLankaScopes(t *testing.T) {
+	sc := sriLankaScopes()
+	if err := sc.Validate(); err != nil {
+		t.Fatalf("sriLankaScopes().Validate() = %v, want nil", err)
 	}
-	if got, want := server.ReadTimeout, 7*time.Second; got != want {
-		t.Fatalf("ReadTimeout = %v, want %v", got, want)
+	checks := map[string][2]string{
+		"AdminRead":              {sc.AdminRead, scopes.ConsignmentAdminRead},
+		"AdminWrite":             {sc.AdminWrite, scopes.ConsignmentAdminWrite},
+		"CaseRead":               {sc.CaseRead, scopes.ConsignmentRead},
+		"StorageInternalWrite":   {sc.StorageInternalWrite, scopes.StorageInternalWrite},
+		"TaskRead":               {sc.TaskRead, scopes.TaskRead},
+		"TaskWrite":              {sc.TaskWrite, scopes.TaskWrite},
+		"WorkflowInject":         {sc.WorkflowInject, scopes.WorkflowInject},
+		"ProfileRead":            {sc.ProfileRead, scopes.ProfileRead},
+		"CompanyRead":            {sc.CompanyRead, scopes.CompanyRead},
+		"StorageRead":            {sc.StorageRead, scopes.StorageRead},
+		"StorageWrite":           {sc.StorageWrite, scopes.StorageWrite},
+		"PaymentWebhookProcess":  {sc.PaymentWebhookProcess, scopes.PaymentWebhooksProcess},
+		"PaymentWebhookValidate": {sc.PaymentWebhookValidate, scopes.PaymentWebhooksValidate},
 	}
-	if got, want := server.WriteTimeout, 9*time.Second; got != want {
-		t.Fatalf("WriteTimeout = %v, want %v", got, want)
-	}
-	if got, want := server.IdleTimeout, 11*time.Second; got != want {
-		t.Fatalf("IdleTimeout = %v, want %v", got, want)
+	for name, pair := range checks {
+		if pair[0] != pair[1] {
+			t.Errorf("sriLankaScopes().%s = %q, want %q", name, pair[0], pair[1])
+		}
 	}
 }
 
-func TestLogRequestLimit(t *testing.T) {
-	tests := []struct {
-		name     string
-		limit    int64
-		wantWarn bool
-	}{
-		{"below the recommended limit", config.RecommendedMaxRequestBytes / 2, false},
-		{"at the recommended limit", config.RecommendedMaxRequestBytes, false},
-		{"above the recommended limit", 32 << 20, true},
+func TestSriLankaSearchValidators(t *testing.T) {
+	validators := sriLankaSearchValidators(server.PluginDeps{Company: stubCHACompanyService{}})
+	chaValidator := validators["cha"]
+	if chaValidator == nil {
+		t.Fatal("expected cha search validator")
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			logs := captureLogs(t)
 
-			logRequestLimit(config.ServerConfig{MaxRequestBytes: tt.limit})
-
-			if got := strings.Contains(logs.String(), "server.maxRequestBytes is above the recommended limit"); got != tt.wantWarn {
-				t.Fatalf("warned = %v, want %v; logs: %s", got, tt.wantWarn, logs.String())
-			}
-		})
+	if ok, err := chaValidator.Offers(context.Background(), payloadschema.SearchQuery{Value: "adam-pvt-ltd"}); err != nil || !ok {
+		t.Fatalf("cha Offers(adam-pvt-ltd) = (%v, %v), want (true, nil)", ok, err)
+	}
+	if ok, err := chaValidator.Offers(context.Background(), payloadschema.SearchQuery{Value: "nobody-ltd"}); err != nil || ok {
+		t.Fatalf("cha Offers(nobody-ltd) = (%v, %v), want (false, nil)", ok, err)
 	}
 }

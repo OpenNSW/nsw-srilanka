@@ -27,12 +27,14 @@ without conflicts. Main-branch files touched:
 
 - `cmd/server/config`: the `mode` key (`mode.go`, and the `Mode` field in
   `config.go`).
-- `internal/bootstrap/app.go`: `Build` branches on the mode. TNSW builds the
-  consignment service and router, the trader/CHA task gate and its integration
-  handlers, and mounts their routes with `mountTNSW` (`internal/bootstrap/tnsw.go`).
-  An agency builds none of those, and instead gets `mountAgency` from
-  `internal/bootstrap/agency.go`. Both build [`core/platform/caseflow`](https://github.com/OpenNSW/core/tree/main/platform/caseflow) and the task gate. Most of
-  the diff is indentation (`git diff -w`). Routes both modes serve stay in `Build`.
+- `internal/bootstrap/app.go`: `Build` delegates shared server wiring to
+  [`core/platform/server`](https://github.com/OpenNSW/core/tree/main/platform/server)
+  and branches on `cfg.Mode`. TNSW registers its consignment service, router,
+  company/payment routes, and trade webhooks (`internal/bootstrap/tnsw.go`). An
+  agency opts into `server.WithCaseRoutes()` and
+  `server.WithClientFlowRoutes(clientFlowVarNames)` instead. Both modes share
+  [`core/platform/caseflow`](https://github.com/OpenNSW/core/tree/main/platform/caseflow)
+  and the task gate built by `core/platform/server`.
 - `portals/apps/trader-app/src/App.tsx`, one import plus the `/consignments` and
   `/consignments/:consignmentId` routes choosing the agency screen when `isAgencyMode`.
   Everything else is in `src/features/case/`.
