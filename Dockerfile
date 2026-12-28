@@ -78,7 +78,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOWORK=off \
 # bare `docker build .` (and any consumer without an explicit target)
 # resolves to the server image, not the migrator.
 # -------------------------------------------------------------------
-FROM alpine:3.24 AS migrate
+FROM alpine:3.25 AS migrate
 
 LABEL org.opencontainers.image.source="https://github.com/OpenNSW/nsw-srilanka"
 LABEL org.opencontainers.image.description="NSW schema migrator (OpenNSW/tools migrator)"
@@ -113,7 +113,7 @@ CMD ["migrate", "up"]
 # Runtime image – minimal, non‑root, with healthcheck and labels.
 # Kept as the LAST stage so it is the default build target.
 # -------------------------------------------------------------------
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/OpenNSW/nsw-srilanka"
 LABEL org.opencontainers.image.description="NSW Backend API Service (built from nsw‑srilanka)"
