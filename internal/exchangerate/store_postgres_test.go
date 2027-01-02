@@ -199,6 +199,21 @@ func TestPostgresStore_Swap_DecideError(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// When decide panics, the transaction still rolls back, so it doesn't keep the table locked
+// against the next Swap, and the panic reaches the caller.
+func TestPostgresStore_Swap_DecidePanics(t *testing.T) {
+	st, mock := setupPostgresStore(t)
+	mock.ExpectBegin()
+	mock.ExpectExec(lockRates).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(selectRates).WillReturnRows(storedRows())
+	mock.ExpectRollback()
+
+	assert.PanicsWithValue(t, "decide failed", func() {
+		_ = st.Swap(context.Background(), func([]Rate) ([]Rate, error) { panic("decide failed") })
+	})
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 // A failure at any step rolls the transaction back, so the old rates stay, and decide is not
 // called once the step before it failed.
 func TestPostgresStore_Swap_DatabaseErrors(t *testing.T) {
